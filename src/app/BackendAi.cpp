@@ -14,6 +14,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
+#include <QProcess>
 #include <QStandardPaths>
 #include <QtConcurrent>
 
@@ -85,7 +86,8 @@ bool Backend::providerReady(const QString &purpose, QString *message) const
 
 void Backend::dispatchText(const QString &purpose, const QString &modelHint, const QString &instructions,
                            const QString &input, const QJsonObject &schema, int maxTokens,
-                           const std::function<void(CompletionResult)> &done)
+                           const std::function<void(CompletionResult)> &done,
+                           const std::function<void(const QString &)> &onChunk)
 {
     const QString key = purpose == QStringLiteral("refinement") ? QStringLiteral("ai.refinement")
                                                                : QStringLiteral("ai.preparation");
@@ -93,19 +95,25 @@ void Backend::dispatchText(const QString &purpose, const QString &modelHint, con
     if (provider == QStringLiteral("ollama")) {
         const QString model = preference(purpose == QStringLiteral("refinement") ? QStringLiteral("ollama.refinementModel")
                                                                                 : QStringLiteral("ollama.preparationModel"));
+        QJsonObject ollamaSchema = schema.value(QStringLiteral("schema")).toObject();
+        if (ollamaSchema.isEmpty())
+            ollamaSchema = schema;
         ollama_.chat(model, instructions + QStringLiteral("\nReturn one JSON object and no other text."), input, true,
-                     {}, [done, model](bool ok, const QString &text, const QString &error) {
+                     onChunk, [done, model](bool ok, const QString &text, const QString &error) {
                          CompletionResult result;
                          result.ok = ok && extractJsonObject(text).isEmpty() == false;
                          result.text = text;
-                         result.error = result.ok ? QString() : (error.isEmpty() ? QStringLiteral("Ollama did not return JSON.") : error);
                          result.model = model;
-                         if (!result.ok && !text.isEmpty())
-                             result.text = QString::fromUtf8(QJsonDocument(extractJsonObject(text)).toJson(QJsonDocument::Compact));
                          if (result.ok)
                              result.text = QString::fromUtf8(QJsonDocument(extractJsonObject(text)).toJson(QJsonDocument::Compact));
+                         else if (!error.isEmpty())
+                             result.error = error;
+                         else if (text.isEmpty())
+                             result.error = QStringLiteral("Ollama returned an empty response.");
+                         else
+                             result.error = QStringLiteral("Ollama returned %1 characters that were not a JSON object.").arg(text.size());
                          done(result);
-                     });
+                     }, ollamaSchema);
         return;
     }
     if (provider == QStringLiteral("chatgpt")) {
@@ -116,7 +124,7 @@ void Backend::dispatchText(const QString &purpose, const QString &modelHint, con
             done(result);
             return;
         }
-        chatgpt_.infer(model, instructions + QStringLiteral("\nReturn one JSON object and no other text."), input, {},
+        chatgpt_.infer(model, instructions + QStringLiteral("\nReturn one JSON object and no other text."), input, onChunk,
                        [done, model](bool ok, const QString &text, const QString &error) {
                            CompletionResult result;
                            const auto obj = extractJsonObject(text);
@@ -401,6 +409,53 @@ void Backend::downloadWhisperModel(const QString &name)
     });
 }
 
+void Backend::chooseLocalFile(const QString &title, const QString &directory, const QString &filter,
+                              const std::function<void(const QString &)> &apply)
+{
+    auto *process = new QProcess(this);
+    process->setProgram(QStringLiteral("kdialog"));
+    process->setArguments({QStringLiteral("--title"), title, QStringLiteral("--getopenfilename"), directory, filter});
+    connect(process, &QProcess::finished, this, [this, process, apply](int code, QProcess::ExitStatus status) {
+        const QString path = QString::fromUtf8(process->readAllStandardOutput()).trimmed();
+        const QString error = QString::fromUtf8(process->readAllStandardError()).trimmed();
+        process->deleteLater();
+        if (status != QProcess::NormalExit) {
+            setStatus(QStringLiteral("The system file dialog did not start."));
+            return;
+        }
+        if (code != 0 || path.isEmpty()) {
+            if (!error.isEmpty() && code != 1)
+                setStatus(error);
+            return;
+        }
+        apply(path);
+    });
+    process->start();
+    if (!process->waitForStarted(1500)) {
+        process->deleteLater();
+        setStatus(QStringLiteral("KDE's file dialog (kdialog) is not available."));
+    }
+}
+
+void Backend::chooseResumeFile()
+{
+    const QString start = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    chooseLocalFile(QStringLiteral("Upload resume"), start,
+                    QStringLiteral("Resumes (*.pdf *.docx *.txt *.md *.markdown)"),
+                    [this](const QString &path) { importResume(path); });
+}
+
+void Backend::chooseWhisperFile()
+{
+    chooseLocalFile(QStringLiteral("Choose a Whisper model"),
+                    QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
+                    QStringLiteral("Whisper models (*.bin)"),
+                    [this](const QString &path) {
+                        importWhisperModel(path);
+                        loadWhisperModel();
+                    });
+}
+
 void Backend::importWhisperModel(const QString &path)
 {
     const QString local = QUrl(path).isLocalFile() ? QUrl(path).toLocalFile() : path;
@@ -563,8 +618,8 @@ void Backend::replayWavFile(const QString &path)
     audioFrameCount_ = 0;
     whisperSamples_.clear();
     reloadQuestions();
-    overlayOpen_ = true;
-    sessionState_ = QStringLiteral("replaying");
+    if (sessionId_ == 0)
+        sessionState_ = QStringLiteral("replaying");
     if (!replayTimer_) {
         replayTimer_ = new QTimer(this);
         connect(replayTimer_, &QTimer::timeout, this, [this] {
@@ -573,14 +628,18 @@ void Backend::replayWavFile(const QString &path)
             const int bytes = frames * bytesPerFrame;
             if (replayOffset_ >= replayPcm_.size()) {
                 replayTimer_->stop();
+                audio_->stopPlayback();
+                examplePlayback_ = QStringLiteral("stopped");
                 transcribeWindow();
-                sessionState_ = QStringLiteral("stopped");
-                setStatus(QStringLiteral("WAV replay finished."));
+                if (sessionId_ == 0)
+                    sessionState_ = QStringLiteral("ready");
+                setStatus(QStringLiteral("Example recording finished."));
                 emit sessionChanged();
                 return;
             }
             const QByteArray chunk = replayPcm_.mid(replayOffset_, bytes);
             replayOffset_ += chunk.size();
+            audio_->writePlayback(chunk);
             const QByteArray mono = AudioConvert::toPcm16Mono(chunk, AudioFormat{replayRate_, replayChannels_}, 16000);
             const auto *samples = reinterpret_cast<const qint16 *>(mono.constData());
             for (int i = 0; i < mono.size() / 2; ++i)
@@ -596,12 +655,39 @@ void Backend::replayWavFile(const QString &path)
     }
     QString error;
     whisper_.load(preference(QStringLiteral("whisper.modelPath")), &error);
-    if (!whisper_.loaded())
-        setStatus(error.isEmpty() ? QStringLiteral("Load a Whisper model before replaying audio.") : error);
+    const bool playing = audio_->startPlayback(QByteArray(), replayRate_, replayChannels_);
+    if (!playing)
+        setStatus(QStringLiteral("The recording could not be played through the speakers or headphones."));
+    else if (!whisper_.loaded())
+        setStatus(QStringLiteral("Playing the example recording through the default speakers or headphones. Load a Whisper model to transcribe it."));
     else
-        setStatus(QStringLiteral("Replaying the WAV through Whisper. The file name is not used to choose an answer."));
+        setStatus(QStringLiteral("Playing the example recording through the default speakers or headphones."));
+    examplePlayback_ = QStringLiteral("playing");
     replayTimer_->start(100);
     emit sessionChanged();
+}
+
+void Backend::toggleExampleWav()
+{
+    if (examplePlayback_ == QStringLiteral("playing")) {
+        if (replayTimer_)
+            replayTimer_->stop();
+        audio_->setPlaybackPaused(true);
+        examplePlayback_ = QStringLiteral("paused");
+        setStatus(QStringLiteral("Example recording paused."));
+        emit sessionChanged();
+        return;
+    }
+    if (examplePlayback_ == QStringLiteral("paused") && replayOffset_ < replayPcm_.size()) {
+        audio_->setPlaybackPaused(false);
+        examplePlayback_ = QStringLiteral("playing");
+        if (replayTimer_)
+            replayTimer_->start(100);
+        setStatus(QStringLiteral("Playing the example recording through the default speakers or headphones."));
+        emit sessionChanged();
+        return;
+    }
+    replayWavFile(QStringLiteral("example"));
 }
 
 void Backend::noteAudio(const QByteArray &pcm24k)
@@ -627,10 +713,13 @@ void Backend::transcribeWindow()
     if (whisperBusy_ || !whisper_.loaded() || whisperSamples_.size() < 8000)
         return;
     whisperBusy_ = true;
+    transcribing_ = true;
+    emit sessionChanged();
     const QVector<float> window = whisperSamples_.mid(qMax(0, whisperSamples_.size() - 16000 * 6));
     auto *watcher = new QFutureWatcher<QString>(this);
     connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher] {
         whisperBusy_ = false;
+        transcribing_ = false;
         const QString text = watcher->result().trimmed();
         watcher->deleteLater();
         if (text.isEmpty() || text.startsWith(QStringLiteral("Whisper")) || text == QStringLiteral("Not enough speech audio yet.")
@@ -644,7 +733,7 @@ void Backend::transcribeWindow()
         else {
             lastWhisperText_ = text;
             publishHeard(text);
-            handleUtterance(text, true);
+            handleUtterance(text, false);
         }
         emit sessionChanged();
     });

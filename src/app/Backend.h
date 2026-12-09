@@ -24,6 +24,7 @@ class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString page READ page WRITE setPage NOTIFY pageChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(QString statusLevel READ statusLevel NOTIFY statusChanged)
     Q_PROPERTY(QVariantList profiles READ profiles NOTIFY dataChanged)
     Q_PROPERTY(QVariantList resumes READ resumes NOTIFY dataChanged)
     Q_PROPERTY(QVariantList facts READ facts NOTIFY dataChanged)
@@ -63,15 +64,25 @@ class Backend : public QObject {
     Q_PROPERTY(QString transcript READ transcript NOTIFY sessionChanged)
     Q_PROPERTY(QVariantList transcriptWords READ transcriptWords NOTIFY sessionChanged)
     Q_PROPERTY(double matchConfidence READ matchConfidence NOTIFY sessionChanged)
+    Q_PROPERTY(QString recognizedQuestion READ recognizedQuestion NOTIFY sessionChanged)
+    Q_PROPERTY(QString predictedQuestion READ predictedQuestion NOTIFY sessionChanged)
+    Q_PROPERTY(QString questionStatus READ questionStatus NOTIFY sessionChanged)
+    Q_PROPERTY(bool answerFromEarlier READ answerFromEarlier NOTIFY sessionChanged)
+    Q_PROPERTY(QString answerSource READ answerSource NOTIFY sessionChanged)
+    Q_PROPERTY(bool transcribing READ transcribing NOTIFY sessionChanged)
+    Q_PROPERTY(bool refinementEnabled READ refinementEnabled NOTIFY settingsChanged)
     Q_PROPERTY(bool refining READ refining NOTIFY sessionChanged)
-    Q_PROPERTY(float audioLevel READ audioLevel NOTIFY sessionChanged)
+    Q_PROPERTY(float audioLevel READ audioLevel NOTIFY audioLevelChanged)
     Q_PROPERTY(QStringList audioDevices READ audioDevices NOTIFY audioDevicesChanged)
+    Q_PROPERTY(QString audioDevice READ audioDevice NOTIFY audioDevicesChanged)
     Q_PROPERTY(QString platform READ platform CONSTANT)
     Q_PROPERTY(bool layerShellAvailable READ layerShellAvailable CONSTANT)
     Q_PROPERTY(QString apiKeyState READ apiKeyState NOTIFY settingsChanged)
     Q_PROPERTY(double estimatedSpend READ estimatedSpend NOTIFY settingsChanged)
     Q_PROPERTY(bool overlayOpen READ overlayOpen NOTIFY sessionChanged)
     Q_PROPERTY(bool paused READ paused NOTIFY sessionChanged)
+    Q_PROPERTY(bool sessionOpen READ sessionOpen NOTIFY sessionChanged)
+    Q_PROPERTY(QString examplePlayback READ examplePlayback NOTIFY sessionChanged)
 
 public:
     explicit Backend(QObject *parent = nullptr);
@@ -79,6 +90,7 @@ public:
     QString page() const { return page_; }
     void setPage(const QString &page);
     QString status() const { return status_; }
+    QString statusLevel() const { return statusLevel_; }
     QVariantList profiles() const;
     QVariantList resumes() const;
     QVariantList facts() const;
@@ -112,6 +124,7 @@ public:
     bool refining() const { return refining_; }
     float audioLevel() const { return audioLevel_; }
     QStringList audioDevices() const;
+    QString audioDevice() const { return audioDevice_; }
     QString platform() const;
     bool layerShellAvailable() const;
     QString apiKeyState() const;
@@ -129,6 +142,15 @@ public:
     double estimatedSpend() const;
     bool overlayOpen() const { return overlayOpen_; }
     bool paused() const { return paused_; }
+    bool sessionOpen() const { return sessionId_ != 0; }
+    QString examplePlayback() const { return examplePlayback_; }
+    QString recognizedQuestion() const { return recognizedQuestion_; }
+    QString predictedQuestion() const { return predictedQuestion_; }
+    QString questionStatus() const { return questionStatus_; }
+    bool answerFromEarlier() const { return answerFromEarlier_; }
+    QString answerSource() const { return answerSource_; }
+    bool transcribing() const { return transcribing_; }
+    bool refinementEnabled() const;
 
     Q_INVOKABLE bool createProfile(const QString &name);
     Q_INVOKABLE bool renameProfile(const QString &name);
@@ -159,6 +181,8 @@ public:
     Q_INVOKABLE void pullOllamaModel(const QString &model);
     Q_INVOKABLE void downloadWhisperModel(const QString &name);
     Q_INVOKABLE void importWhisperModel(const QString &path);
+    Q_INVOKABLE void chooseResumeFile();
+    Q_INVOKABLE void chooseWhisperFile();
     Q_INVOKABLE void loadWhisperModel();
     Q_INVOKABLE QStringList whisperCatalog() const;
     Q_INVOKABLE void startAudioTest();
@@ -167,6 +191,7 @@ public:
     Q_INVOKABLE void stopPracticeListening();
     Q_INVOKABLE QUrl downloadsDirectory() const;
     Q_INVOKABLE void replayWavFile(const QString &path);
+    Q_INVOKABLE void toggleExampleWav();
     Q_INVOKABLE QString exampleRecordingPath() const;
     Q_INVOKABLE void cancelGeneration();
     Q_INVOKABLE void approveAnswer(qint64 answerId, bool approved);
@@ -176,6 +201,8 @@ public:
     Q_INVOKABLE void startSession(bool acknowledge);
     Q_INVOKABLE void stopSession();
     Q_INVOKABLE void togglePause();
+    Q_INVOKABLE void setRefinementEnabled(bool enabled);
+    Q_INVOKABLE QVariantList displayScreens() const;
     Q_INVOKABLE void pinAnswer();
     Q_INVOKABLE void resetQuestion();
     Q_INVOKABLE void saveApiKey(const QString &key, bool sessionOnly);
@@ -190,6 +217,7 @@ signals:
     void statusChanged();
     void dataChanged();
     void sessionChanged();
+    void audioLevelChanged();
     void audioDevicesChanged();
     void settingsChanged();
 
@@ -197,14 +225,19 @@ private:
     void setStatus(const QString &status);
     void reloadQuestions();
     void handleUtterance(const QString &text, bool commit);
+    void settleQuestion();
     void requestRefinement(const RetrievalHit &hit, const QString &utterance);
+    void requestGenerated(const QString &utterance);
     void continueGeneration();
     void dispatchText(const QString &purpose, const QString &modelHint, const QString &instructions, const QString &input,
-                      const QJsonObject &schema, int maxTokens, const std::function<void(CompletionResult)> &done);
+                      const QJsonObject &schema, int maxTokens, const std::function<void(CompletionResult)> &done,
+                      const std::function<void(const QString &)> &onChunk = {});
     bool providerReady(const QString &purpose, QString *message) const;
     void noteAudio(const QByteArray &pcm24k);
     void transcribeWindow();
     void publishHeard(const QString &text);
+    void chooseLocalFile(const QString &title, const QString &directory, const QString &filter,
+                         const std::function<void(const QString &)> &apply);
     void assignOllamaModels(const QVector<OllamaModel> &models);
     QString candidateContext() const;
     void restoreWorkspace();
@@ -227,6 +260,7 @@ private:
 
     QString page_ = QStringLiteral("dashboard");
     QString status_;
+    QString statusLevel_ = QStringLiteral("info");
     qint64 profileId_ = 0;
     qint64 resumeId_ = 0;
     qint64 jobId_ = 0;
@@ -249,12 +283,25 @@ private:
     QString previousHeardText_;
     int lockedHeard_ = 0;
     double matchConfidence_ = 0;
+    QString recognizedQuestion_;
+    QString predictedQuestion_;
+    QString questionStatus_ = QStringLiteral("identifying");
+    bool answerFromEarlier_ = false;
+    QString answerSource_ = QStringLiteral("none");
+    bool transcribing_ = false;
+    qint64 stableQuestionId_ = 0;
+    qint64 leftQuestionId_ = 0;
+    qint64 refinedQuestionId_ = 0;
+    QString lastUtterance_;
+    QString generatedFor_;
+    QTimer *questionTimer_ = nullptr;
     bool refining_ = false;
     float audioLevel_ = 0;
     bool overlayOpen_ = false;
     bool paused_ = false;
     bool generationCancelled_ = false;
     int generationToken_ = 0;
+    int refinementSerial_ = 0;
     QString audioDevice_ = QStringLiteral("default");
     QString activeQuestionToken_;
     QString chatgptStatus_ = QStringLiteral("Not signed in");
@@ -275,6 +322,7 @@ private:
     QVariantList chatgptModels_;
     QVector<float> whisperSamples_;
     QTimer *replayTimer_ = nullptr;
+    QString examplePlayback_ = QStringLiteral("stopped");
     QByteArray replayPcm_;
     int replayOffset_ = 0;
     int replayRate_ = 16000;

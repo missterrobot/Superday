@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QByteArray>
 #include <QObject>
 #include <QStringList>
 
@@ -13,6 +14,10 @@ public:
     virtual QStringList devices() const = 0;
     virtual void start(const QString &source) = 0;
     virtual void stop() = 0;
+    virtual bool startPlayback(const QByteArray &pcm16, int sampleRate, int channels) { Q_UNUSED(pcm16); Q_UNUSED(sampleRate); Q_UNUSED(channels); return false; }
+    virtual void writePlayback(const QByteArray &pcm16) { Q_UNUSED(pcm16); }
+    virtual void stopPlayback() {}
+    virtual void setPlaybackPaused(bool paused) { Q_UNUSED(paused); }
     virtual QString backendName() const = 0;
 
 signals:

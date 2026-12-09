@@ -52,6 +52,7 @@ class RefinementValidator {
 public:
     static RefinementDraft parse(const QString &json, const QString &expectedQuestionId,
                                  const QStringList &allowedFactIds, const QString &sourceCorpus);
+    static QString partialSpoken(const QString &json);
 };
 
 }  // namespace ic

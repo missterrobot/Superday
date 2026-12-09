@@ -147,6 +147,41 @@ QVector<RetrievalHit> Retriever::search(const QString &utterance, int limit,
     return hits;
 }
 
+Retriever::QuestionProjection Retriever::project(const QString &heard, const QString &canonical, double score)
+{
+    QuestionProjection out;
+    const QStringList words = canonical.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+    const QString heardNorm = normalize(heard);
+    int matched = 0;
+    if (!words.isEmpty() && !heardNorm.isEmpty()) {
+        for (int i = 0; i < words.size(); ++i) {
+            const QString prefix = normalize(words.mid(0, i + 1).join(QLatin1Char(' ')));
+            if (prefix.isEmpty())
+                continue;
+            if (!heardNorm.startsWith(prefix))
+                break;
+            matched = i + 1;
+        }
+    }
+    if (matched >= 4 && matched < words.size() && score >= 0.35) {
+        out.recognized = words.mid(0, matched).join(QLatin1Char(' '));
+        out.predicted = words.mid(matched).join(QLatin1Char(' '));
+        out.status = QStringLiteral("projected");
+        return out;
+    }
+    if (matched == words.size() && matched > 0 && score >= 0.42) {
+        out.recognized = words.join(QLatin1Char(' '));
+        out.status = QStringLiteral("matched");
+        return out;
+    }
+    if (score >= 0.55 && !canonical.trimmed().isEmpty()) {
+        out.predicted = canonical.trimmed();
+        out.status = QStringLiteral("projected");
+        return out;
+    }
+    return out;
+}
+
 void MatchStabilizer::setThresholds(double minimumScore, double improvement)
 {
     minimumScore_ = minimumScore;
@@ -169,6 +204,11 @@ RetrievalHit MatchStabilizer::update(const QVector<RetrievalHit> &hits)
         current_ = best;
     }
     return current_;
+}
+
+void MatchStabilizer::adopt(const RetrievalHit &hit)
+{
+    current_ = hit;
 }
 
 void MatchStabilizer::reset()

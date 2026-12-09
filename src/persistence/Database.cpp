@@ -1148,6 +1148,25 @@ bool Database::updateAnswer(qint64 answerId, const QString &spoken, const QStrin
     return true;
 }
 
+bool Database::updateAnswerText(qint64 answerId, const QString &spoken, const QString &detailed)
+{
+    QSqlQuery hist(sql());
+    hist.prepare(QStringLiteral(
+        "INSERT INTO answer_versions(answer_id, detailed, spoken, version, created_at)"
+        " SELECT id, detailed, spoken, version, ? FROM prepared_answers WHERE id=?"));
+    hist.addBindValue(nowIso());
+    hist.addBindValue(answerId);
+    hist.exec();
+    QSqlQuery q(sql());
+    q.prepare(QStringLiteral(
+        "UPDATE prepared_answers SET spoken=?, detailed=?, version=version+1, updated_at=? WHERE id=?"));
+    q.addBindValue(spoken);
+    q.addBindValue(detailed);
+    q.addBindValue(nowIso());
+    q.addBindValue(answerId);
+    return q.exec();
+}
+
 QVector<QuestionRecord> Database::questionsForPreparation(qint64 preparationId) const
 {
     QVector<QuestionRecord> out;

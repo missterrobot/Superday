@@ -34,6 +34,13 @@ public:
     QVector<RetrievalHit> search(const QString &utterance, int limit = 5,
                                  const QVector<qint64> &boostQuestionIds = {}) const;
 
+    struct QuestionProjection {
+        QString recognized;
+        QString predicted;
+        QString status = QStringLiteral("identifying");
+    };
+    static QuestionProjection project(const QString &heard, const QString &canonical, double score);
+
 private:
     QVector<QuestionRecord> questions_;
     QHash<qint64, QVector<float>> embeddings_;
@@ -43,6 +50,7 @@ class MatchStabilizer {
 public:
     void setThresholds(double minimumScore, double improvement);
     RetrievalHit update(const QVector<RetrievalHit> &hits);
+    void adopt(const RetrievalHit &hit);
     void reset();
     const RetrievalHit &current() const { return current_; }
 

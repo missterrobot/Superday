@@ -82,6 +82,12 @@ set_source_files_properties(
     ../qml/GlassCard.qml PROPERTIES QT_RESOURCE_ALIAS GlassCard.qml)
 set_source_files_properties(
     ../qml/KaraokeLine.qml PROPERTIES QT_RESOURCE_ALIAS KaraokeLine.qml)
+set_source_files_properties(
+    ../qml/AppButton.qml PROPERTIES QT_RESOURCE_ALIAS AppButton.qml)
+set_source_files_properties(
+    ../qml/PageFrame.qml PROPERTIES QT_RESOURCE_ALIAS PageFrame.qml)
+set_source_files_properties(
+    ../qml/DiagRow.qml PROPERTIES QT_RESOURCE_ALIAS DiagRow.qml)
 
 qt_add_qml_module(interview-copilot
     URI InterviewCopilot
@@ -94,6 +100,9 @@ qt_add_qml_module(interview-copilot
         ../qml/Theme.qml
         ../qml/GlassCard.qml
         ../qml/KaraokeLine.qml
+        ../qml/AppButton.qml
+        ../qml/PageFrame.qml
+        ../qml/DiagRow.qml
 )
 
 
@@ -115,7 +124,7 @@ if(EXISTS "${IC_STAGE}/include/pulse/pulseaudio.h")
 endif()
 
 if(WIN32)
-    target_link_libraries(interview-copilot PRIVATE ole32 uuid)
+    target_link_libraries(interview-copilot PRIVATE ole32 oleaut32 uuid winmm)
 endif()
 
 target_include_directories(interview-copilot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

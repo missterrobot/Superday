@@ -181,6 +181,9 @@ void CoreTests::refinementConstraints()
     const auto missingFact = ic::RefinementValidator::parse(okJson, QStringLiteral("q-1"), {QStringLiteral("3")},
                                                             QStringLiteral("fact 9 cash flow"));
     QVERIFY(!missingFact.valid);
+    QCOMPARE(ic::RefinementValidator::partialSpoken(QStringLiteral("{\"spokenAnswer\":\"Cash flow covers")),
+             QStringLiteral("Cash flow covers"));
+    QVERIFY(ic::RefinementValidator::partialSpoken(QStringLiteral("{\"talkingPoints\":[\"Debt\"]}")).isEmpty());
 }
 
 void CoreTests::audioBufferAndConvert()
@@ -347,6 +350,27 @@ void CoreTests::exampleQuestionsMatchParaphrases()
     QCOMPARE(match(QStringLiteral("investment")), qint64(0));
     QCOMPARE(match(QStringLiteral("yeah okay")), qint64(0));
     QCOMPARE(match(QStringLiteral("Thanks.")), qint64(0));
+    QString canonical;
+    for (const auto &question : questions) {
+        if (question.canonical.contains(QStringLiteral("three primary drivers")))
+            canonical = question.canonical;
+    }
+    QVERIFY(canonical.contains(QStringLiteral("leveraged buyout")));
+    const auto developing = ic::Retriever::project(
+        QStringLiteral("What are the three primary drivers of returns in a"), canonical, 0.74);
+    QCOMPARE(developing.status, QStringLiteral("projected"));
+    QCOMPARE(developing.recognized, QStringLiteral("What are the three primary drivers of returns in a"));
+    QVERIFY(developing.predicted.startsWith(QStringLiteral("leveraged buyout")));
+    const auto weak = ic::Retriever::project(QStringLiteral("What are the"), canonical, 0.5);
+    QCOMPARE(weak.status, QStringLiteral("identifying"));
+    QVERIFY(weak.predicted.isEmpty());
+    const auto paraphrase = ic::Retriever::project(
+        QStringLiteral("Can you explain what generates returns in an LBO?"), canonical, 0.8);
+    QCOMPARE(paraphrase.status, QStringLiteral("projected"));
+    QVERIFY(paraphrase.recognized.isEmpty());
+    QVERIFY(paraphrase.predicted.contains(QStringLiteral("leveraged buyout")));
+    const auto unrelated = ic::Retriever::project(QStringLiteral("Thanks for coming in today"), canonical, 0.1);
+    QCOMPARE(unrelated.status, QStringLiteral("identifying"));
     QVERIFY(ic::OllamaClient::isLoopback(QStringLiteral("http://127.0.0.1:11434")));
     QVERIFY(ic::OllamaClient::isLoopback(QStringLiteral("http://localhost:11434")));
     QVERIFY(!ic::OllamaClient::isLoopback(QStringLiteral("http://10.0.0.8:11434")));

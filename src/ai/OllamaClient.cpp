@@ -119,9 +119,41 @@ void OllamaClient::listModels(const std::function<void(QVector<OllamaModel>, QSt
     });
 }
 
+namespace {
+
+void takeOllamaContent(QByteArray *buffer, QString *text, bool flushRemainder,
+                       const std::function<void(const QString &)> &onChunk)
+{
+    auto apply = [&](const QByteArray &line) {
+        const auto obj = QJsonDocument::fromJson(line).object();
+        const QString chunk = obj.value(QStringLiteral("message")).toObject().value(QStringLiteral("content")).toString();
+        if (chunk.isEmpty())
+            return;
+        text->append(chunk);
+        if (onChunk)
+            onChunk(chunk);
+    };
+    while (true) {
+        const int newline = buffer->indexOf('\n');
+        if (newline < 0)
+            break;
+        const QByteArray line = buffer->left(newline);
+        buffer->remove(0, newline + 1);
+        if (!line.trimmed().isEmpty())
+            apply(line);
+    }
+    if (flushRemainder && !buffer->trimmed().isEmpty()) {
+        apply(*buffer);
+        buffer->clear();
+    }
+}
+
+}  // namespace
+
 void OllamaClient::chat(const QString &model, const QString &instructions, const QString &user, bool jsonObject,
                         const std::function<void(const QString &chunk)> &onChunk,
-                        const std::function<void(bool, QString, QString)> &done)
+                        const std::function<void(bool, QString, QString)> &done,
+                        const QJsonObject &schema)
 {
     QJsonObject body{
         {QStringLiteral("model"), model},
@@ -131,8 +163,12 @@ void OllamaClient::chat(const QString &model, const QString &instructions, const
             QJsonObject{{QStringLiteral("role"), QStringLiteral("user")}, {QStringLiteral("content"), user}},
         }},
     };
-    if (jsonObject)
+    if (!schema.isEmpty())
+        body.insert(QStringLiteral("format"), schema);
+    else if (jsonObject)
         body.insert(QStringLiteral("format"), QStringLiteral("json"));
+    if (jsonObject || !schema.isEmpty())
+        body.insert(QStringLiteral("options"), QJsonObject{{QStringLiteral("num_predict"), 4096}});
     QNetworkRequest request(endpoint(QStringLiteral("/api/chat")));
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     auto *reply = network_.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
@@ -141,24 +177,13 @@ void OllamaClient::chat(const QString &model, const QString &instructions, const
     auto *text = new QString;
     connect(reply, &QNetworkReply::readyRead, this, [reply, buffer, text, onChunk] {
         buffer->append(reply->readAll());
-        while (true) {
-            const int newline = buffer->indexOf('\n');
-            if (newline < 0)
-                break;
-            const auto line = buffer->left(newline);
-            buffer->remove(0, newline + 1);
-            const auto obj = QJsonDocument::fromJson(line).object();
-            const QString chunk = obj.value(QStringLiteral("message")).toObject().value(QStringLiteral("content")).toString();
-            if (!chunk.isEmpty()) {
-                text->append(chunk);
-                if (onChunk)
-                    onChunk(chunk);
-            }
-        }
+        takeOllamaContent(buffer, text, false, onChunk);
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, buffer, text, done] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, buffer, text, onChunk, done] {
         if (active_ == reply)
             active_ = nullptr;
+        buffer->append(reply->readAll());
+        takeOllamaContent(buffer, text, true, onChunk);
         const bool aborted = reply->error() == QNetworkReply::OperationCanceledError;
         const bool failed = reply->error() != QNetworkReply::NoError && !aborted;
         const QString error = failed ? reply->errorString() : QString();

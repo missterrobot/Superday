@@ -88,6 +88,45 @@ bool QuestionRecognizer::likelyQuestion(const QString &utterance)
     return false;
 }
 
+QString RefinementValidator::partialSpoken(const QString &json)
+{
+    const QString key = QStringLiteral("\"spokenAnswer\"");
+    const int at = json.indexOf(key);
+    if (at < 0)
+        return {};
+    int i = json.indexOf(QLatin1Char(':'), at + key.size());
+    if (i < 0)
+        return {};
+    ++i;
+    while (i < json.size() && json.at(i).isSpace())
+        ++i;
+    if (i >= json.size() || json.at(i) != QLatin1Char('"'))
+        return {};
+    ++i;
+    QString out;
+    while (i < json.size()) {
+        const QChar c = json.at(i);
+        if (c == QLatin1Char('\\')) {
+            if (i + 1 >= json.size())
+                break;
+            const QChar next = json.at(i + 1);
+            if (next == QLatin1Char('n'))
+                out += QLatin1Char('\n');
+            else if (next == QLatin1Char('t'))
+                out += QLatin1Char('\t');
+            else
+                out += next;
+            i += 2;
+            continue;
+        }
+        if (c == QLatin1Char('"'))
+            break;
+        out += c;
+        ++i;
+    }
+    return out.trimmed();
+}
+
 RefinementDraft RefinementValidator::parse(const QString &json, const QString &expectedQuestionId,
                                            const QStringList &allowedFactIds, const QString &sourceCorpus)
 {

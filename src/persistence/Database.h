@@ -91,6 +91,7 @@ public:
     qint64 upsertQuestion(const QuestionRecord &question);
     bool setAnswerApproval(qint64 answerId, bool approved);
     bool updateAnswer(qint64 answerId, const QString &spoken, const QString &detailed, const QStringList &points);
+    bool updateAnswerText(qint64 answerId, const QString &spoken, const QString &detailed);
     QVector<QuestionRecord> questionsForPreparation(qint64 preparationId) const;
     void replaceFollowUps(qint64 preparationId, const QVector<QPair<qint64, qint64>> &edges);
     qint64 profileIdByName(const QString &name) const;

@@ -1,8 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
-import Qt.labs.platform as Native
 import InterviewCopilot
 
 ApplicationWindow {
@@ -13,44 +11,40 @@ ApplicationWindow {
     title: "Interview Copilot"
     color: Theme.bg
 
-    background: Rectangle {
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: "#161b26" }
-            GradientStop { position: 1.0; color: "#0d1016" }
+    background: Canvas {
+        id: frost
+        anchors.fill: parent
+        onPaint: {
+            const ctx = getContext("2d")
+            ctx.fillStyle = "#10141c"
+            ctx.fillRect(0, 0, width, height)
+            const count = Math.min(4200, Math.floor(width * height / 160))
+            for (let i = 0; i < count; ++i) {
+                const x = (i * 97) % width
+                const y = (i * 57 + (i % 13) * 19) % height
+                ctx.fillStyle = (i % 3 === 0) ? "rgba(255,255,255,0.07)" : "rgba(255,255,255,0.028)"
+                ctx.fillRect(x, y, 1.5, 1.5)
+            }
         }
-    }
-
-    HoverHandler { id: cursorGlow }
-
-    RadialGradient {
-        parent: window.contentItem
-        z: 80
-        width: 260
-        height: 260
-        x: cursorGlow.point.position.x - width / 2
-        y: cursorGlow.point.position.y - height / 2
-        visible: cursorGlow.hovered
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: "#18ffffff" }
-            GradientStop { position: 1.0; color: "#00ffffff" }
-        }
+        Component.onCompleted: requestPaint()
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
     }
 
     palette.button: Theme.panelAlt
     palette.buttonText: Theme.text
     palette.highlightedText: "#121418"
-    palette.brightText: Theme.text
     palette.text: Theme.text
     palette.window: Theme.bg
     palette.windowText: Theme.text
     palette.base: Theme.panel
-    palette.highlight: Theme.accent
+    palette.highlight: Theme.line
     palette.mid: Theme.line
     palette.dark: Theme.line
     palette.light: Theme.line
     palette.placeholderText: Theme.muted
 
-    readonly property var pages: ["dashboard","profile","jobs","preparation","talk","library","practice","live","settings","diagnostics"]
+    readonly property var pages: ["dashboard", "profile", "jobs", "preparation", "talk", "library", "practice", "live", "settings", "diagnostics"]
 
     function ask(title, message, acceptLabel, action) {
         confirmTitle.text = title
@@ -62,11 +56,51 @@ ApplicationWindow {
 
     property var confirmAction: function() {}
 
+    function levelColor(level) {
+        if (level === "error")
+            return Theme.danger
+        if (level === "warn")
+            return Theme.warn
+        if (level === "ok")
+            return Theme.good
+        return Theme.text
+    }
+
+    function problemColor(text) {
+        const s = (text || "").toLowerCase()
+        if (!s.length)
+            return Theme.muted
+        if (s.includes("not loaded yet") || s.includes("opening the microphone") || s.includes("can take a moment"))
+            return Theme.warn
+        if (s.includes("fail") || s.includes("error") || s.includes("could not") || s.includes("not ") || s.includes("no ")
+                || s.includes("unable") || s.includes("unavailable") || s.includes("blocked") || s.includes("required")
+                || s.includes("before "))
+            return Theme.danger
+        if (s.includes("loaded") || s.includes("ready") || s.includes("running") || s.includes("granted")
+                || s.includes("started") || s.includes("saved") || s.includes("stored") || s.includes("listening") || s.includes("matches"))
+            return Theme.good
+        if (s.includes("choose") || s.includes("confirm") || s.includes("waiting") || s.includes("select"))
+            return Theme.warn
+        return Theme.text
+    }
+
+    function stateColor(state) {
+        if (state === "error" || state === "unmatched")
+            return Theme.danger
+        if (state === "listening" || state === "speech" || state === "prepared" || state === "refined")
+            return Theme.good
+        if (state === "paused" || state === "connecting" || state === "reconnecting" || state === "potential")
+            return Theme.warn
+        return Theme.muted
+    }
+
     Connections {
         target: backend
         function onPageChanged() {
             if (backend.page === "settings")
                 backend.detectOllama()
+            if (backend.page === "live")
+                backend.refreshAudioDevices()
         }
         function onSettingsChanged() {
             const prep = prepProvider.find(backend.preference("ai.preparation", "openai"))
@@ -85,248 +119,252 @@ ApplicationWindow {
     }
 
     header: Rectangle {
-        height: 56
-        color: Theme.panel
+        height: 52
+        color: Qt.rgba(0.1, 0.12, 0.16, 0.72)
+        border.width: 1
+        border.color: Qt.rgba(1, 1, 1, 0.14)
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 18
-            anchors.rightMargin: 18
-            Label { text: "Interview Copilot"; color: Theme.text; font.pixelSize: 18; font.bold: true }
-            Label { text: backend.platform; color: Theme.muted }
+            anchors.leftMargin: Theme.pagePad
+            anchors.rightMargin: Theme.pagePad
+            Label {
+                text: "Interview Copilot"
+                color: Theme.text
+                font.pixelSize: Theme.fontSection
+                font.bold: true
+            }
+            Label {
+                text: backend.platform
+                color: Theme.muted
+                font.pixelSize: Theme.fontSmall
+            }
             Item { Layout.fillWidth: true }
-            Label { text: backend.sessionState; color: Theme.good }
+            Label {
+                text: backend.sessionState
+                color: window.stateColor(backend.sessionState)
+                font.pixelSize: Theme.fontBody
+                font.bold: true
+            }
         }
     }
 
-    RowLayout {
+    ColumnLayout {
         anchors.fill: parent
         spacing: 0
-        Rectangle {
+
+        RowLayout {
+            Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.preferredWidth: 236
-            color: Qt.rgba(Theme.panel.r, Theme.panel.g, Theme.panel.b, 0.92)
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 12
-                spacing: 6
-                Repeater {
-                    model: [
-                        { key: "dashboard", label: "Dashboard", tone: Theme.accent },
-                        { key: "profile", label: "Candidate Profile", tone: Theme.profile },
-                        { key: "jobs", label: "Job Opportunities", tone: Theme.job },
-                        { key: "preparation", label: "Interview Preparation", tone: Theme.refine },
-                        { key: "talk", label: "Talk Track", tone: Theme.good },
-                        { key: "library", label: "Question Library", tone: Theme.library },
-                        { key: "practice", label: "Practice", tone: Theme.practice },
-                        { key: "live", label: "Live Session", tone: Theme.live },
-                        { key: "settings", label: "Settings", tone: Theme.muted },
-                        { key: "diagnostics", label: "Diagnostics", tone: Theme.diagnostic }
-                    ]
-                    Button {
-                        id: navButton
-                        required property var modelData
-                        Layout.fillWidth: true
-                        flat: true
-                        text: modelData.label
-                        leftPadding: 22
-                        onClicked: backend.page = modelData.key
-                        contentItem: Text {
-                            text: navButton.text
-                            color: Theme.text
-                            font.pixelSize: 13
-                            horizontalAlignment: Text.AlignLeft
-                            verticalAlignment: Text.AlignVCenter
-                            leftPadding: 10
-                            elide: Text.ElideRight
-                        }
-                        background: Rectangle {
-                            radius: 14
-                            color: backend.page === navButton.modelData.key
-                                   ? Qt.rgba(navButton.modelData.tone.r, navButton.modelData.tone.g, navButton.modelData.tone.b, 0.22)
-                                   : (navButton.hovered ? Qt.rgba(1, 1, 1, 0.05) : "transparent")
-                            border.width: 1
-                            border.color: backend.page === navButton.modelData.key || navButton.hovered
-                                          ? Qt.rgba(navButton.modelData.tone.r, navButton.modelData.tone.g, navButton.modelData.tone.b, 0.85)
-                                          : "transparent"
-                            Rectangle {
-                                width: 4
-                                height: 16
-                                radius: 2
-                                anchors.left: parent.left
-                                anchors.leftMargin: 8
-                                anchors.verticalCenter: parent.verticalCenter
-                                color: navButton.modelData.tone
+            spacing: 0
+
+            Rectangle {
+                Layout.fillHeight: true
+                Layout.preferredWidth: 236
+                color: Qt.rgba(0.1, 0.12, 0.16, 0.55)
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, 0.1)
+
+                Flickable {
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    contentHeight: navColumn.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    ColumnLayout {
+                        id: navColumn
+                        width: parent.width
+                        spacing: 8
+                        Repeater {
+                            model: [
+                                { key: "dashboard", label: "Dashboard" },
+                                { key: "profile", label: "Candidate Profile" },
+                                { key: "jobs", label: "Job Opportunities" },
+                                { key: "preparation", label: "Interview Preparation" },
+                                { key: "talk", label: "Talk Track" },
+                                { key: "library", label: "Question Library" },
+                                { key: "practice", label: "Practice" },
+                                { key: "live", label: "Live Session" },
+                                { key: "settings", label: "Settings" },
+                                { key: "diagnostics", label: "Diagnostics" }
+                            ]
+                            AppButton {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                alignLeft: true
+                                text: modelData.label
+                                selected: backend.page === modelData.key
+                                onClicked: backend.page = modelData.key
                             }
                         }
                     }
                 }
-                Item { Layout.fillHeight: true }
-                Label {
-                    text: backend.status
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                    color: Theme.muted
-                    font.pixelSize: 12
-                }
-            }
-        }
-
-        StackLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            currentIndex: window.pages.indexOf(backend.page)
-
-            ColumnLayout {
-                Layout.margins: 24
-                spacing: 12
-                Label { text: "Dashboard"; color: Theme.text; font.pixelSize: 28; font.bold: true }
-                Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
-                    color: Theme.muted
-                    text: "Select a person, one resume, and one job. Preparation stays tied to that pair."
-                }
-                GridLayout {
-                    columns: 2
-                    columnSpacing: 18
-                    rowSpacing: 8
-                    Label { text: "Candidate"; color: Theme.muted }
-                    Label { text: backend.profileName || "Not selected"; color: Theme.text }
-                    Label { text: "Active resume"; color: Theme.muted }
-                    Label { text: backend.resumeName || "Not selected"; color: Theme.text }
-                    Label { text: "Job opportunity"; color: Theme.muted }
-                    Label { text: backend.jobTitle || "Not selected"; color: Theme.text }
-                    Label { text: "AI provider"; color: Theme.muted }
-                    Label { text: backend.apiKeyState; color: Theme.text }
-                    Label { text: "Preparation"; color: Theme.muted }
-                    Label { text: backend.preparationNotice; color: Theme.text; wrapMode: Text.WordWrap }
-                    Label { text: "Indexed questions"; color: Theme.muted }
-                    Label { text: backend.questions.length; color: Theme.text }
-                }
-                RowLayout {
-                    Button { text: "Candidate profile"; onClicked: backend.page = "profile" }
-                    Button { text: "Job opportunities"; onClicked: backend.page = "jobs" }
-                    Button {
-                        text: "Generate preparation"
-                        enabled: backend.canGenerate
-                        onClicked: backend.page = "preparation"
-                    }
-                    Button { text: "Practice"; enabled: backend.canPractice; onClicked: backend.page = "practice" }
-                    Button { text: "Live session"; enabled: backend.canStartSession; onClicked: backend.page = "live" }
-                    Button { text: "Load Example Interview"; onClicked: backend.loadExampleInterview() }
-                }
             }
 
-            ColumnLayout {
-                Layout.margins: 20
-                spacing: 10
-                RowLayout {
-                    Label { text: "Candidate"; color: Theme.text; font.pixelSize: 22; font.bold: true }
-                    Item { Layout.fillWidth: true }
-                    Button { text: "New profile"; onClicked: createDialog.open() }
-                    Button { text: "Rename"; enabled: backend.profileId > 0; onClicked: renameDialog.open() }
-                    Button {
-                        text: "Delete"
-                        enabled: backend.profileId > 0
-                        onClicked: window.ask("Delete profile", "Delete " + (backend.profileName || "this profile") + " and its resumes? Job opportunities stay in the library.", "Delete", function() { backend.deleteProfile() })
+            StackLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                currentIndex: window.pages.indexOf(backend.page)
+
+                PageFrame {
+                    title: "Dashboard"
+                    blurb: "Select a person, one resume, and one job. Preparation stays tied to that pair."
+                    GlassCard {
+                        title: "Workspace"
+                        Layout.fillWidth: true
+                        GridLayout {
+                            columns: 2
+                            columnSpacing: 18
+                            rowSpacing: 10
+                            Layout.fillWidth: true
+                            Label { text: "Candidate"; color: Theme.muted; font.pixelSize: Theme.fontBody }
+                            Label { text: backend.profileName || "Not selected"; color: Theme.text; font.pixelSize: Theme.fontBody; wrapMode: Text.WordWrap }
+                            Label { text: "Active resume"; color: Theme.muted; font.pixelSize: Theme.fontBody }
+                            Label { text: backend.resumeName || "Not selected"; color: Theme.text; font.pixelSize: Theme.fontBody; wrapMode: Text.WordWrap }
+                            Label { text: "Job opportunity"; color: Theme.muted; font.pixelSize: Theme.fontBody }
+                            Label { text: backend.jobTitle || "Not selected"; color: Theme.text; font.pixelSize: Theme.fontBody; wrapMode: Text.WordWrap }
+                            Label { text: "Preparation"; color: Theme.muted; font.pixelSize: Theme.fontBody }
+                            Label { text: backend.preparationNotice; color: window.problemColor(backend.preparationNotice); font.pixelSize: Theme.fontBody; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                            Label { text: "Indexed questions"; color: Theme.muted; font.pixelSize: Theme.fontBody }
+                            Label { text: backend.questions.length; color: Theme.text; font.pixelSize: Theme.fontBody }
+                        }
+                    }
+                    GlassCard {
+                        title: "Actions"
+                        Layout.fillWidth: true
+                        Flow {
+                            Layout.fillWidth: true
+                            width: parent.width
+                            spacing: 8
+                            AppButton { text: "Candidate profile"; onClicked: backend.page = "profile" }
+                            AppButton { text: "Job opportunities"; onClicked: backend.page = "jobs" }
+                            AppButton { text: "Generate preparation"; onClicked: backend.page = "preparation" }
+                            AppButton { text: "Practice"; onClicked: backend.page = "practice" }
+                            AppButton { text: "Live session"; onClicked: backend.page = "live" }
+                            AppButton { text: "Load Example Interview"; onClicked: backend.loadExampleInterview() }
+                        }
                     }
                 }
-                ComboBox {
-                    Layout.preferredWidth: 420
-                    model: backend.profiles
-                    textRole: "name"
-                    currentIndex: {
-                        for (let i = 0; i < backend.profiles.length; ++i)
-                            if (backend.profiles[i].id === backend.profileId)
-                                return i
-                        return -1
+
+                PageFrame {
+                    title: "Candidate Profile"
+                    blurb: "The name comes only from the dialog. Uploading a resume does not create or rename a profile."
+                    GlassCard {
+                        title: "Identity"
+                        Layout.fillWidth: true
+                        ComboBox {
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            font.pixelSize: Theme.fontBody
+                            model: backend.profiles
+                            textRole: "name"
+                            currentIndex: {
+                                for (let i = 0; i < backend.profiles.length; ++i)
+                                    if (backend.profiles[i].id === backend.profileId)
+                                        return i
+                                return -1
+                            }
+                            onActivated: function(index) { backend.profileId = backend.profiles[index].id }
+                        }
+                        Label {
+                            visible: backend.profiles.length === 0
+                            text: "Create a profile, then upload a resume."
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            width: parent.width
+                            spacing: 8
+                            AppButton { text: "New profile"; onClicked: createDialog.open() }
+                            AppButton { text: "Rename"; enabled: backend.profileId > 0; onClicked: renameDialog.open() }
+                            AppButton {
+                                text: "Delete"
+                                enabled: backend.profileId > 0
+                                onClicked: window.ask("Delete profile", "Delete " + (backend.profileName || "this profile") + " and its resumes? Job opportunities stay in the library.", "Delete", function() { backend.deleteProfile() })
+                            }
+                        }
                     }
-                    onActivated: function(index) { backend.profileId = backend.profiles[index].id }
-                }
-                Label {
-                    visible: backend.profiles.length === 0
-                    text: "Create a profile, then upload a resume. The name comes only from what you type."
-                    color: Theme.muted
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    spacing: 12
-                    Rectangle {
-                        Layout.preferredWidth: 320
-                        Layout.fillHeight: true
-                        color: Theme.panel
-                        radius: Theme.radius
-                        ColumnLayout {
-                            anchors.fill: parent
-                            anchors.margins: 12
-                            Label { text: "Resume versions"; color: Theme.text; font.bold: true }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.sectionGap
+                        GlassCard {
+                            title: "Resume versions"
+                            fill: true
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 320
+                            Layout.preferredHeight: 380
                             ListView {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 clip: true
                                 model: backend.resumes
-                                spacing: 6
+                                spacing: 8
                                 delegate: Rectangle {
                                     required property var modelData
                                     width: ListView.view.width
                                     height: resumeColumn.implicitHeight + 16
-                                    color: modelData.active ? Theme.panelAlt : "transparent"
-                                    radius: 8
+                                    color: modelData.active ? Qt.rgba(1, 1, 1, 0.06) : "transparent"
+                                    radius: Theme.buttonRadius
+                                    border.width: 1
                                     border.color: Theme.line
                                     ColumnLayout {
                                         id: resumeColumn
                                         anchors.left: parent.left
                                         anchors.right: parent.right
+                                        anchors.top: parent.top
                                         anchors.margins: 8
+                                        spacing: 4
                                         RadioButton {
                                             text: (modelData.versionLabel || modelData.filename) + (modelData.active ? " — Active" : "")
                                             checked: modelData.active
+                                            font.pixelSize: Theme.fontBody
                                             onClicked: backend.setActiveResume(modelData.id)
                                         }
                                         Label {
                                             text: modelData.filename + " · " + modelData.parseStatus
                                             color: Theme.muted
-                                            font.pixelSize: 12
+                                            font.pixelSize: Theme.fontSmall
                                             wrapMode: Text.WordWrap
                                             Layout.fillWidth: true
                                         }
                                     }
                                 }
                             }
-                            RowLayout {
-                                Button { text: "Upload"; enabled: backend.profileId > 0; onClicked: resumeDialog.open() }
-                                Button { text: "Open"; enabled: backend.resumeId > 0; onClicked: backend.openResume() }
-                                Button {
+                            Flow {
+                                Layout.fillWidth: true
+                                width: parent.width
+                                spacing: 8
+                                AppButton { text: "Upload"; enabled: backend.profileId > 0; onClicked: backend.chooseResumeFile() }
+                                AppButton { text: "Open"; enabled: backend.resumeId > 0; onClicked: backend.openResume() }
+                                AppButton {
                                     text: "Delete"
                                     enabled: backend.resumeId > 0
                                     onClicked: window.ask("Delete resume", "Delete the active resume version?", "Delete", function() { backend.deleteResume(backend.resumeId) })
                                 }
                             }
                         }
-                    }
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        color: Theme.panel
-                        radius: Theme.radius
-                        ColumnLayout {
-                            anchors.fill: parent
-                            anchors.margins: 12
-                            RowLayout {
-                                Label { text: "Resume preview"; color: Theme.text; font.bold: true }
-                                Item { Layout.fillWidth: true }
-                                Button { text: "Fit width"; enabled: backend.previewKind === "pdf"; onClicked: previewView.fit() }
-                                Button { text: "−"; enabled: backend.previewKind === "pdf"; onClicked: previewView.zoom = Math.max(0.4, previewView.zoom - 0.15) }
-                                Button { text: "+"; enabled: backend.previewKind === "pdf"; onClicked: previewView.zoom = Math.min(3, previewView.zoom + 0.15) }
+                        GlassCard {
+                            title: "Resume preview"
+                            fill: true
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 380
+                            Flow {
+                                Layout.fillWidth: true
+                                width: parent.width
+                                spacing: 8
+                                AppButton { text: "Fit width"; enabled: backend.previewKind === "pdf"; onClicked: previewView.fit() }
+                                AppButton { text: "−"; enabled: backend.previewKind === "pdf"; onClicked: previewView.zoom = Math.max(0.4, previewView.zoom - 0.15) }
+                                AppButton { text: "+"; enabled: backend.previewKind === "pdf"; onClicked: previewView.zoom = Math.min(3, previewView.zoom + 0.15) }
                             }
                             Label {
                                 visible: backend.previewKind !== "pdf" && backend.previewKind !== "text"
                                 Layout.fillWidth: true
                                 wrapMode: Text.WordWrap
                                 color: Theme.muted
+                                font.pixelSize: Theme.fontBody
                                 text: backend.resumeId === 0 ? "Select a resume to preview it."
                                       : backend.previewKind === "rendering" ? "Rendering pages…"
                                       : "The original file is not available for page preview. Open the extracted text below, or upload the file again."
@@ -354,6 +392,7 @@ ApplicationWindow {
                                     width: previewView.width
                                     text: backend.extractedText
                                     color: Theme.text
+                                    font.pixelSize: Theme.fontBody
                                     wrapMode: Text.WordWrap
                                     textFormat: Text.PlainText
                                 }
@@ -373,7 +412,7 @@ ApplicationWindow {
                                     }
                                 }
                             }
-                            Button {
+                            AppButton {
                                 text: extractedBox.visible ? "Hide extracted text" : "Extracted text"
                                 onClicked: extractedBox.visible = !extractedBox.visible
                             }
@@ -386,78 +425,128 @@ ApplicationWindow {
                                 wrapMode: TextArea.Wrap
                                 text: backend.extractedText
                                 color: Theme.text
+                                font.pixelSize: Theme.fontBody
                             }
                         }
                     }
-                }
-                RowLayout {
-                    TextField { id: noteField; placeholderText: "Approved note that stays with this person, not one resume"; Layout.fillWidth: true }
-                    Button {
-                        text: "Save note"
-                        onClicked: {
-                            if (backend.addSupplementaryNote(noteField.text))
-                                noteField.text = ""
-                        }
-                    }
-                }
-            }
-
-            ColumnLayout {
-                Layout.margins: 20
-                spacing: 10
-                RowLayout {
-                    Label { text: "Job opportunities"; color: Theme.text; font.pixelSize: 22; font.bold: true }
-                    Item { Layout.fillWidth: true }
-                    Button { text: "Add job opportunity"; onClicked: jobDialog.open() }
-                    Button { text: "Open posting"; enabled: backend.jobId > 0; onClicked: backend.openJobUrl() }
-                    Button {
-                        text: "Delete"
-                        enabled: backend.jobId > 0
-                        onClicked: window.ask("Delete job", "Delete the selected job opportunity?", "Delete", function() { backend.deleteJob(backend.jobId) })
-                    }
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    spacing: 12
-                    ListView {
-                        Layout.preferredWidth: 360
-                        Layout.fillHeight: true
-                        clip: true
-                        spacing: 8
-                        model: backend.jobs
-                        delegate: Rectangle {
-                            required property var modelData
-                            width: ListView.view.width
-                            height: jobCard.implicitHeight + 16
-                            radius: 8
-                            color: modelData.id === backend.jobId ? Theme.panelAlt : Theme.panel
-                            border.color: Theme.line
-                            ColumnLayout {
-                                id: jobCard
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.margins: 8
-                                RadioButton {
-                                    text: (modelData.company || "Company") + " — " + (modelData.title || "Untitled")
-                                    checked: modelData.id === backend.jobId
-                                    onClicked: backend.jobId = modelData.id
-                                }
-                                Label { text: modelData.location || "Location not set"; color: Theme.muted; font.pixelSize: 12 }
-                                Label { text: modelData.preview; color: Theme.text; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                            }
-                            MouseArea { anchors.fill: parent; onClicked: backend.jobId = modelData.id }
-                        }
-                    }
-                    Rectangle {
+                    GlassCard {
+                        title: "Approved notes"
                         Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        color: Theme.panel
-                        radius: Theme.radius
-                        ColumnLayout {
-                            anchors.fill: parent
-                            anchors.margins: 14
-                            Label { text: backend.jobTitle || "No job selected"; color: Theme.text; font.pixelSize: 20; font.bold: true; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                        Label {
+                            text: "Notes stay with this person. They are not tied to one resume version."
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Repeater {
+                            model: backend.facts
+                            delegate: Label {
+                                required property var modelData
+                                visible: modelData.origin === "supplementary"
+                                text: modelData.content
+                                color: Theme.text
+                                font.pixelSize: Theme.fontBody
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                                height: visible ? implicitHeight : 0
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            TextField {
+                                id: noteField
+                                placeholderText: "Approved note"
+                                Layout.fillWidth: true
+                                implicitHeight: Theme.controlHeight
+                                font.pixelSize: Theme.fontBody
+                            }
+                            AppButton {
+                                text: "Save note"
+                                onClicked: {
+                                    if (backend.addSupplementaryNote(noteField.text))
+                                        noteField.text = ""
+                                }
+                            }
+                        }
+                    }
+                }
+
+                PageFrame {
+                    title: "Job Opportunities"
+                    blurb: "Jobs are a shared library. Saving one does not require an AI provider."
+                    GlassCard {
+                        title: "Library"
+                        Layout.fillWidth: true
+                        Flow {
+                            Layout.fillWidth: true
+                            width: parent.width
+                            spacing: 8
+                            AppButton { text: "Add job opportunity"; onClicked: jobDialog.open() }
+                            AppButton { text: "Open posting"; enabled: backend.jobId > 0; onClicked: backend.openJobUrl() }
+                            AppButton {
+                                text: "Delete"
+                                enabled: backend.jobId > 0
+                                onClicked: window.ask("Delete job", "Delete the selected job opportunity?", "Delete", function() { backend.deleteJob(backend.jobId) })
+                            }
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.sectionGap
+                        GlassCard {
+                            title: "Opportunities"
+                            fill: true
+                            Layout.preferredWidth: 380
+                            Layout.preferredHeight: 420
+                            ListView {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                clip: true
+                                spacing: 8
+                                model: backend.jobs
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    width: ListView.view.width
+                                    height: jobCard.implicitHeight + 16
+                                    radius: Theme.buttonRadius
+                                    color: modelData.id === backend.jobId ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.03)
+                                    border.width: 1
+                                    border.color: Theme.line
+                                    ColumnLayout {
+                                        id: jobCard
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.top: parent.top
+                                        anchors.margins: 8
+                                        spacing: 4
+                                        RadioButton {
+                                            text: (modelData.company || "Company") + " — " + (modelData.title || "Untitled")
+                                            checked: modelData.id === backend.jobId
+                                            font.pixelSize: Theme.fontBody
+                                            onClicked: backend.jobId = modelData.id
+                                        }
+                                        Label { text: modelData.location || "Location not set"; color: Theme.muted; font.pixelSize: Theme.fontSmall }
+                                        Label { text: modelData.preview; color: Theme.text; font.pixelSize: Theme.fontBody; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                    }
+                                    MouseArea { anchors.fill: parent; onClicked: backend.jobId = modelData.id }
+                                }
+                            }
+                        }
+                        GlassCard {
+                            title: "Selected job"
+                            fill: true
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 420
+                            Label {
+                                text: backend.jobTitle || "No job selected"
+                                color: Theme.text
+                                font.pixelSize: Theme.fontSection
+                                font.bold: true
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
                             Flickable {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
@@ -468,439 +557,662 @@ ApplicationWindow {
                                 Text {
                                     id: jobBody
                                     width: parent.width
-                                    text: backend.jobDescription || "Add a URL or paste a description. Saving a job does not require an AI provider."
+                                    text: backend.jobDescription || "Add a URL or paste a description."
                                     color: Theme.text
+                                    font.pixelSize: Theme.fontBody
                                     wrapMode: Text.WordWrap
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            Flickable {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                contentWidth: width
-                contentHeight: prepColumn.implicitHeight + 48
-                clip: true
-                ScrollBar.vertical: ScrollBar {}
-                ColumnLayout {
-                    id: prepColumn
-                    width: parent.width - 48
-                    x: 24
-                    y: 24
-                    spacing: 12
-                    Label { text: "Interview preparation"; color: Theme.text; font.pixelSize: 28; font.bold: true }
-                    Label { text: "Candidate"; color: Theme.muted }
-                    ComboBox {
+                PageFrame {
+                    title: "Interview Preparation"
+                    blurb: "Generation uses the active resume and the selected job only. Cancelling keeps questions that already finished."
+                    GlassCard {
+                        title: "Workspace"
                         Layout.fillWidth: true
-                        model: backend.profiles
-                        textRole: "name"
-                        currentIndex: {
-                            for (let i = 0; i < backend.profiles.length; ++i)
-                                if (backend.profiles[i].id === backend.profileId)
-                                    return i
-                            return -1
+                        Label { text: "Candidate"; color: Theme.muted; font.pixelSize: Theme.fontSmall }
+                        ComboBox {
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            font.pixelSize: Theme.fontBody
+                            model: backend.profiles
+                            textRole: "name"
+                            currentIndex: {
+                                for (let i = 0; i < backend.profiles.length; ++i)
+                                    if (backend.profiles[i].id === backend.profileId)
+                                        return i
+                                return -1
+                            }
+                            onActivated: function(index) { backend.profileId = backend.profiles[index].id }
                         }
-                        onActivated: function(index) { backend.profileId = backend.profiles[index].id }
-                    }
-                    Label { text: "Active resume"; color: Theme.muted }
-                    ComboBox {
-                        Layout.fillWidth: true
-                        model: backend.resumes
-                        textRole: "filename"
-                        currentIndex: {
-                            for (let i = 0; i < backend.resumes.length; ++i)
-                                if (backend.resumes[i].id === backend.resumeId)
-                                    return i
-                            return -1
+                        Label { text: "Active resume"; color: Theme.muted; font.pixelSize: Theme.fontSmall }
+                        ComboBox {
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            font.pixelSize: Theme.fontBody
+                            model: backend.resumes
+                            textRole: "filename"
+                            currentIndex: {
+                                for (let i = 0; i < backend.resumes.length; ++i)
+                                    if (backend.resumes[i].id === backend.resumeId)
+                                        return i
+                                return -1
+                            }
+                            onActivated: function(index) { backend.setActiveResume(backend.resumes[index].id) }
                         }
-                        onActivated: function(index) { backend.setActiveResume(backend.resumes[index].id) }
-                    }
-                    Label { text: "Job opportunity"; color: Theme.muted }
-                    ComboBox {
-                        Layout.fillWidth: true
-                        model: backend.jobs
-                        textRole: "company"
-                        currentIndex: {
-                            for (let i = 0; i < backend.jobs.length; ++i)
-                                if (backend.jobs[i].id === backend.jobId)
-                                    return i
-                            return -1
+                        Label { text: "Job opportunity"; color: Theme.muted; font.pixelSize: Theme.fontSmall }
+                        ComboBox {
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            font.pixelSize: Theme.fontBody
+                            model: backend.jobs
+                            textRole: "company"
+                            currentIndex: {
+                                for (let i = 0; i < backend.jobs.length; ++i)
+                                    if (backend.jobs[i].id === backend.jobId)
+                                        return i
+                                return -1
+                            }
+                            onActivated: function(index) { backend.jobId = backend.jobs[index].id }
                         }
-                        onActivated: function(index) { backend.jobId = backend.jobs[index].id }
-                    }
-                    Label { text: "Selected: " + (backend.profileName || "No candidate") + " · " + (backend.resumeName || "No resume") + " · " + (backend.jobTitle || "No job"); color: Theme.text; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.muted; text: backend.preparationNotice }
-                    Label { text: "Questions indexed: " + backend.questions.length + " · " + backend.generationStatus; color: Theme.text; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    Label { text: backend.retrievalMode; color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    Label { text: "Primary Talk Track Questions"; color: Theme.text; font.bold: true }
-                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.muted; text: "The questions you most want ready to say out loud. The default is 30. A smaller number is enough for a test." }
-                    SpinBox { id: talkTrackSize; from: 1; to: 60; value: 30; editable: true }
-                    Label { text: "Background Question Library"; color: Theme.text; font.bold: true }
-                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.muted; text: "A wider set for questions that leave the main track. The default is 300. Use 0 while testing retrieval without a large generation." }
-                    SpinBox { id: librarySize; from: 0; to: 500; value: 300; editable: true }
-                    RowLayout {
-                        Button {
-                            text: "Generate interview preparation"
-                            enabled: backend.canGenerate
-                            highlighted: true
-                            onClicked: backend.generatePreparation(talkTrackSize.value, librarySize.value)
+                        Label {
+                            text: (backend.profileName || "No candidate") + " · " + (backend.resumeName || "No resume") + " · " + (backend.jobTitle || "No job")
+                            color: Theme.text
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
                         }
-                        Button { text: "Cancel"; onClicked: backend.cancelGeneration() }
-                        Button { text: "Load Example Interview"; onClicked: backend.loadExampleInterview() }
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
-                        color: Theme.muted
-                        text: "Generation uses the active resume and the selected job only. Switching either one keeps the previous package and does not reuse it. Cancelling keeps questions that already finished."
-                    }
-                }
-            }
-
-            QuestionList { tier: "talk_track"; heading: "Talk Track" }
-            QuestionList { tier: "library"; heading: "Question Library" }
-
-            Flickable {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                contentWidth: width
-                contentHeight: practiceColumn.implicitHeight + 48
-                clip: true
-                ScrollBar.vertical: ScrollBar {}
-                ColumnLayout {
-                    id: practiceColumn
-                    width: parent.width - 48
-                    x: 24
-                    y: 24
-                    spacing: 12
-                    Label { text: "Practice"; color: Theme.practice; font.pixelSize: 28; font.bold: true }
-                    Label {
-                        Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
-                        color: Theme.muted
-                        text: "Typing checks the prepared library immediately. Listening uses the microphone and Whisper. Neither one needs an Ollama model. Ollama only rewrites an answer after a match."
-                    }
-                    Label {
-                        visible: !backend.canPractice
-                        text: backend.preparationNotice
-                        color: Theme.warn
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
+                        Label {
+                            text: backend.preparationNotice
+                            color: window.problemColor(backend.preparationNotice)
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
                     }
                     GlassCard {
+                        title: "Question counts"
                         Layout.fillWidth: true
-                        title: "HEARD"
-                        accent: Theme.live
+                        Label { text: "Primary talk track"; color: Theme.text; font.pixelSize: Theme.fontBody; font.bold: true }
+                        Label {
+                            text: "The questions you most want ready to say out loud. The default is 30."
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        SpinBox { id: talkTrackSize; from: 1; to: 60; value: 30; editable: true; font.pixelSize: Theme.fontBody }
+                        Label { text: "Background library"; color: Theme.text; font.pixelSize: Theme.fontBody; font.bold: true }
+                        Label {
+                            text: "A wider set for questions that leave the main track. The default is 300. Use 0 while testing retrieval."
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        SpinBox { id: librarySize; from: 0; to: 500; value: 300; editable: true; font.pixelSize: Theme.fontBody }
+                        Label {
+                            text: "Indexed: " + backend.questions.length + " · " + backend.generationStatus
+                            color: Theme.text
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Label {
+                            text: backend.retrievalMode
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                    }
+                    GlassCard {
+                        title: "Generate"
+                        Layout.fillWidth: true
+                        Flow {
+                            Layout.fillWidth: true
+                            width: parent.width
+                            spacing: 8
+                            AppButton {
+                                text: "Generate interview preparation"
+                                onClicked: backend.generatePreparation(talkTrackSize.value, librarySize.value)
+                            }
+                            AppButton { text: "Cancel"; onClicked: backend.cancelGeneration() }
+                            AppButton { text: "Load Example Interview"; onClicked: backend.loadExampleInterview() }
+                        }
+                    }
+                }
+
+                QuestionList { tier: "talk_track"; heading: "Talk Track" }
+                QuestionList { tier: "library"; heading: "Question Library" }
+
+                PageFrame {
+                    title: "Practice"
+                    blurb: "Typing checks the prepared library immediately. Listening uses the microphone and Whisper. Neither one needs a chat model."
+                    GlassCard {
+                        title: "Heard"
+                        Layout.fillWidth: true
                         KaraokeLine { Layout.fillWidth: true }
-                        Label { text: backend.speechDetected ? "Speech" : "Quiet"; color: Theme.live }
+                        Label {
+                            text: backend.speechDetected ? "Speech" : "Quiet"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontBody
+                        }
                         Rectangle {
                             Layout.fillWidth: true
                             implicitHeight: 8
                             radius: 4
-                            color: Qt.rgba(Theme.live.r, Theme.live.g, Theme.live.b, 0.15)
+                            color: Qt.rgba(1, 1, 1, 0.08)
                             Rectangle {
                                 width: Math.min(parent.width, parent.width * Math.min(1, backend.audioLevel * 8))
                                 height: parent.height
                                 radius: 4
-                                color: Theme.live
+                                color: backend.speechDetected ? Theme.text : Theme.muted
                             }
                         }
                     }
-                    TextField { id: practiceQ; Layout.fillWidth: true; placeholderText: "Type a question"; onAccepted: backend.practiceAsk(text); enabled: backend.canPractice }
-                    RowLayout {
-                        Button { text: "Ask"; enabled: backend.canPractice; onClicked: backend.practiceAsk(practiceQ.text) }
-                        Button { text: "Listen"; enabled: backend.canPractice; highlighted: true; onClicked: backend.startPracticeListening() }
-                        Button { text: "Stop listening"; onClicked: backend.stopPracticeListening() }
+                    GlassCard {
+                        title: "Ask"
+                        Layout.fillWidth: true
+                        Label {
+                            visible: !backend.canPractice
+                            text: backend.preparationNotice
+                            color: window.problemColor(backend.preparationNotice)
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        TextField {
+                            id: practiceQ
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            font.pixelSize: Theme.fontBody
+                            placeholderText: "Type a question"
+                            onAccepted: backend.practiceAsk(text)
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            width: parent.width
+                            spacing: 8
+                            AppButton { text: "Ask"; onClicked: backend.practiceAsk(practiceQ.text) }
+                            AppButton { text: "Listen"; onClicked: backend.startPracticeListening() }
+                            AppButton { text: "Stop listening"; onClicked: backend.stopPracticeListening() }
+                        }
                     }
                     GlassCard {
+                        title: "Matched question"
                         Layout.fillWidth: true
-                        title: "MATCHED QUESTION"
-                        accent: Theme.accent
-                        Label { text: backend.liveQuestion.length ? backend.liveQuestion : "Nothing matched yet"; color: Theme.text; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                        Label {
+                            text: backend.liveQuestion.length ? backend.liveQuestion : "Nothing matched yet"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
                     }
                     GlassCard {
+                        title: "Prepared answer"
                         Layout.fillWidth: true
-                        title: "PREPARED ANSWER"
-                        accent: Theme.good
-                        tint: "#173226"
-                        Label { text: backend.preparedAnswer.length ? backend.preparedAnswer : "Waiting for a question"; color: Theme.good; wrapMode: Text.WordWrap; Layout.fillWidth: true; font.pixelSize: 16 }
+                        Label {
+                            text: backend.preparedAnswer.length ? backend.preparedAnswer : "Waiting for a question"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
                     }
                     GlassCard {
+                        title: "Refined"
                         Layout.fillWidth: true
-                        title: "REFINED"
-                        accent: Theme.refine
-                        Label { text: backend.refinedAnswer.length ? backend.refinedAnswer : "Refinement has not run"; color: Theme.refine; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                        Label {
+                            text: backend.refinedAnswer.length ? backend.refinedAnswer : "Refinement has not run"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
                     }
                 }
-            }
 
-            ColumnLayout {
-                Layout.margins: 24
-                spacing: 10
-                Label { text: "Live Session"; color: Theme.text; font.pixelSize: 28; font.bold: true }
-                Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
-                    color: Theme.muted
-                    text: backend.canStartSession
-                          ? "Start only when transcription and assistance are allowed. Listening does not begin at launch."
-                          : backend.preparationNotice
-                }
-                ComboBox {
-                    Layout.fillWidth: true
-                    model: backend.audioDevices
-                    onActivated: function(index) { backend.selectAudioDevice(currentText) }
-                }
-                Button { text: "Refresh audio sources"; onClicked: backend.refreshAudioDevices() }
-                RowLayout {
-                    Button { text: "Test audio"; onClicked: backend.startAudioTest() }
-                    Button { text: "Stop audio test"; onClicked: backend.stopAudioTest() }
-                    Button { text: "Replay example WAV"; onClicked: backend.replayWavFile("example") }
-                }
-                Label { text: "Frames " + backend.audioFrameCount + (backend.speechDetected ? " · speech" : " · quiet"); color: Theme.text }
-                CheckBox { id: permit; text: "I confirm this conversation may be transcribed and sent to the configured AI provider." }
-                RowLayout {
-                    Button { text: "Start session"; highlighted: true; enabled: backend.canStartSession; onClicked: backend.startSession(permit.checked) }
-                    Button { text: backend.paused ? "Resume" : "Pause"; onClicked: backend.togglePause() }
-                    Button { text: "Stop"; onClicked: backend.stopSession() }
-                }
-                GlassCard {
-                    Layout.fillWidth: true
-                    title: "HEARD"
-                    accent: Theme.live
-                    KaraokeLine { Layout.fillWidth: true }
-                    Rectangle {
+                PageFrame {
+                    title: "Live Session"
+                    blurb: "The session listens to a PC output, such as the Zoom call playing through headphones or speakers."
+                    GlassCard {
+                        title: "Capture"
                         Layout.fillWidth: true
-                        implicitHeight: 8
-                        radius: 4
-                        color: Qt.rgba(Theme.live.r, Theme.live.g, Theme.live.b, 0.15)
+                        Label {
+                            text: (backend.profileName || "No candidate") + " · "
+                                  + (backend.canStartSession ? "Preparation is ready." : backend.preparationNotice)
+                            color: backend.canStartSession ? Theme.good : Theme.danger
+                            font.pixelSize: Theme.fontBody
+                            font.bold: true
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Label {
+                            text: "Only PC outputs are listed. Pick the output that plays the call. Microphones are not included."
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        ComboBox {
+                            id: outputPick
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            font.pixelSize: Theme.fontBody
+                            model: backend.audioDevices
+                            onActivated: function(index) { backend.selectAudioDevice(currentText) }
+                            function showSelected() {
+                                for (let i = 0; i < backend.audioDevices.length; ++i) {
+                                    if (backend.audioDevices[i] === backend.audioDevice) {
+                                        currentIndex = i
+                                        return
+                                    }
+                                }
+                            }
+                            Component.onCompleted: showSelected()
+                            Connections {
+                                target: backend
+                                function onAudioDevicesChanged() { outputPick.showSelected() }
+                            }
+                        }
+                        Label {
+                            text: "Frames " + backend.audioFrameCount + (backend.speechDetected ? " · speech" : " · quiet")
+                            color: backend.speechDetected ? Theme.good : Theme.muted
+                            font.pixelSize: Theme.fontBody
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            width: parent.width
+                            spacing: 8
+                            AppButton {
+                                mark: backend.examplePlayback === "playing" ? "pause" : "play"
+                                text: backend.examplePlayback === "playing" ? "Pause example WAV" : "Play example WAV"
+                                onClicked: backend.toggleExampleWav()
+                            }
+                            AppButton {
+                                text: backend.sessionOpen ? "Stop session" : "Start session"
+                                onClicked: backend.sessionOpen ? backend.stopSession() : backend.startSession(true)
+                            }
+                        }
+                        Timer {
+                            interval: 3000
+                            repeat: true
+                            running: backend.page === "live"
+                            onTriggered: backend.refreshAudioDevices()
+                        }
+                    }
+                    GlassCard {
+                        title: "Heard"
+                        Layout.fillWidth: true
+                        KaraokeLine { Layout.fillWidth: true }
                         Rectangle {
-                            width: Math.min(parent.width, parent.width * Math.min(1, backend.audioLevel * 8))
-                            height: parent.height
+                            Layout.fillWidth: true
+                            implicitHeight: 8
                             radius: 4
-                            color: backend.speechDetected ? Theme.live : Theme.muted
+                            color: Qt.rgba(1, 1, 1, 0.08)
+                            Rectangle {
+                                width: Math.min(parent.width, parent.width * Math.min(1, backend.audioLevel * 8))
+                                height: parent.height
+                                radius: 4
+                                color: backend.speechDetected ? Theme.text : Theme.muted
+                            }
+                        }
+                    }
+                    GlassCard {
+                        title: "Prepared answer"
+                        Layout.fillWidth: true
+                        Label {
+                            text: backend.preparedAnswer.length ? backend.preparedAnswer : "Waiting for a question"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
                         }
                     }
                 }
-                Label { text: backend.preparedAnswer; color: Theme.good; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-            }
 
-            Flickable {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                contentWidth: width
-                contentHeight: settingsColumn.implicitHeight + 48
-                clip: true
-                ScrollBar.vertical: ScrollBar {}
-                ColumnLayout {
-                    id: settingsColumn
-                    width: parent.width - 48
-                    x: 24
-                    y: 24
-                    spacing: 10
-                    Label { text: "AI providers"; color: Theme.text; font.pixelSize: 28; font.bold: true }
-                    Label {
+                PageFrame {
+                    title: "Settings"
+                    blurb: "Choose where each task runs. A preset does not send a request and does not turn on billed API usage by itself."
+                    GlassCard {
+                        title: "Setup"
                         Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
-                        color: Theme.muted
-                        text: "Choose where each task runs. A preset does not send a request and does not turn on billed API usage by itself. Switching providers leaves resumes, jobs, and saved answers in place."
-                    }
-                    Label { text: "Setup"; color: Theme.text; font.bold: true }
-                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.text; text: (backend.profileId > 0 ? "Profile selected. " : "Create a candidate profile. ") + (backend.resumeId > 0 ? "Resume selected. " : "Upload a resume. ") + (backend.jobId > 0 ? "Job selected. " : "Save a job. ") + (backend.questions.length > 0 ? "Questions are indexed. " : "Load the example interview or generate preparation. ") + backend.chatgptStatus + ". " + backend.ollamaStatus + ". " + backend.whisperStatus + "." }
-                    RowLayout {
-                        Button { text: "Hybrid"; onClicked: backend.applyAiPreset("hybrid") }
-                        Button { text: "Local"; onClicked: backend.applyAiPreset("local") }
-                        Button { text: "Prepared answers only"; onClicked: backend.applyAiPreset("prepared") }
-                        Button { text: "OpenAI API"; onClicked: backend.applyAiPreset("openai") }
-                        Button { text: "Custom"; onClicked: backend.applyAiPreset("custom") }
-                    }
-                    Label { text: "Active preset: " + backend.preference("ai.preset", "custom"); color: Theme.muted }
-                    Label { text: "Preparation provider"; color: Theme.text }
-                    ComboBox {
-                        id: prepProvider
-                        model: ["chatgpt", "ollama", "openai", "none"]
-                        Component.onCompleted: currentIndex = Math.max(0, model.indexOf(backend.preference("ai.preparation", "openai")))
-                        onActivated: function(index) { backend.setPreference("ai.preparation", model[index]) }
-                    }
-                    Label { text: "Refinement provider"; color: Theme.text }
-                    ComboBox {
-                        id: refineProvider
-                        model: ["off", "chatgpt", "ollama", "openai"]
-                        Component.onCompleted: currentIndex = Math.max(0, model.indexOf(backend.preference("ai.refinement", "off")))
-                        onActivated: function(index) { backend.setPreference("ai.refinement", model[index]) }
-                    }
-                    Label { text: "Transcription"; color: Theme.text }
-                    ComboBox {
-                        id: transcriptionProvider
-                        model: ["whisper", "openai"]
-                        Component.onCompleted: currentIndex = Math.max(0, model.indexOf(backend.preference("ai.transcription", "whisper")))
-                        onActivated: function(index) { backend.setPreference("ai.transcription", model[index]) }
-                    }
-                    Label { text: "Embeddings"; color: Theme.text }
-                    ComboBox {
-                        id: embeddingProvider
-                        model: ["lexical", "ollama", "openai"]
-                        Component.onCompleted: currentIndex = Math.max(0, model.indexOf(backend.preference("ai.embeddings", "lexical")))
-                        onActivated: function(index) { backend.setPreference("ai.embeddings", model[index]) }
-                    }
-                    Label { text: backend.retrievalMode; color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-
-                    Label { text: "ChatGPT"; color: Theme.text; font.pixelSize: 18; font.bold: true }
-                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.muted; text: "Sign in uses the public dynamic client flow in a browser. Tokens stay in the secret service. Plan inference is separate from being signed in, and a failed plan call does not fall back to a billed API key." }
-                    Label { text: backend.chatgptStatus; color: Theme.text; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    RowLayout {
-                        Button { text: "Sign in with ChatGPT"; onClicked: backend.signInWithChatGpt() }
-                        Button { text: "Disconnect"; onClicked: backend.disconnectChatGpt() }
-                        Button { text: "Refresh models"; onClicked: backend.refreshChatGptModels() }
-                        Button { text: "Test inference"; onClicked: backend.testChatGptInference() }
-                    }
-                    ComboBox {
-                        Layout.fillWidth: true
-                        model: backend.chatgptModels
-                        textRole: "name"
-                        onActivated: function(index) { backend.setPreference("chatgpt.model", backend.chatgptModels[index].slug) }
-                    }
-
-                    Label { text: "Ollama"; color: Theme.text; font.pixelSize: 18; font.bold: true }
-                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.muted; text: "Install Ollama yourself. This app does not install it or download a model until you ask. A server that is not on this computer is labeled remote." }
-                    Label { text: backend.ollamaStatus; color: Theme.text; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    TextField {
-                        id: ollamaUrlField
-                        Layout.fillWidth: true
-                        placeholderText: "http://127.0.0.1:11434"
-                        Component.onCompleted: text = backend.preference("ollama.baseUrl", "http://127.0.0.1:11434")
-                        onEditingFinished: backend.setPreference("ollama.baseUrl", text)
-                    }
-                    RowLayout {
-                        Button { text: "Detect Ollama"; onClicked: backend.detectOllama() }
-                        Button { text: "Install instructions"; onClicked: Qt.openUrlExternally("https://ollama.com/download") }
-                        Button { text: "Test generation"; onClicked: backend.testOllamaGeneration() }
-                        Button { text: "Test embedding"; onClicked: backend.testOllamaEmbedding() }
-                    }
-                    ComboBox {
-                        id: ollamaModelPick
-                        Layout.fillWidth: true
-                        model: backend.ollamaModels
-                        textRole: "name"
-                        onActivated: function(index) {
-                            const name = backend.ollamaModels[index].name
-                            backend.setPreference("ollama.preparationModel", name)
-                            backend.setPreference("ollama.refinementModel", name)
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            color: Theme.text
+                            font.pixelSize: Theme.fontBody
+                            text: (backend.profileId > 0 ? "Profile selected. " : "Create a candidate profile. ")
+                                  + (backend.resumeId > 0 ? "Resume selected. " : "Upload a resume. ")
+                                  + (backend.jobId > 0 ? "Job selected. " : "Save a job. ")
+                                  + (backend.questions.length > 0 ? "Questions are indexed." : "Load the example interview or generate preparation.")
+                        }
+                        Label {
+                            text: "Active preset: " + backend.preference("ai.preset", "custom")
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontBody
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            width: parent.width
+                            spacing: 8
+                            AppButton { text: "Hybrid"; onClicked: backend.applyAiPreset("hybrid") }
+                            AppButton { text: "Local"; onClicked: backend.applyAiPreset("local") }
+                            AppButton { text: "Prepared answers only"; onClicked: backend.applyAiPreset("prepared") }
+                            AppButton { text: "OpenAI API"; onClicked: backend.applyAiPreset("openai") }
+                            AppButton { text: "Custom"; onClicked: backend.applyAiPreset("custom") }
                         }
                     }
-                    TextField {
-                        id: ollamaPullField
+                    GlassCard {
+                        title: "Task routing"
                         Layout.fillWidth: true
-                        placeholderText: "Model name to download, for example llama3.2"
-                    }
-                    Button {
-                        text: "Download selected Ollama model"
-                        onClicked: window.ask("Download Ollama model", "Ask the local Ollama server to download " + ollamaPullField.text + "? This can be a large download.", "Download", function() { backend.pullOllamaModel(ollamaPullField.text) })
-                    }
-                    TextField {
-                        Layout.fillWidth: true
-                        placeholderText: "Ollama embedding model"
-                        Component.onCompleted: text = backend.preference("ollama.embeddingModel", "")
-                        onEditingFinished: backend.setPreference("ollama.embeddingModel", text)
-                    }
-
-                    Label { text: "Whisper"; color: Theme.text; font.pixelSize: 18; font.bold: true }
-                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.muted; text: "Whisper runs on the CPU in this build. The RTX 5090 is visible to the NVIDIA driver, and Ollama can use that GPU on its own, but nvcc is not installed so this app cannot compile CUDA. Pick a ggml file with the system file dialog. A download is optional." }
-                    Label { text: backend.whisperStatus; color: Theme.live; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    ComboBox {
-                        id: whisperPick
-                        Layout.fillWidth: true
-                        Component.onCompleted: model = backend.whisperCatalog()
-                    }
-                    RowLayout {
-                        Button { text: "Choose model file"; highlighted: true; onClicked: whisperDialog.open() }
-                        Button { text: "Load model"; onClicked: backend.loadWhisperModel() }
-                        Button {
-                            text: "Download model"
-                            onClicked: window.ask("Download Whisper model", "Download ggml-" + whisperPick.currentText + ".bin from the whisper.cpp Hugging Face repository? ggml-base.en.bin is 147964211 bytes. Nothing is downloaded until you confirm.", "Download", function() { backend.downloadWhisperModel(whisperPick.currentText) })
+                        Label { text: "Preparation provider"; color: Theme.muted; font.pixelSize: Theme.fontSmall }
+                        ComboBox {
+                            id: prepProvider
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            font.pixelSize: Theme.fontBody
+                            model: ["chatgpt", "ollama", "openai", "none"]
+                            Component.onCompleted: currentIndex = Math.max(0, model.indexOf(backend.preference("ai.preparation", "openai")))
+                            onActivated: function(index) { backend.setPreference("ai.preparation", model[index]) }
+                        }
+                        Label { text: "Refinement provider"; color: Theme.muted; font.pixelSize: Theme.fontSmall }
+                        ComboBox {
+                            id: refineProvider
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            font.pixelSize: Theme.fontBody
+                            model: ["off", "chatgpt", "ollama", "openai"]
+                            Component.onCompleted: currentIndex = Math.max(0, model.indexOf(backend.preference("ai.refinement", "off")))
+                            onActivated: function(index) { backend.setPreference("ai.refinement", model[index]) }
+                        }
+                        Label { text: "Transcription"; color: Theme.muted; font.pixelSize: Theme.fontSmall }
+                        ComboBox {
+                            id: transcriptionProvider
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            font.pixelSize: Theme.fontBody
+                            model: ["whisper", "openai"]
+                            Component.onCompleted: currentIndex = Math.max(0, model.indexOf(backend.preference("ai.transcription", "whisper")))
+                            onActivated: function(index) { backend.setPreference("ai.transcription", model[index]) }
+                        }
+                        Label { text: "Embeddings"; color: Theme.muted; font.pixelSize: Theme.fontSmall }
+                        ComboBox {
+                            id: embeddingProvider
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            font.pixelSize: Theme.fontBody
+                            model: ["lexical", "ollama", "openai"]
+                            Component.onCompleted: currentIndex = Math.max(0, model.indexOf(backend.preference("ai.embeddings", "lexical")))
+                            onActivated: function(index) { backend.setPreference("ai.embeddings", model[index]) }
+                        }
+                        Label {
+                            text: backend.retrievalMode
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
                         }
                     }
-
-                    Label { text: "OpenAI API key"; color: Theme.text; font.pixelSize: 18; font.bold: true }
-                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.muted; text: "This key is billed separately from a ChatGPT subscription. It is used only when a task is set to the OpenAI API." }
-                    TextField { id: apiKey; placeholderText: "OpenAI API key"; echoMode: TextInput.Password; Layout.fillWidth: true }
-                    RowLayout {
-                        Button { text: "Save in secret storage"; onClicked: backend.saveApiKey(apiKey.text, false) }
-                        Button { text: "Session only"; onClicked: backend.saveApiKey(apiKey.text, true) }
-                        Button { text: "Test connection"; onClicked: backend.testApiConnection() }
-                    }
-                    Label { text: backend.apiKeyState; color: Theme.muted }
-                    TextField {
+                    GlassCard {
+                        title: "ChatGPT"
                         Layout.fillWidth: true
-                        placeholderText: "Speaking style"
-                        text: backend.preference("style", "Concise, specific, and spoken naturally.")
-                        onEditingFinished: backend.setPreference("style", text)
+                        Label {
+                            text: "Sign in uses the public dynamic client flow in a browser. Tokens stay in the secret service. A failed plan call does not fall back to a billed API key."
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Label { text: backend.chatgptStatus; color: window.problemColor(backend.chatgptStatus); font.pixelSize: Theme.fontBody; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                        Flow {
+                            Layout.fillWidth: true
+                            width: parent.width
+                            spacing: 8
+                            AppButton { text: "Sign in with ChatGPT"; onClicked: backend.signInWithChatGpt() }
+                            AppButton { text: "Disconnect"; onClicked: backend.disconnectChatGpt() }
+                            AppButton { text: "Refresh models"; onClicked: backend.refreshChatGptModels() }
+                            AppButton { text: "Test inference"; onClicked: backend.testChatGptInference() }
+                        }
+                        ComboBox {
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            font.pixelSize: Theme.fontBody
+                            model: backend.chatgptModels
+                            textRole: "name"
+                            onActivated: function(index) { backend.setPreference("chatgpt.model", backend.chatgptModels[index].slug) }
+                        }
                     }
-                    CheckBox {
-                        text: "Retain transcripts after the session (off by default)"
-                        checked: backend.preference("retainTranscript", "0") === "1"
-                        onToggled: backend.setPreference("retainTranscript", checked ? "1" : "0")
+                    GlassCard {
+                        title: "Ollama"
+                        Layout.fillWidth: true
+                        Label {
+                            text: "Install Ollama yourself. This app does not install it or download a model until you ask."
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Label { text: backend.ollamaStatus; color: window.problemColor(backend.ollamaStatus); font.pixelSize: Theme.fontBody; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                        TextField {
+                            id: ollamaUrlField
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            font.pixelSize: Theme.fontBody
+                            placeholderText: "http://127.0.0.1:11434"
+                            Component.onCompleted: text = backend.preference("ollama.baseUrl", "http://127.0.0.1:11434")
+                            onEditingFinished: backend.setPreference("ollama.baseUrl", text)
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            width: parent.width
+                            spacing: 8
+                            AppButton { text: "Detect Ollama"; onClicked: backend.detectOllama() }
+                            AppButton { text: "Install instructions"; onClicked: Qt.openUrlExternally("https://ollama.com/download") }
+                            AppButton { text: "Test generation"; onClicked: backend.testOllamaGeneration() }
+                            AppButton { text: "Test embedding"; onClicked: backend.testOllamaEmbedding() }
+                        }
+                        ComboBox {
+                            id: ollamaModelPick
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            font.pixelSize: Theme.fontBody
+                            model: backend.ollamaModels
+                            textRole: "name"
+                            onActivated: function(index) {
+                                const name = backend.ollamaModels[index].name
+                                backend.setPreference("ollama.preparationModel", name)
+                                backend.setPreference("ollama.refinementModel", name)
+                            }
+                        }
+                        TextField {
+                            id: ollamaPullField
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            font.pixelSize: Theme.fontBody
+                            placeholderText: "Model name to download, for example llama3.2"
+                        }
+                        AppButton {
+                            text: "Download selected Ollama model"
+                            onClicked: window.ask("Download Ollama model", "Ask the local Ollama server to download " + ollamaPullField.text + "? This can be a large download.", "Download", function() { backend.pullOllamaModel(ollamaPullField.text) })
+                        }
+                        TextField {
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            font.pixelSize: Theme.fontBody
+                            placeholderText: "Ollama embedding model"
+                            Component.onCompleted: text = backend.preference("ollama.embeddingModel", "")
+                            onEditingFinished: backend.setPreference("ollama.embeddingModel", text)
+                        }
+                    }
+                    GlassCard {
+                        title: "Whisper"
+                        Layout.fillWidth: true
+                        Label {
+                            text: "Whisper runs on the CPU in this build. Pick a ggml file with the system file dialog. A download is optional."
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Label { text: backend.whisperStatus; color: window.problemColor(backend.whisperStatus); font.pixelSize: Theme.fontBody; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                        ComboBox {
+                            id: whisperPick
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            font.pixelSize: Theme.fontBody
+                            Component.onCompleted: model = backend.whisperCatalog()
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            width: parent.width
+                            spacing: 8
+                            AppButton { text: "Choose model file"; onClicked: backend.chooseWhisperFile() }
+                            AppButton { text: "Load model"; onClicked: backend.loadWhisperModel() }
+                            AppButton {
+                                text: "Download model"
+                                onClicked: window.ask("Download Whisper model", "Download ggml-" + whisperPick.currentText + ".bin from the whisper.cpp Hugging Face repository? ggml-base.en.bin is 147964211 bytes. Nothing is downloaded until you confirm.", "Download", function() { backend.downloadWhisperModel(whisperPick.currentText) })
+                            }
+                        }
+                    }
+                    GlassCard {
+                        title: "OpenAI API key"
+                        Layout.fillWidth: true
+                        Label {
+                            text: "This key is billed separately from a ChatGPT subscription. It is used only when a task is set to the OpenAI API."
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        TextField {
+                            id: apiKey
+                            placeholderText: "OpenAI API key"
+                            echoMode: TextInput.Password
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            font.pixelSize: Theme.fontBody
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            width: parent.width
+                            spacing: 8
+                            AppButton { text: "Save in secret storage"; onClicked: backend.saveApiKey(apiKey.text, false) }
+                            AppButton { text: "Session only"; onClicked: backend.saveApiKey(apiKey.text, true) }
+                            AppButton { text: "Test connection"; onClicked: backend.testApiConnection() }
+                        }
+                        Label { text: backend.apiKeyState; color: window.problemColor(backend.apiKeyState); font.pixelSize: Theme.fontBody; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                        TextField {
+                            Layout.fillWidth: true
+                            implicitHeight: Theme.controlHeight
+                            font.pixelSize: Theme.fontBody
+                            placeholderText: "Speaking style"
+                            text: backend.preference("style", "Concise, specific, and spoken naturally.")
+                            onEditingFinished: backend.setPreference("style", text)
+                        }
+                        CheckBox {
+                            text: "Retain transcripts after the session (off by default)"
+                            font.pixelSize: Theme.fontBody
+                            checked: backend.preference("retainTranscript", "0") === "1"
+                            onToggled: backend.setPreference("retainTranscript", checked ? "1" : "0")
+                        }
                     }
                 }
-            }
 
-            Flickable {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                contentWidth: width
-                contentHeight: diagColumn.implicitHeight + 48
-                clip: true
-                ScrollBar.vertical: ScrollBar {}
-                ColumnLayout {
-                    id: diagColumn
-                    width: parent.width - 48
-                    x: 24
-                    y: 24
-                    spacing: 8
-                    Label { text: "Diagnostics"; color: Theme.text; font.pixelSize: 28; font.bold: true }
-                    Label { text: "Platform: " + backend.platform; color: Theme.text; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    Label { text: "KDE Wayland layer shell likely: " + backend.layerShellAvailable; color: Theme.text }
-                    Label { text: "Audio devices: " + backend.audioDevices.length; color: Theme.text }
-                    Label { text: "Audio frames: " + backend.audioFrameCount + (backend.speechDetected ? " · speech detected" : " · quiet"); color: Theme.text }
-                    Label { text: "Transcript: " + backend.transcript; color: Theme.text; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    Label { text: "Match: " + backend.matchReason + " · " + backend.matchConfidence.toFixed(2); color: Theme.text; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    Label { text: backend.retrievalTrace; color: Theme.text; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    Label { text: backend.retrievalMode; color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    Label { text: "ChatGPT: " + backend.chatgptStatus; color: Theme.text; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    Label { text: "Ollama: " + backend.ollamaStatus; color: Theme.text; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    Label { text: "Whisper: " + backend.whisperStatus; color: Theme.text; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    Label { text: "Example recording: " + (backend.exampleRecordingPath() || "not found beside the application"); color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    Label { text: "Recorded estimate: $" + backend.estimatedSpend.toFixed(4); color: Theme.text }
-                    Label { text: "Profile " + backend.profileId + " · Resume " + backend.resumeId + " · Job " + backend.jobId + " · Preparation " + backend.preparationId; color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                    Label {
+                PageFrame {
+                    title: "Diagnostics"
+                    blurb: "Each row is one fact. Scores are listed separately from provider status."
+                    GlassCard {
+                        title: "Session"
                         Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
-                        color: Theme.muted
-                        text: "Lexical scores are overlap plus a hash embedding. They are not calibrated probabilities. Windows audio, overlay, and credential behavior have not been executed on Windows. PDF page preview uses pdftocairo when it is installed. Qt PDF is not linked. Transcripts are not stored unless retention is turned on."
+                        DiagRow { label: "Platform"; value: backend.platform }
+                        DiagRow { label: "Layer shell"; value: backend.layerShellAvailable ? "Likely available" : "Not attached" }
+                        DiagRow { label: "Session"; value: backend.sessionState; valueColor: window.stateColor(backend.sessionState) }
+                        DiagRow { label: "Workspace"; value: "Profile " + backend.profileId + " · Resume " + backend.resumeId + " · Job " + backend.jobId + " · Preparation " + backend.preparationId }
+                        DiagRow { label: "Example recording"; value: backend.exampleRecordingPath() || "Not found beside the application" }
+                        DiagRow { label: "Recorded estimate"; value: "$" + backend.estimatedSpend.toFixed(4) }
+                    }
+                    GlassCard {
+                        title: "Audio"
+                        Layout.fillWidth: true
+                        DiagRow { label: "Devices"; value: String(backend.audioDevices.length) }
+                        DiagRow { label: "Frames"; value: String(backend.audioFrameCount) }
+                        DiagRow { label: "Input"; value: backend.speechDetected ? "Speech" : "Quiet" }
+                        DiagRow { label: "Transcript"; value: backend.transcript }
+                    }
+                    GlassCard {
+                        title: "Match"
+                        Layout.fillWidth: true
+                        DiagRow { label: "Reason"; value: backend.matchReason; valueColor: window.problemColor(backend.matchReason) }
+                        DiagRow { label: "Confidence"; value: backend.matchConfidence.toFixed(2) }
+                        DiagRow { label: "Trace"; value: backend.retrievalTrace }
+                        DiagRow { label: "Retrieval"; value: backend.retrievalMode }
+                    }
+                    GlassCard {
+                        title: "Providers"
+                        Layout.fillWidth: true
+                        DiagRow { label: "ChatGPT"; value: backend.chatgptStatus; valueColor: window.problemColor(backend.chatgptStatus) }
+                        DiagRow { label: "Ollama"; value: backend.ollamaStatus; valueColor: window.problemColor(backend.ollamaStatus) }
+                        DiagRow { label: "Whisper"; value: backend.whisperStatus; valueColor: window.problemColor(backend.whisperStatus) }
+                    }
+                    GlassCard {
+                        title: "Notes"
+                        Layout.fillWidth: true
+                        DiagRow { label: "Scores"; value: "Lexical scores are overlap plus a hash embedding. They are not calibrated probabilities." }
+                        DiagRow { label: "Windows"; value: "Windows audio, overlay, and credential behavior have not been executed on Windows." }
+                        DiagRow { label: "PDF preview"; value: "Page preview uses pdftocairo when it is installed. Qt PDF is not linked." }
+                        DiagRow { label: "Transcripts"; value: "Transcripts are not stored unless retention is turned on." }
                     }
                 }
             }
         }
-    }
 
-    Native.FileDialog {
-        id: resumeDialog
-        title: "Upload resume"
-        fileMode: Native.FileDialog.OpenFile
-        nameFilters: ["Resumes (*.pdf *.docx *.txt *.md *.markdown)", "All files (*)"]
-        onAccepted: backend.importResume(resumeDialog.file)
-    }
-
-    Native.FileDialog {
-        id: whisperDialog
-        title: "Choose a Whisper model"
-        fileMode: Native.FileDialog.OpenFile
-        folder: backend.downloadsDirectory()
-        nameFilters: ["Whisper models (*.bin)", "All files (*)"]
-        onAccepted: backend.importWhisperModel(whisperDialog.file)
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 96
+            color: Qt.rgba(0.12, 0.14, 0.19, 0.82)
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.22)
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: Theme.pagePad
+                anchors.rightMargin: Theme.pagePad
+                anchors.topMargin: 14
+                anchors.bottomMargin: 14
+                spacing: 14
+                Rectangle {
+                    Layout.preferredWidth: 4
+                    Layout.fillHeight: true
+                    radius: 2
+                    color: Qt.rgba(1, 1, 1, 0.55)
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: 720
+                    spacing: 4
+                    Label {
+                        text: "Status"
+                        color: Theme.text
+                        font.pixelSize: Theme.fontSection
+                        font.bold: true
+                    }
+                    Label {
+                        text: backend.status.length ? backend.status : "Ready"
+                        color: window.levelColor(backend.status.length ? backend.statusLevel : "info")
+                        font.pixelSize: Theme.fontBody
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+        }
     }
 
     Dialog {
@@ -912,11 +1224,17 @@ ApplicationWindow {
         onOpened: newProfileName.text = ""
         ColumnLayout {
             anchors.fill: parent
-            TextField { id: newProfileName; placeholderText: "Profile name"; Layout.preferredWidth: 320 }
+            TextField {
+                id: newProfileName
+                placeholderText: "Profile name"
+                Layout.preferredWidth: 320
+                implicitHeight: Theme.controlHeight
+                font.pixelSize: Theme.fontBody
+            }
         }
         footer: DialogButtonBox {
-            Button { text: "Cancel"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; onClicked: createDialog.close() }
-            Button {
+            AppButton { text: "Cancel"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; onClicked: createDialog.close() }
+            AppButton {
                 text: "Create"
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
                 onClicked: {
@@ -937,11 +1255,16 @@ ApplicationWindow {
         standardButtons: Dialog.NoButton
         onOpened: renameField.text = backend.profileName
         ColumnLayout {
-            TextField { id: renameField; Layout.preferredWidth: 320 }
+            TextField {
+                id: renameField
+                Layout.preferredWidth: 320
+                implicitHeight: Theme.controlHeight
+                font.pixelSize: Theme.fontBody
+            }
         }
         footer: DialogButtonBox {
-            Button { text: "Cancel"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; onClicked: renameDialog.close() }
-            Button {
+            AppButton { text: "Cancel"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; onClicked: renameDialog.close() }
+            AppButton {
                 text: "Rename"
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
                 onClicked: {
@@ -968,19 +1291,17 @@ ApplicationWindow {
         }
         ColumnLayout {
             width: parent.width
-            TextField { id: jobUrlField; placeholderText: "Public job URL (optional)"; Layout.fillWidth: true }
-            TextField { id: jobCompanyField; placeholderText: "Company"; Layout.fillWidth: true }
-            TextField { id: jobTitleField; placeholderText: "Position"; Layout.fillWidth: true }
-            TextField { id: jobLocationField; placeholderText: "Location"; Layout.fillWidth: true }
-            TextArea { id: jobBodyField; placeholderText: "Paste the job description"; Layout.fillWidth: true; Layout.preferredHeight: 140; wrapMode: TextArea.Wrap }
+            spacing: 8
+            TextField { id: jobUrlField; placeholderText: "Public job URL (optional)"; Layout.fillWidth: true; implicitHeight: Theme.controlHeight; font.pixelSize: Theme.fontBody }
+            TextField { id: jobCompanyField; placeholderText: "Company"; Layout.fillWidth: true; implicitHeight: Theme.controlHeight; font.pixelSize: Theme.fontBody }
+            TextField { id: jobTitleField; placeholderText: "Position"; Layout.fillWidth: true; implicitHeight: Theme.controlHeight; font.pixelSize: Theme.fontBody }
+            TextField { id: jobLocationField; placeholderText: "Location"; Layout.fillWidth: true; implicitHeight: Theme.controlHeight; font.pixelSize: Theme.fontBody }
+            TextArea { id: jobBodyField; placeholderText: "Paste the job description"; Layout.fillWidth: true; Layout.preferredHeight: 140; wrapMode: TextArea.Wrap; font.pixelSize: Theme.fontBody }
         }
         footer: DialogButtonBox {
-            Button { text: "Cancel"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; onClicked: jobDialog.close() }
-            Button {
-                text: "Fetch URL"
-                onClicked: backend.fetchJob(jobUrlField.text)
-            }
-            Button {
+            AppButton { text: "Cancel"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; onClicked: jobDialog.close() }
+            AppButton { text: "Fetch URL"; onClicked: backend.fetchJob(jobUrlField.text) }
+            AppButton {
                 text: "Save"
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
                 onClicked: {
@@ -998,10 +1319,10 @@ ApplicationWindow {
         anchors.centerIn: parent
         standardButtons: Dialog.NoButton
         Label { id: confirmTitle; visible: false }
-        Label { id: confirmBody; wrapMode: Text.WordWrap; width: 360; color: Theme.text }
+        Label { id: confirmBody; wrapMode: Text.WordWrap; width: 360; color: Theme.text; font.pixelSize: Theme.fontBody }
         footer: DialogButtonBox {
-            Button { text: "Cancel"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; onClicked: confirmDialog.close() }
-            Button {
+            AppButton { text: "Cancel"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; onClicked: confirmDialog.close() }
+            AppButton {
                 id: confirmAccept
                 text: "Confirm"
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole

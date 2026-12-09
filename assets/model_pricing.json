@@ -1,0 +1,9 @@
+{
+  "source": "OpenAI model documentation retrieved 2026-12-08. Estimates only; update this file when prices change. OpenAI API usage is billed separately from ChatGPT subscriptions.",
+  "models": {
+    "gpt-5.4": { "inputPerMillionUsd": 2.5, "outputPerMillionUsd": 15.0 },
+    "gpt-5.4-mini": { "inputPerMillionUsd": 0.75, "outputPerMillionUsd": 4.5 },
+    "text-embedding-3-small": { "inputPerMillionUsd": 0.02, "outputPerMillionUsd": 0.0 },
+    "gpt-live-transcribe": { "inputPerMillionUsd": 0.0, "outputPerMillionUsd": 0.0, "audioPerMinuteUsd": 0.017 }
+  }
+}

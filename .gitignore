@@ -1,0 +1,27 @@
+.deps/
+builds/
+compile_commands.json
+CMakeUserPresets.json
+*.user
+*.autosave
+.cache/
+Testing/
+*.o
+*.obj
+*.pdb
+*.ilk
+.qt/
+CMakeCache.txt
+CMakeFiles/
+cmake-build-*/
+*.AppImage
+*.deb
+*.zip
+.env
+*.db
+*.sqlite
+*.sqlite3
+Example Questions.wav
+*.wav
+*.gguf
+ggml-*.bin

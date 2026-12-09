@@ -1,0 +1,123 @@
+add_library(interviewcopilot_core STATIC
+    persistence/Database.cpp
+    documents/ZipArchive.cpp
+    documents/DocumentExtractor.cpp
+    jobs/UrlGuard.cpp
+    jobs/JobText.cpp
+    retrieval/Retriever.cpp
+    conversation/Conversation.cpp
+    transcription/TranscriptReconciler.cpp
+    audio/AudioConvert.cpp
+    ai/OpenAiClient.cpp
+    ai/Pricing.cpp
+    security/CredentialStore.cpp
+    security/Redaction.cpp
+    ai/OllamaClient.cpp
+    ai/ChatGptAuth.cpp
+    example/ExampleInterview.cpp
+)
+
+target_include_directories(interviewcopilot_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(interviewcopilot_core PRIVATE
+    "${CMAKE_SOURCE_DIR}/.deps/root/usr/include"
+    "${CMAKE_SOURCE_DIR}/.deps/root/usr/include/x86_64-linux-gnu")
+target_link_directories(interviewcopilot_core PUBLIC /usr/lib/x86_64-linux-gnu)
+target_link_libraries(interviewcopilot_core PUBLIC crypto)
+target_link_libraries(interviewcopilot_core
+    PUBLIC
+        Qt6::Core
+        Qt6::Sql
+        Qt6::Network
+        Qt6::WebSockets
+        ZLIB::ZLIB
+)
+
+set(IC_STAGE "${CMAKE_SOURCE_DIR}/.deps/root/usr")
+if(EXISTS "${IC_STAGE}/include/libsecret-1/libsecret/secret.h")
+    target_compile_definitions(interviewcopilot_core PUBLIC IC_HAVE_LIBSECRET=1)
+    target_include_directories(interviewcopilot_core PUBLIC
+        "${IC_STAGE}/include/libsecret-1"
+        "${IC_STAGE}/include/glib-2.0"
+        "${IC_STAGE}/lib/x86_64-linux-gnu/glib-2.0/include")
+    target_link_directories(interviewcopilot_core PUBLIC "${IC_STAGE}/lib/x86_64-linux-gnu" /usr/lib/x86_64-linux-gnu)
+    target_link_libraries(interviewcopilot_core PUBLIC secret-1 glib-2.0 gobject-2.0 gio-2.0)
+endif()
+
+set(PLATFORM_SOURCES
+    platform/common/PlatformInfo.cpp
+    platform/common/AudioCapture.h)
+if(WIN32)
+    list(APPEND PLATFORM_SOURCES
+        platform/windows/WasapiAudioCapture.cpp
+        platform/windows/WindowsCredentialStore.cpp)
+elseif(UNIX AND NOT APPLE)
+    list(APPEND PLATFORM_SOURCES platform/linux/PulseAudioCapture.cpp)
+endif()
+
+qt_add_executable(interview-copilot
+    app/main.cpp
+    app/Backend.cpp
+    app/BackendAi.cpp
+    audio/WhisperEngine.cpp
+    ${PLATFORM_SOURCES}
+)
+
+if(IC_HAVE_WHISPER)
+    target_compile_definitions(interview-copilot PRIVATE IC_HAVE_WHISPER=1)
+    target_link_libraries(interview-copilot PRIVATE whisper)
+    target_include_directories(interview-copilot PRIVATE "${WHISPER_ROOT}/include")
+endif()
+
+set_source_files_properties(
+    ../qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(
+    ../qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
+set_source_files_properties(
+    ../qml/Overlay.qml PROPERTIES QT_RESOURCE_ALIAS Overlay.qml)
+set_source_files_properties(
+    ../qml/QuestionList.qml PROPERTIES QT_RESOURCE_ALIAS QuestionList.qml)
+set_source_files_properties(
+    ../qml/Theme.qml PROPERTIES QT_RESOURCE_ALIAS Theme.qml)
+set_source_files_properties(
+    ../qml/GlassCard.qml PROPERTIES QT_RESOURCE_ALIAS GlassCard.qml)
+set_source_files_properties(
+    ../qml/KaraokeLine.qml PROPERTIES QT_RESOURCE_ALIAS KaraokeLine.qml)
+
+qt_add_qml_module(interview-copilot
+    URI InterviewCopilot
+    VERSION 1.0
+    NO_CACHEGEN
+    QML_FILES
+        ../qml/Main.qml
+        ../qml/Overlay.qml
+        ../qml/QuestionList.qml
+        ../qml/Theme.qml
+        ../qml/GlassCard.qml
+        ../qml/KaraokeLine.qml
+)
+
+
+target_link_libraries(interview-copilot
+    PRIVATE
+        interviewcopilot_core
+        Qt6::Gui
+        Qt6::Qml
+        Qt6::Quick
+        Qt6::QuickControls2
+        Qt6::Concurrent
+)
+
+if(EXISTS "${IC_STAGE}/include/pulse/pulseaudio.h")
+    target_compile_definitions(interview-copilot PRIVATE IC_HAVE_PULSE=1)
+    target_include_directories(interview-copilot PRIVATE "${IC_STAGE}/include")
+    target_link_directories(interview-copilot PRIVATE "${IC_STAGE}/lib/x86_64-linux-gnu" /usr/lib/x86_64-linux-gnu)
+    target_link_libraries(interview-copilot PRIVATE pulse)
+endif()
+
+if(WIN32)
+    target_link_libraries(interview-copilot PRIVATE ole32 uuid)
+endif()
+
+target_include_directories(interview-copilot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+install(TARGETS interview-copilot RUNTIME DESTINATION bin)

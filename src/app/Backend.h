@@ -1,0 +1,289 @@
+#pragma once
+
+#include "ai/ChatGptAuth.h"
+#include "ai/OllamaClient.h"
+#include "ai/OpenAiClient.h"
+#include "audio/WhisperEngine.h"
+#include "conversation/Conversation.h"
+#include "persistence/Database.h"
+#include "platform/common/AudioCapture.h"
+#include "retrieval/Retriever.h"
+#include "transcription/TranscriptReconciler.h"
+
+#include <QObject>
+#include <QUrl>
+#include <QProcess>
+#include <QTimer>
+#include <QVariantList>
+#include <functional>
+#include <memory>
+
+namespace ic {
+
+class Backend : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QString page READ page WRITE setPage NOTIFY pageChanged)
+    Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(QVariantList profiles READ profiles NOTIFY dataChanged)
+    Q_PROPERTY(QVariantList resumes READ resumes NOTIFY dataChanged)
+    Q_PROPERTY(QVariantList facts READ facts NOTIFY dataChanged)
+    Q_PROPERTY(QVariantList jobs READ jobs NOTIFY dataChanged)
+    Q_PROPERTY(QVariantList questions READ questions NOTIFY dataChanged)
+    Q_PROPERTY(qint64 profileId READ profileId WRITE setProfileId NOTIFY dataChanged)
+    Q_PROPERTY(qint64 resumeId READ resumeId NOTIFY dataChanged)
+    Q_PROPERTY(qint64 jobId READ jobId WRITE setJobId NOTIFY dataChanged)
+    Q_PROPERTY(qint64 preparationId READ preparationId NOTIFY dataChanged)
+    Q_PROPERTY(QString profileName READ profileName NOTIFY dataChanged)
+    Q_PROPERTY(QString resumeName READ resumeName NOTIFY dataChanged)
+    Q_PROPERTY(QString jobTitle READ jobTitle NOTIFY dataChanged)
+    Q_PROPERTY(QString jobDescription READ jobDescription NOTIFY dataChanged)
+    Q_PROPERTY(QString preparationNotice READ preparationNotice NOTIFY dataChanged)
+    Q_PROPERTY(QString previewKind READ previewKind NOTIFY dataChanged)
+    Q_PROPERTY(QStringList previewPages READ previewPages NOTIFY dataChanged)
+    Q_PROPERTY(QString extractedText READ extractedText NOTIFY dataChanged)
+    Q_PROPERTY(bool canGenerate READ canGenerate NOTIFY dataChanged)
+    Q_PROPERTY(bool canPractice READ canPractice NOTIFY dataChanged)
+    Q_PROPERTY(bool canStartSession READ canStartSession NOTIFY dataChanged)
+    Q_PROPERTY(QString chatgptStatus READ chatgptStatus NOTIFY settingsChanged)
+    Q_PROPERTY(QString ollamaStatus READ ollamaStatus NOTIFY settingsChanged)
+    Q_PROPERTY(QString whisperStatus READ whisperStatus NOTIFY settingsChanged)
+    Q_PROPERTY(QString retrievalMode READ retrievalMode NOTIFY settingsChanged)
+    Q_PROPERTY(QString matchReason READ matchReason NOTIFY sessionChanged)
+    Q_PROPERTY(QString retrievalTrace READ retrievalTrace NOTIFY sessionChanged)
+    Q_PROPERTY(QString generationStatus READ generationStatus NOTIFY statusChanged)
+    Q_PROPERTY(int audioFrameCount READ audioFrameCount NOTIFY sessionChanged)
+    Q_PROPERTY(bool speechDetected READ speechDetected NOTIFY sessionChanged)
+    Q_PROPERTY(QVariantList ollamaModels READ ollamaModels NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList chatgptModels READ chatgptModels NOTIFY settingsChanged)
+    Q_PROPERTY(QString sessionState READ sessionState NOTIFY sessionChanged)
+    Q_PROPERTY(QString liveQuestion READ liveQuestion NOTIFY sessionChanged)
+    Q_PROPERTY(QString preparedAnswer READ preparedAnswer NOTIFY sessionChanged)
+    Q_PROPERTY(QString refinedAnswer READ refinedAnswer NOTIFY sessionChanged)
+    Q_PROPERTY(QStringList talkingPoints READ talkingPoints NOTIFY sessionChanged)
+    Q_PROPERTY(QString transcript READ transcript NOTIFY sessionChanged)
+    Q_PROPERTY(QVariantList transcriptWords READ transcriptWords NOTIFY sessionChanged)
+    Q_PROPERTY(double matchConfidence READ matchConfidence NOTIFY sessionChanged)
+    Q_PROPERTY(bool refining READ refining NOTIFY sessionChanged)
+    Q_PROPERTY(float audioLevel READ audioLevel NOTIFY sessionChanged)
+    Q_PROPERTY(QStringList audioDevices READ audioDevices NOTIFY audioDevicesChanged)
+    Q_PROPERTY(QString platform READ platform CONSTANT)
+    Q_PROPERTY(bool layerShellAvailable READ layerShellAvailable CONSTANT)
+    Q_PROPERTY(QString apiKeyState READ apiKeyState NOTIFY settingsChanged)
+    Q_PROPERTY(double estimatedSpend READ estimatedSpend NOTIFY settingsChanged)
+    Q_PROPERTY(bool overlayOpen READ overlayOpen NOTIFY sessionChanged)
+    Q_PROPERTY(bool paused READ paused NOTIFY sessionChanged)
+
+public:
+    explicit Backend(QObject *parent = nullptr);
+
+    QString page() const { return page_; }
+    void setPage(const QString &page);
+    QString status() const { return status_; }
+    QVariantList profiles() const;
+    QVariantList resumes() const;
+    QVariantList facts() const;
+    QVariantList jobs() const;
+    QVariantList questions() const;
+    qint64 profileId() const { return profileId_; }
+    void setProfileId(qint64 id);
+    qint64 resumeId() const { return resumeId_; }
+    qint64 jobId() const { return jobId_; }
+    void setJobId(qint64 id);
+    qint64 preparationId() const { return preparationId_; }
+    QString profileName() const;
+    QString resumeName() const;
+    QString jobTitle() const;
+    QString jobDescription() const;
+    QString preparationNotice() const { return preparationNotice_; }
+    QString previewKind() const { return previewKind_; }
+    QStringList previewPages() const { return previewPages_; }
+    QString extractedText() const { return extractedText_; }
+    bool canGenerate() const;
+    bool canPractice() const;
+    bool canStartSession() const;
+    QString sessionState() const { return sessionState_; }
+    QString liveQuestion() const { return liveQuestion_; }
+    QString preparedAnswer() const { return preparedAnswer_; }
+    QString refinedAnswer() const { return refinedAnswer_; }
+    QStringList talkingPoints() const { return talkingPoints_; }
+    QString transcript() const { return transcript_; }
+    QVariantList transcriptWords() const { return transcriptWords_; }
+    double matchConfidence() const { return matchConfidence_; }
+    bool refining() const { return refining_; }
+    float audioLevel() const { return audioLevel_; }
+    QStringList audioDevices() const;
+    QString platform() const;
+    bool layerShellAvailable() const;
+    QString apiKeyState() const;
+    QString chatgptStatus() const { return chatgptStatus_; }
+    QString ollamaStatus() const { return ollamaStatus_; }
+    QString whisperStatus() const { return whisperStatus_; }
+    QString retrievalMode() const;
+    QString matchReason() const { return matchReason_; }
+    QString retrievalTrace() const { return retrievalTrace_; }
+    QString generationStatus() const { return generationStatus_; }
+    int audioFrameCount() const { return audioFrameCount_; }
+    bool speechDetected() const { return speechDetected_; }
+    QVariantList ollamaModels() const { return ollamaModels_; }
+    QVariantList chatgptModels() const { return chatgptModels_; }
+    double estimatedSpend() const;
+    bool overlayOpen() const { return overlayOpen_; }
+    bool paused() const { return paused_; }
+
+    Q_INVOKABLE bool createProfile(const QString &name);
+    Q_INVOKABLE bool renameProfile(const QString &name);
+    Q_INVOKABLE void deleteProfile();
+    Q_INVOKABLE void importResume(const QString &path);
+    Q_INVOKABLE void setActiveResume(qint64 id);
+    Q_INVOKABLE void renameResume(qint64 id, const QString &label);
+    Q_INVOKABLE void deleteResume(qint64 id);
+    Q_INVOKABLE void openResume();
+    Q_INVOKABLE bool addSupplementaryNote(const QString &text);
+    Q_INVOKABLE void updateFact(qint64 id, const QString &content, const QString &status);
+    Q_INVOKABLE bool saveJob(const QString &url, const QString &company, const QString &title,
+                             const QString &location, const QString &notes, const QString &description);
+    Q_INVOKABLE void fetchJob(const QString &url);
+    Q_INVOKABLE void deleteJob(qint64 id);
+    Q_INVOKABLE void openJobUrl();
+    Q_INVOKABLE void generatePreparation(int talkTrackCount, int libraryCount);
+    Q_INVOKABLE void loadExampleInterview();
+    Q_INVOKABLE void applyAiPreset(const QString &preset);
+    Q_INVOKABLE void signInWithChatGpt();
+    Q_INVOKABLE void disconnectChatGpt();
+    Q_INVOKABLE void testChatGptInference();
+    Q_INVOKABLE void refreshChatGptModels();
+    Q_INVOKABLE void detectOllama();
+    Q_INVOKABLE void refreshOllamaModels();
+    Q_INVOKABLE void testOllamaGeneration();
+    Q_INVOKABLE void testOllamaEmbedding();
+    Q_INVOKABLE void pullOllamaModel(const QString &model);
+    Q_INVOKABLE void downloadWhisperModel(const QString &name);
+    Q_INVOKABLE void importWhisperModel(const QString &path);
+    Q_INVOKABLE void loadWhisperModel();
+    Q_INVOKABLE QStringList whisperCatalog() const;
+    Q_INVOKABLE void startAudioTest();
+    Q_INVOKABLE void stopAudioTest();
+    Q_INVOKABLE void startPracticeListening();
+    Q_INVOKABLE void stopPracticeListening();
+    Q_INVOKABLE QUrl downloadsDirectory() const;
+    Q_INVOKABLE void replayWavFile(const QString &path);
+    Q_INVOKABLE QString exampleRecordingPath() const;
+    Q_INVOKABLE void cancelGeneration();
+    Q_INVOKABLE void approveAnswer(qint64 answerId, bool approved);
+    Q_INVOKABLE void saveAnswer(qint64 answerId, const QString &spoken, const QString &detailed);
+    Q_INVOKABLE void practiceAsk(const QString &question);
+    Q_INVOKABLE void injectTranscript(const QString &text, bool finalSegment);
+    Q_INVOKABLE void startSession(bool acknowledge);
+    Q_INVOKABLE void stopSession();
+    Q_INVOKABLE void togglePause();
+    Q_INVOKABLE void pinAnswer();
+    Q_INVOKABLE void resetQuestion();
+    Q_INVOKABLE void saveApiKey(const QString &key, bool sessionOnly);
+    Q_INVOKABLE void testApiConnection();
+    Q_INVOKABLE void refreshAudioDevices();
+    Q_INVOKABLE void selectAudioDevice(const QString &device);
+    Q_INVOKABLE QString preference(const QString &key, const QString &fallback = QString()) const;
+    Q_INVOKABLE void setPreference(const QString &key, const QString &value);
+
+signals:
+    void pageChanged();
+    void statusChanged();
+    void dataChanged();
+    void sessionChanged();
+    void audioDevicesChanged();
+    void settingsChanged();
+
+private:
+    void setStatus(const QString &status);
+    void reloadQuestions();
+    void handleUtterance(const QString &text, bool commit);
+    void requestRefinement(const RetrievalHit &hit, const QString &utterance);
+    void continueGeneration();
+    void dispatchText(const QString &purpose, const QString &modelHint, const QString &instructions, const QString &input,
+                      const QJsonObject &schema, int maxTokens, const std::function<void(CompletionResult)> &done);
+    bool providerReady(const QString &purpose, QString *message) const;
+    void noteAudio(const QByteArray &pcm24k);
+    void transcribeWindow();
+    void publishHeard(const QString &text);
+    void assignOllamaModels(const QVector<OllamaModel> &models);
+    QString candidateContext() const;
+    void restoreWorkspace();
+    void resolvePreparation();
+    void rememberWorkspace();
+    void selectFallbackProfile();
+    void refreshPreview();
+    QString normalizeUrl(const QString &url) const;
+    QVariantMap currentResume() const;
+    QVariantMap currentJob() const;
+
+    std::unique_ptr<Database> db_;
+    OpenAiClient ai_;
+    AudioCaptureService *audio_ = nullptr;
+    Retriever retriever_;
+    MatchStabilizer stabilizer_;
+    ConversationState conversation_;
+    TranscriptReconciler transcripts_;
+    QNetworkAccessManager http_;
+
+    QString page_ = QStringLiteral("dashboard");
+    QString status_;
+    qint64 profileId_ = 0;
+    qint64 resumeId_ = 0;
+    qint64 jobId_ = 0;
+    qint64 preparationId_ = 0;
+    QString preparationNotice_;
+    QString previewKind_ = QStringLiteral("empty");
+    QStringList previewPages_;
+    QString extractedText_;
+    QProcess *previewProcess_ = nullptr;
+    qint64 previewToken_ = 0;
+    qint64 sessionId_ = 0;
+    QString sessionState_ = QStringLiteral("ready");
+    QString liveQuestion_;
+    QString preparedAnswer_;
+    QString refinedAnswer_;
+    QStringList talkingPoints_;
+    QString transcript_;
+    QVariantList transcriptWords_;
+    QStringList previousHeard_;
+    QString previousHeardText_;
+    int lockedHeard_ = 0;
+    double matchConfidence_ = 0;
+    bool refining_ = false;
+    float audioLevel_ = 0;
+    bool overlayOpen_ = false;
+    bool paused_ = false;
+    bool generationCancelled_ = false;
+    int generationToken_ = 0;
+    QString audioDevice_ = QStringLiteral("default");
+    QString activeQuestionToken_;
+    QString chatgptStatus_ = QStringLiteral("Not signed in");
+    QString ollamaStatus_ = QStringLiteral("Not checked");
+    QString whisperStatus_ = QStringLiteral("No model loaded");
+    QString matchReason_;
+    QString retrievalTrace_;
+    QString generationStatus_;
+    int audioFrameCount_ = 0;
+    bool speechDetected_ = false;
+    bool audioTestOnly_ = false;
+    bool practiceListening_ = false;
+    bool whisperBusy_ = false;
+    QString lastWhisperText_;
+    int talkTrackTarget_ = 30;
+    int libraryTarget_ = 300;
+    QVariantList ollamaModels_;
+    QVariantList chatgptModels_;
+    QVector<float> whisperSamples_;
+    QTimer *replayTimer_ = nullptr;
+    QByteArray replayPcm_;
+    int replayOffset_ = 0;
+    int replayRate_ = 16000;
+    int replayChannels_ = 1;
+    OllamaClient ollama_;
+    ChatGptAuth chatgpt_;
+    WhisperEngine whisper_;
+    QByteArray speechBuffer_;
+    bool inSpeech_ = false;
+};
+
+}  // namespace ic

@@ -1,0 +1,34 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "linux-userspace",
+      "displayName": "Linux user-space toolchain",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/builds/linux-userspace",
+      "toolchainFile": "${sourceDir}/cmake/UserSpaceLinux.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "linux-system",
+      "displayName": "Linux system Qt",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/builds/linux-system",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "linux-userspace", "configurePreset": "linux-userspace" },
+    { "name": "linux-system", "configurePreset": "linux-system" }
+  ],
+  "testPresets": [
+    { "name": "linux-userspace", "configurePreset": "linux-userspace", "output": { "outputOnFailure": true } },
+    { "name": "linux-system", "configurePreset": "linux-system", "output": { "outputOnFailure": true } }
+  ]
+}

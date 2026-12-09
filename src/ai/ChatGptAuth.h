@@ -1,0 +1,69 @@
+#pragma once
+
+#include <QDateTime>
+#include <QUrl>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QObject>
+#include <QTcpServer>
+#include <functional>
+
+namespace ic {
+
+struct ChatGptAccount {
+    bool signedIn = false;
+    bool inferenceAllowed = false;
+    QString email;
+    QString subject;
+    QString clientId;
+    QString error;
+    QStringList scopes;
+};
+
+class ChatGptAuth : public QObject {
+    Q_OBJECT
+public:
+    explicit ChatGptAuth(QObject *parent = nullptr);
+
+    void setHostId(const QString &hostId);
+    QString hostId() const { return hostId_; }
+    ChatGptAccount account() const { return account_; }
+    void restore(const QByteArray &storedJson);
+
+    void startSignIn();
+    void disconnectAccount();
+    void listModels(const std::function<void(QList<QPair<QString, QString>>, QString)> &done);
+    void infer(const QString &model, const QString &instructions, const QString &user,
+               const std::function<void(const QString &chunk)> &onChunk,
+               const std::function<void(bool, QString, QString)> &done);
+
+signals:
+    void accountChanged();
+    void signInFailed(const QString &message);
+    void credentialBlobChanged(const QByteArray &json);
+    void browserAuthorizationRequested(const QUrl &url);
+
+private:
+    void beginAuthorization(bool freshRegistration);
+    void exchangeCode(const QString &code, const QString &callbackClientId);
+    void acceptTokenResponse(const QJsonObject &token, const QString &nonce, const QString &clientId);
+    void refresh(const std::function<void(bool, QString)> &done);
+    void ensureAccess(const std::function<void(bool, QString)> &done);
+    QByteArray credentialJson() const;
+
+    QNetworkAccessManager network_;
+    QTcpServer server_;
+    ChatGptAccount account_;
+    QString hostId_;
+    QString accessToken_;
+    QString refreshToken_;
+    QString idToken_;
+    QString pendingState_;
+    QString pendingNonce_;
+    QString pendingVerifier_;
+    QString pendingRedirect_;
+    QString pendingClientId_;
+    QDateTime accessExpires_;
+};
+
+}  // namespace ic

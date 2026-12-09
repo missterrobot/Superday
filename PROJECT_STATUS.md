@@ -1,0 +1,65 @@
+# Project status
+
+Updated 2026-12-08.
+
+## Environment
+
+- Ubuntu 26.04, KDE Plasma, Wayland (`WAYLAND_DISPLAY=wayland-0`). PipeWire 1.6.2 with a PulseAudio compatibility socket. Default source observed earlier: Razer Seiren V2 X, float32le stereo 48 kHz.
+- No system compiler, CMake, or Qt development packages, and no passwordless sudo.
+- User-space GCC 16.2, CMake 4.5, and Ninja are in `.deps/env`. Qt 6.10.2 headers extracted from Ubuntu packages are in `.deps/root`. Runtime Qt libraries and QML plugins are the system copies under `/usr/lib/x86_64-linux-gnu`.
+- The conda compiler only links Qt when `--sysroot=/` and `-Wl,-rpath-link,/usr/lib/x86_64-linux-gnu` are set (`cmake/UserSpaceLinux.cmake`).
+- LayerShellQt runtime `liblayershellqtinterface6` 6.6.4 is installed. The overlay does not yet attach a layer-shell surface.
+
+## Milestone checklist
+
+| Milestone | Status | Notes |
+| --- | --- | --- |
+| 0 Environment | Compiled | User-space toolchain configures, compiles, and runs tests. Not a packaged system install. |
+| 1 Application foundation | Compiled | Native Qt Quick shell links. Offscreen launch stays up. Theme singleton is present in the generated `qmldir`. Not manually verified on the Plasma desktop. |
+| 2 Resume and job ingestion | Automatically tested | TXT, Markdown, DOCX, simple PDF text, empty files, URL blocking, and HTML stripping have unit tests. Scanned PDFs are reported, not OCR'd. |
+| 3 Preparation generation | Implemented | OpenAI Responses, ChatGPT subscription streaming, and Ollama chat are coded. None has been executed against a live model. |
+| 4 Retrieval | Automatically tested | Lexical plus local hash embeddings, variant matching, short-query rejection, approval boost, and hysteresis. OpenAI and Ollama embeddings are coded and unverified. FTS5 is created and not yet queried. |
+| 5 Practice pipeline | Implemented | Manual questions and deterministic transcript injection use the same retrieval path. The example interview loads without an AI call. Refinement validation is tested. Live model refinement is not. |
+| 6 Linux audio and transcription | Compiled | Pulse capture converts S16LE and float32le to 24 kHz mono PCM16. whisper.cpp 1.9.6 is linked CPU-only. No ggml model is on disk, so transcription has not run. Device enumeration and live capture are not manually verified. |
+| 7 Linux overlay | Implemented | Four-section companion window uses ordinary Qt tool-window hints and states for a disabled, working, complete, or unavailable refinement. KDE layer-shell is not confirmed on the compositor. |
+| 8 Windows adapters | Implemented | WASAPI and Credential Manager sources are in the tree and have not been compiled or run. |
+| 9 Integration | Partial | Example retrieval is automatic. Live ChatGPT, Ollama generation, Whisper, and the example WAV have not been run. No latency measurements. |
+| 10 Distribution | Not started | No release artifacts. |
+
+## MVP revision 1
+
+| Area | Status | Notes |
+| --- | --- | --- |
+| Profile, resume, job, and preparation split | Automatically tested | Schema v2. Backup before migration. Profile name is user-entered. |
+| Resume versions and active resume | Automatically tested | Checksum duplicate detection, per-resume facts, restart reload. |
+| PDF page preview | Implemented | Uses `pdftocairo` when installed. Not clicked through on Plasma. Qt PDF is not linked. |
+| Job library | Automatically tested | URL or pasted text, no AI key required to save. |
+| Shared workspace | Implemented | One selection for every page, restored from preferences. |
+| ChatGPT subscription, Ollama, whisper.cpp | Compiled | See revision 2. Local hash retrieval still works without a key. |
+
+## MVP revision 2
+
+| Area | Status | Notes |
+| --- | --- | --- |
+| Provider presets and per-task routing | Compiled | Hybrid, local, prepared-answer-only, OpenAI API, and custom. A preset does not send a request. Prepared-answer-only leaves refinement off and does not select the billed API for generation. |
+| ChatGPT sign-in | Compiled, needs a person | Official dynamic client, PKCE, loopback `/auth/callback`, ID-token checks, and Responses streaming are implemented. No browser sign-in has been completed. Tokens go to the secret-service account `chatgpt`. |
+| Ollama | Reachable, no models | `GET /api/version` on 2026-12-08 returned `0.40.15`. `GET /api/tags` returned an empty model list. Generation, embeddings, and pull were not run. |
+| whisper.cpp | Compiled, no model | Source v1.9.6 under `.deps/src/whisper.cpp`, CPU only, `use_gpu` forced off. `ggml-base.en.bin` was not downloaded. Its Content-Length on 2026-12-08 was 147964211 bytes. |
+| Example interview | Automatically tested | Ten synthetic questions. Q06–Q08 paraphrases match after the questions are stored. One- and two-word queries do not. Loading twice keeps one profile and one job. |
+| Example WAV | Present, not transcribed | `Example Questions.wav` is 19642184 bytes at the repository root and is gitignored. Replay is implemented. It was not run because no Whisper model is installed. |
+| Audio test | Compiled | Frame counter and speech flag exist. A live microphone pass was not done. |
+| Overlay without an LLM | Compiled | A session can start from a saved preparation with refinement disabled. Offscreen launch does not show the overlay. |
+
+## Next
+
+On the Plasma desktop, load the example interview and practice a paraphrase with no provider signed in. Sign in to ChatGPT in the browser when you want plan inference. Install an Ollama model only if you want local generation. Confirm a Whisper download before expecting the example WAV to be transcribed.
+
+## Verification log
+
+- `interviewcopilot_tests`: 18 passed, 0 failed (Qt 6.10.2). Includes workspace separation, example paraphrase retrieval, and idempotent example loading.
+- `interview-copilot` with `QT_QPA_PLATFORM=offscreen` stays running (timeout exit 124) and writes no QML errors after the revision-2 screens.
+- Ollama at `http://127.0.0.1:11434` answered version `0.40.15` with zero models. That probe used the network outside the sandbox. It is not a generation test.
+- KDE Plasma click-through, microphone capture, ChatGPT sign-in, Whisper transcription, latency, and Windows execution are not done.
+- On 2026-12-08, `ollama ps` showed `qwen2.5:3b` at 100% GPU after one chat that returned `pong`. Model load was about 1.5 seconds; the two output tokens took about 5 milliseconds. `nomic-embed-text` is installed and is an embedding model, not a chat model. The app now selects `qwen2.5:3b` for answers when no chat model was chosen.
+- whisper.cpp stays on the CPU. `nvidia-smi` sees a GeForce RTX 5090 (driver 595.112.07, compute capability 12.0). `nvcc` is not installed, so CUDA was not enabled and the drivers were not changed.
+- `ggml-tiny.bin` is in `~/Downloads` (not imported until the system file dialog selects it). The in-app Hugging Face download previously failed without reporting the HTTP error; it now follows redirects and writes the Qt error into the status line.

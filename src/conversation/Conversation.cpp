@@ -1,5 +1,7 @@
 #include "conversation/Conversation.h"
 
+#include <cmath>
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -14,6 +16,7 @@ const QStringList kQuestionCues = {
     QStringLiteral("walk me"), QStringLiteral("describe"), QStringLiteral("explain"),
     QStringLiteral("can you"), QStringLiteral("could you"), QStringLiteral("would you"),
     QStringLiteral("elaborate"), QStringLiteral("give me an example"), QStringLiteral("talk about"),
+    QStringLiteral("compute"), QStringLiteral("calculate"), QStringLiteral("compare"),
 };
 
 bool containsUnsupportedNumber(const QString &answer, const QString &corpus)
@@ -28,6 +31,123 @@ bool containsUnsupportedNumber(const QString &answer, const QString &corpus)
     return false;
 }
 
+const QRegularExpression &figureToken()
+{
+    static const QRegularExpression number(QStringLiteral("\\$?\\d+(?:,\\d{3})*(?:\\.\\d+)?(?:x|%)?"),
+                                           QRegularExpression::CaseInsensitiveOption);
+    return number;
+}
+
+QString questionBody(const QString &heard)
+{
+    const int context = heard.indexOf(QStringLiteral(" [context:"));
+    return context < 0 ? heard : heard.left(context);
+}
+
+QStringList figureTokens(const QString &text)
+{
+    QStringList found;
+    auto it = figureToken().globalMatch(questionBody(text));
+    while (it.hasNext())
+        found.push_back(it.next().captured(0));
+    return found;
+}
+
+struct FigureChange {
+    QString from;
+    QString to;
+};
+
+void figureDiff(const QString &canonical, const QString &heard, QStringList *removed, QStringList *added)
+{
+    const QStringList from = figureTokens(canonical);
+    const QStringList to = figureTokens(heard);
+    QVector<bool> used(to.size(), false);
+    for (const auto &token : from) {
+        bool found = false;
+        for (int i = 0; i < to.size(); ++i) {
+            if (!used.at(i) && to.at(i).compare(token, Qt::CaseInsensitive) == 0) {
+                used[i] = true;
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+            removed->push_back(token);
+    }
+    for (int i = 0; i < to.size(); ++i) {
+        if (!used.at(i))
+            added->push_back(to.at(i));
+    }
+}
+
+QVector<FigureChange> figureChanges(const QString &canonical, const QString &heard)
+{
+    QStringList removed;
+    QStringList added;
+    figureDiff(canonical, heard, &removed, &added);
+    QVector<FigureChange> changes;
+    if (removed.size() != added.size())
+        return changes;
+    for (int i = 0; i < removed.size(); ++i) {
+        if (removed.at(i).compare(added.at(i), Qt::CaseInsensitive) != 0)
+            changes.push_back({removed.at(i), added.at(i)});
+    }
+    return changes;
+}
+
+bool containsFigure(const QString &text, const QString &token)
+{
+    const QRegularExpression needle(QStringLiteral("(?<![\\d.])") + QRegularExpression::escape(token) + QStringLiteral("(?!\\d)"),
+                                    QRegularExpression::CaseInsensitiveOption);
+    return needle.match(text).hasMatch();
+}
+
+bool parsePercent(const QString &token, double *value)
+{
+    static const QRegularExpression percent(QStringLiteral("^(\\d+(?:\\.\\d+)?)%$"));
+    const auto match = percent.match(token);
+    if (!match.hasMatch())
+        return false;
+    *value = match.captured(1).toDouble();
+    return true;
+}
+
+QString refreshCompoundGrowth(QString text, const QVector<FigureChange> &changes)
+{
+    static const QRegularExpression compound(
+        QStringLiteral("(\\d+(?:\\.\\d+)?)%(\\s+over\\s+)(\\d+)(\\s+years?)"),
+        QRegularExpression::CaseInsensitiveOption);
+    for (const auto &change : changes) {
+        double oldPercent = 0;
+        double newPercent = 0;
+        if (!parsePercent(change.from, &oldPercent) || !parsePercent(change.to, &newPercent))
+            continue;
+        QString rebuilt;
+        int last = 0;
+        auto it = compound.globalMatch(text);
+        while (it.hasNext()) {
+            const auto match = it.next();
+            const int years = match.captured(3).toInt();
+            const double shown = match.captured(1).toDouble();
+            if (years < 2 || years > 15) {
+                continue;
+            }
+            const double oldTotal = (std::pow(1.0 + oldPercent / 100.0, years) - 1.0) * 100.0;
+            if (std::abs(shown - oldTotal) > 5.0)
+                continue;
+            const double newTotal = (std::pow(1.0 + newPercent / 100.0, years) - 1.0) * 100.0;
+            const int rounded = qRound(shown) % 10 == 0 ? qRound(newTotal / 10.0) * 10 : qRound(newTotal);
+            rebuilt += text.mid(last, match.capturedStart(1) - last);
+            rebuilt += QString::number(rounded);
+            last = match.capturedEnd(1);
+        }
+        rebuilt += text.mid(last);
+        text = rebuilt;
+    }
+    return text;
+}
+
 }  // namespace
 
 void ConversationState::noteQuestion(qint64 questionId, const QString &question, const QStringList &concepts)
@@ -37,7 +157,7 @@ void ConversationState::noteQuestion(qint64 questionId, const QString &question,
     snapshot_.subject = question.left(180);
     snapshot_.recentConcepts = concepts.mid(0, 8);
     snapshot_.ambiguousReference = false;
-    window_.push_back(QStringLiteral("Q: ") + question);
+    window_.push_back(QStringLiteral("Q: ") + question.left(640));
     while (window_.size() > 8)
         window_.removeFirst();
 }
@@ -45,17 +165,17 @@ void ConversationState::noteQuestion(qint64 questionId, const QString &question,
 void ConversationState::noteCandidateUtterance(const QString &text)
 {
     snapshot_.recentResponse = text.left(600);
-    window_.push_back(QStringLiteral("A: ") + text.left(240));
+    window_.push_back(QStringLiteral("Heard: ") + text.left(240));
     while (window_.size() > 8)
         window_.removeFirst();
 }
 
 QString ConversationState::resolveFollowUp(const QString &utterance) const
 {
-    const QString lower = utterance.toLower();
-    const bool refers = lower.contains(QStringLiteral("that")) || lower.contains(QStringLiteral("previous"))
-                        || lower.contains(QStringLiteral("elaborate")) || lower.contains(QStringLiteral("why was"))
-                        || lower.contains(QStringLiteral("what happened")) || lower.contains(QStringLiteral("downside"));
+    static const QRegularExpression reference(
+        QStringLiteral(R"(\b(that (deal|company|asset|transaction)|previous|elaborate|its|their|what happened|the downside|the investment thesis|the thesis|why was|and what|what about)\b)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const bool refers = reference.match(utterance).hasMatch();
     if (!refers)
         return utterance;
     if (snapshot_.previousQuestion.isEmpty() && snapshot_.referencedExperience.isEmpty())
@@ -65,7 +185,7 @@ QString ConversationState::resolveFollowUp(const QString &utterance) const
 
 QString ConversationState::compactSummary() const
 {
-    return window_.join(QStringLiteral("\n")).left(1600);
+    return window_.join(QStringLiteral("\n")).right(2000);
 }
 
 void ConversationState::reset()
@@ -74,18 +194,65 @@ void ConversationState::reset()
     window_.clear();
 }
 
+QString QuestionTurn::preview(const QString &segment) const
+{
+    const QString current = segment.simplified();
+    if (lead_.isEmpty() || current.startsWith(lead_, Qt::CaseInsensitive))
+        return current;
+    return (lead_ + QLatin1Char(' ') + current).trimmed();
+}
+
+QString QuestionTurn::finish(const QString &segment, bool exactBankMatch)
+{
+    const QString question = preview(segment);
+    static const QRegularExpression unfinished(
+        QStringLiteral(R"(\b(and|or|because|if|assuming|given|about|through|with|the|a|your|was|were|would|could|is|are|of|to|can you|tell me|walk me|what was the)[,.?!…]*$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const bool asks = QuestionRecognizer::likelyQuestion(question);
+    if (!exactBankMatch && (unfinished.match(question).hasMatch() || question.endsWith(QLatin1Char(',')))) {
+        lead_ = question.right(2000);
+        return {};
+    }
+    reset();
+    if (exactBankMatch || (asks && question.count(QLatin1Char(' ')) >= 2)
+        || (asks && question.endsWith(QLatin1Char('?'))))
+        return question;
+    return {};
+}
+
 bool QuestionRecognizer::likelyQuestion(const QString &utterance)
 {
     const QString text = utterance.trimmed().toLower();
-    if (text.size() < 8)
+    if (text.isEmpty())
         return false;
     if (text.endsWith(QLatin1Char('?')))
         return true;
-    for (const auto &cue : kQuestionCues) {
-        if (text.startsWith(cue) || text.contains(QLatin1Char(' ') + cue))
+    // Declarations like "I checked how the model worked" are conversation context.
+    const QStringList clauses = text.split(QRegularExpression(QStringLiteral("[,.:;!]\\s*|\\s+and\\s+")), Qt::SkipEmptyParts);
+    for (const auto &clause : clauses) {
+        for (const auto &cue : kQuestionCues)
+            if (clause == cue || clause.startsWith(cue + QLatin1Char(' ')))
+                return true;
+        if (clause.startsWith(QStringLiteral("define ")) || clause.startsWith(QStringLiteral("outline ")))
             return true;
     }
     return false;
+}
+
+bool QuestionRecognizer::usesCandidateProfile(const QString &utterance)
+{
+    const QString text = utterance.simplified();
+    if (text.isEmpty())
+        return false;
+    static const QRegularExpression personal(
+        QStringLiteral(R"(\b(your|yours|yourself|you're|you've|you'd)\b)"
+                       R"(|\btell me about yourself\b)"
+                       R"(|\ba deal you\b|\ba transaction you\b|\byou worked\b|\byou led\b)"
+                       R"(|\bwhy (do|did|would) you\b)"
+                       R"(|\b(have|did) you (work|worked|enjoy|enjoyed|like|liked|build|built|lead|led)\b)"
+                       R"(|\byou (worked|led|enjoyed|like|liked|joined|left|built)\b)"),
+        QRegularExpression::CaseInsensitiveOption);
+    return personal.match(text).hasMatch();
 }
 
 QString RefinementValidator::partialSpoken(const QString &json)
@@ -125,6 +292,102 @@ QString RefinementValidator::partialSpoken(const QString &json)
         ++i;
     }
     return out.trimmed();
+}
+
+bool RefinementValidator::numbersGrounded(const QString &answer, const QString &corpus)
+{
+    return !containsUnsupportedNumber(answer, corpus);
+}
+
+QString RefinementValidator::applyHeardNumbers(const QString &answer, const QString &canonicalQuestion, const QString &heard)
+{
+    const auto changes = figureChanges(canonicalQuestion, heard);
+    if (changes.isEmpty())
+        return answer;
+    QString out = answer;
+    for (int i = 0; i < changes.size(); ++i) {
+        const QRegularExpression token(QStringLiteral("(?<![\\d.])") + QRegularExpression::escape(changes.at(i).from) + QStringLiteral("(?!\\d)"),
+                                       QRegularExpression::CaseInsensitiveOption);
+        out.replace(token, QStringLiteral("\uE000%1\uE001").arg(i));
+    }
+    for (int i = 0; i < changes.size(); ++i)
+        out.replace(QStringLiteral("\uE000%1\uE001").arg(i), changes.at(i).to);
+    return refreshCompoundGrowth(out, changes);
+}
+
+QString RefinementValidator::asGuide(const QString &text)
+{
+    static const QRegularExpression slot(QStringLiteral("\\{\\{\\s*([A-Za-z0-9_]+)\\s*\\}\\}"));
+    QString out;
+    int last = 0;
+    auto it = slot.globalMatch(text);
+    while (it.hasNext()) {
+        const auto match = it.next();
+        out += text.mid(last, match.capturedStart() - last);
+        out += match.captured(1).replace(QLatin1Char('_'), QLatin1Char(' '));
+        last = match.capturedEnd();
+    }
+    out += text.mid(last);
+    return out.trimmed();
+}
+
+bool RefinementValidator::figuresChanged(const QString &canonicalQuestion, const QString &heard)
+{
+    QStringList removed;
+    QStringList added;
+    figureDiff(canonicalQuestion, heard, &removed, &added);
+    return !removed.isEmpty() || !added.isEmpty();
+}
+
+bool RefinementValidator::honorsHeardFigures(const QString &answer, const QString &canonicalQuestion, const QString &heard)
+{
+    QStringList removed;
+    QStringList added;
+    figureDiff(canonicalQuestion, heard, &removed, &added);
+    for (const auto &token : added) {
+        if (!containsFigure(answer, token))
+            return false;
+    }
+    for (const auto &token : removed) {
+        if (containsFigure(answer, token))
+            return false;
+    }
+    return true;
+}
+
+bool RefinementValidator::keepsGuideShape(const QString &guide, const QString &spoken)
+{
+    static const QRegularExpression word(QStringLiteral("[A-Za-z][A-Za-z'’-]{4,}"));
+    QStringList anchors;
+    auto it = word.globalMatch(guide);
+    while (it.hasNext() && anchors.size() < 40) {
+        const QString token = it.next().captured(0).toLower();
+        if (!anchors.contains(token))
+            anchors.push_back(token);
+    }
+    if (anchors.size() < 4)
+        return true;
+    const QString haystack = spoken.toLower();
+    int hits = 0;
+    for (const auto &token : anchors) {
+        if (haystack.contains(token))
+            ++hits;
+    }
+    return hits * 100 >= anchors.size() * 55;
+}
+
+QString RefinementValidator::figureChangeNote(const QString &canonicalQuestion, const QString &heard)
+{
+    const auto changes = figureChanges(canonicalQuestion, heard);
+    if (!changes.isEmpty()) {
+        QStringList parts;
+        for (const auto &change : changes)
+            parts << QStringLiteral("%1 to %2").arg(change.from, change.to);
+        return QStringLiteral("The interviewer changed ") + parts.join(QStringLiteral("; ")) + QLatin1Char('.');
+    }
+    if (figuresChanged(canonicalQuestion, heard))
+        return QStringLiteral("The interviewer changed the figures. Use the heard figures and do not repeat a replaced bank figure.");
+    return {};
 }
 
 RefinementDraft RefinementValidator::parse(const QString &json, const QString &expectedQuestionId,

@@ -20,6 +20,8 @@ public:
     QString interimText() const;
     QVector<TranscriptSegment> committed() const;
     void reset();
+    static QString stitch(const QString &prior, const QString &window);
+    static QString normalizeHeard(const QString &text);
 
 private:
     QHash<QString, QString> partials_;

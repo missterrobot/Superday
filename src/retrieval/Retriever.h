@@ -40,6 +40,7 @@ public:
         QString status = QStringLiteral("identifying");
     };
     static QuestionProjection project(const QString &heard, const QString &canonical, double score);
+    static bool confirmedQuestion(const QuestionProjection &projection, double score);
 
 private:
     QVector<QuestionRecord> questions_;

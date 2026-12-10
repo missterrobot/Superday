@@ -338,6 +338,7 @@ ApplicationWindow {
                                 width: parent.width
                                 spacing: 8
                                 AppButton { text: "Upload"; enabled: backend.profileId > 0; onClicked: backend.chooseResumeFile() }
+                                AppButton { text: "Re-read"; enabled: backend.resumeId > 0; onClicked: backend.reparseResume() }
                                 AppButton { text: "Open"; enabled: backend.resumeId > 0; onClicked: backend.openResume() }
                                 AppButton {
                                     text: "Delete"
@@ -686,8 +687,18 @@ ApplicationWindow {
                     }
                 }
 
-                QuestionList { tier: "talk_track"; heading: "Talk Track" }
-                QuestionList { tier: "library"; heading: "Question Library" }
+                QuestionList {
+                    tier: "talk_track"
+                    heading: "Talk Track"
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                }
+                QuestionList {
+                    tier: "library"
+                    heading: "Question Library"
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                }
 
                 PageFrame {
                     title: "Practice"
@@ -785,7 +796,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Label {
                             text: (backend.profileName || "No candidate") + " · "
-                                  + (backend.canStartSession ? "Preparation is ready." : backend.preparationNotice)
+                                  + (backend.canStartSession ? (backend.preparationId > 0 ? "Preparation is ready." : "Question bank is ready.") : backend.preparationNotice)
                             color: backend.canStartSession ? Theme.good : Theme.danger
                             font.pixelSize: Theme.fontBody
                             font.bold: true
@@ -1017,68 +1028,144 @@ ApplicationWindow {
                             AppButton { text: "Test generation"; onClicked: backend.testOllamaGeneration() }
                             AppButton { text: "Test embedding"; onClicked: backend.testOllamaEmbedding() }
                         }
+                        Label {
+                            text: "Installed models. The label shows the parameter count and the size Ollama reports."
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
                         ComboBox {
                             id: ollamaModelPick
                             Layout.fillWidth: true
                             implicitHeight: Theme.controlHeight
                             font.pixelSize: Theme.fontBody
                             model: backend.ollamaModels
-                            textRole: "name"
+                            textRole: "label"
                             onActivated: function(index) {
-                                const name = backend.ollamaModels[index].name
-                                backend.setPreference("ollama.preparationModel", name)
-                                backend.setPreference("ollama.refinementModel", name)
+                                const row = backend.ollamaModels[index]
+                                if (!row)
+                                    return
+                                if (String(row.name).indexOf("embed") >= 0)
+                                    backend.useOllamaOffer(row.name, "embed")
+                                else
+                                    backend.useOllamaOffer(row.name, "chat")
                             }
                         }
+                        Label {
+                            text: "These are the models you can download and then switch to. Sizes are the published Ollama library sizes."
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Repeater {
+                            model: backend.ollamaOffers
+                            delegate: ColumnLayout {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Label {
+                                    text: modelData.name + "  ·  " + modelData.parameters + "  ·  " + modelData.size
+                                          + (modelData.role === "embed" ? "  ·  embeddings" : "  ·  answers")
+                                    color: Theme.text
+                                    font.pixelSize: Theme.fontBody
+                                    wrapMode: Text.WordWrap
+                                    Layout.fillWidth: true
+                                }
+                                Flow {
+                                    Layout.fillWidth: true
+                                    width: parent.width
+                                    spacing: 8
+                                    AppButton { text: "Open link"; onClicked: Qt.openUrlExternally(modelData.url) }
+                                    AppButton {
+                                        text: modelData.installed ? "Downloaded" : "Download"
+                                        enabled: !modelData.installed
+                                        onClicked: window.ask("Download Ollama model", "Ask the local Ollama server to download " + modelData.name + " (" + modelData.parameters + ", " + modelData.size + ")?", "Download", function() { backend.pullOllamaModel(modelData.name) })
+                                    }
+                                    AppButton {
+                                        text: "Use"
+                                        enabled: modelData.installed
+                                        onClicked: backend.useOllamaOffer(modelData.name, modelData.role)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    GlassCard {
+                        title: "Question bank"
+                        Layout.fillWidth: true
+                        Label {
+                            text: "A JSON array of universal questions. Refresh replaces the bank with the file and leaves job-specific preparation unchanged."
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
                         TextField {
-                            id: ollamaPullField
                             Layout.fillWidth: true
                             implicitHeight: Theme.controlHeight
                             font.pixelSize: Theme.fontBody
-                            placeholderText: "Model name to download, for example llama3.2"
+                            text: backend.questionBankPath
+                            onEditingFinished: backend.setQuestionBankPath(text)
                         }
-                        AppButton {
-                            text: "Download selected Ollama model"
-                            onClicked: window.ask("Download Ollama model", "Ask the local Ollama server to download " + ollamaPullField.text + "? This can be a large download.", "Download", function() { backend.pullOllamaModel(ollamaPullField.text) })
-                        }
-                        TextField {
+                        Flow {
                             Layout.fillWidth: true
-                            implicitHeight: Theme.controlHeight
+                            width: parent.width
+                            spacing: 8
+                            AppButton { text: "Choose JSON file"; onClicked: backend.chooseQuestionBankFile() }
+                            AppButton { text: "Refresh"; onClicked: backend.refreshQuestionBank() }
+                        }
+                        Label {
+                            text: backend.questionBankCount + " questions in the bank"
+                            color: backend.questionBankCount > 0 ? Theme.good : Theme.warn
                             font.pixelSize: Theme.fontBody
-                            placeholderText: "Ollama embedding model"
-                            Component.onCompleted: text = backend.preference("ollama.embeddingModel", "")
-                            onEditingFinished: backend.setPreference("ollama.embeddingModel", text)
                         }
                     }
                     GlassCard {
                         title: "Whisper"
                         Layout.fillWidth: true
                         Label {
-                            text: "Whisper runs on the CPU in this build. Pick a ggml file with the system file dialog. A download is optional."
+                            text: "Whisper runs on the CPU in this build. Each row is an English model, its parameter count, the file size, and a direct download link."
                             color: Theme.muted
                             font.pixelSize: Theme.fontBody
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
                         Label { text: backend.whisperStatus; color: window.problemColor(backend.whisperStatus); font.pixelSize: Theme.fontBody; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                        ComboBox {
-                            id: whisperPick
-                            Layout.fillWidth: true
-                            implicitHeight: Theme.controlHeight
-                            font.pixelSize: Theme.fontBody
-                            Component.onCompleted: model = backend.whisperCatalog()
-                        }
-                        Flow {
-                            Layout.fillWidth: true
-                            width: parent.width
-                            spacing: 8
-                            AppButton { text: "Choose model file"; onClicked: backend.chooseWhisperFile() }
-                            AppButton { text: "Load model"; onClicked: backend.loadWhisperModel() }
-                            AppButton {
-                                text: "Download model"
-                                onClicked: window.ask("Download Whisper model", "Download ggml-" + whisperPick.currentText + ".bin from the whisper.cpp Hugging Face repository? ggml-base.en.bin is 147964211 bytes. Nothing is downloaded until you confirm.", "Download", function() { backend.downloadWhisperModel(whisperPick.currentText) })
+                        Repeater {
+                            model: backend.whisperOffers
+                            delegate: ColumnLayout {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Label {
+                                    text: modelData.name + "  ·  " + modelData.parameters + "  ·  " + modelData.size
+                                          + (modelData.selected ? "  ·  in use" : "")
+                                    color: modelData.selected ? Theme.good : Theme.text
+                                    font.pixelSize: Theme.fontBody
+                                    wrapMode: Text.WordWrap
+                                    Layout.fillWidth: true
+                                }
+                                Flow {
+                                    Layout.fillWidth: true
+                                    width: parent.width
+                                    spacing: 8
+                                    AppButton { text: "Open link"; onClicked: Qt.openUrlExternally(modelData.url) }
+                                    AppButton {
+                                        text: modelData.installed ? "Downloaded" : "Download"
+                                        enabled: !modelData.installed
+                                        onClicked: window.ask("Download Whisper model", "Download ggml-" + modelData.name + ".bin (" + modelData.parameters + ", " + modelData.size + ")?\n" + modelData.url, "Download", function() { backend.downloadWhisperModel(modelData.name) })
+                                    }
+                                    AppButton {
+                                        text: "Use"
+                                        enabled: modelData.installed
+                                        onClicked: backend.useWhisperOffer(modelData.name)
+                                    }
+                                }
                             }
                         }
+                        AppButton { text: "Choose a model file"; onClicked: backend.chooseWhisperFile() }
                     }
                     GlassCard {
                         title: "OpenAI API key"

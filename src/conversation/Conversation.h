@@ -30,9 +30,20 @@ private:
     QStringList window_;
 };
 
+// Decoder revisions replace the open segment. Only endpointed fragments are carried forward.
+class QuestionTurn {
+public:
+    QString preview(const QString &segment) const;
+    QString finish(const QString &segment, bool exactBankMatch);
+    void reset() { lead_.clear(); }
+private:
+    QString lead_;
+};
+
 class QuestionRecognizer {
 public:
     static bool likelyQuestion(const QString &utterance);
+    static bool usesCandidateProfile(const QString &utterance);
 };
 
 struct RefinementDraft {
@@ -53,6 +64,13 @@ public:
     static RefinementDraft parse(const QString &json, const QString &expectedQuestionId,
                                  const QStringList &allowedFactIds, const QString &sourceCorpus);
     static QString partialSpoken(const QString &json);
+    static bool numbersGrounded(const QString &answer, const QString &corpus);
+    static QString applyHeardNumbers(const QString &answer, const QString &canonicalQuestion, const QString &heard);
+    static QString asGuide(const QString &text);
+    static bool figuresChanged(const QString &canonicalQuestion, const QString &heard);
+    static bool honorsHeardFigures(const QString &answer, const QString &canonicalQuestion, const QString &heard);
+    static bool keepsGuideShape(const QString &guide, const QString &spoken);
+    static QString figureChangeNote(const QString &canonicalQuestion, const QString &heard);
 };
 
 }  // namespace ic

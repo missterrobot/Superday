@@ -1,5 +1,9 @@
 #pragma once
 
+#include <QFuture>
+#include <QSet>
+#include <QQueue>
+
 #include "ai/ChatGptAuth.h"
 #include "ai/OllamaClient.h"
 #include "ai/OpenAiClient.h"
@@ -55,8 +59,13 @@ class Backend : public QObject {
     Q_PROPERTY(int audioFrameCount READ audioFrameCount NOTIFY sessionChanged)
     Q_PROPERTY(bool speechDetected READ speechDetected NOTIFY sessionChanged)
     Q_PROPERTY(QVariantList ollamaModels READ ollamaModels NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList ollamaOffers READ ollamaOffers NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList whisperOffers READ whisperOffers NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList chatgptModels READ chatgptModels NOTIFY settingsChanged)
     Q_PROPERTY(QString sessionState READ sessionState NOTIFY sessionChanged)
+    Q_PROPERTY(QString displayAnswerKey READ displayAnswerKey NOTIFY sessionChanged)
+    Q_PROPERTY(QString previousQuestion READ previousQuestion NOTIFY sessionChanged)
+    Q_PROPERTY(QString previousDisplayed READ previousDisplayed NOTIFY sessionChanged)
     Q_PROPERTY(QString liveQuestion READ liveQuestion NOTIFY sessionChanged)
     Q_PROPERTY(QString preparedAnswer READ preparedAnswer NOTIFY sessionChanged)
     Q_PROPERTY(QString refinedAnswer READ refinedAnswer NOTIFY sessionChanged)
@@ -69,6 +78,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString questionStatus READ questionStatus NOTIFY sessionChanged)
     Q_PROPERTY(bool answerFromEarlier READ answerFromEarlier NOTIFY sessionChanged)
     Q_PROPERTY(QString answerSource READ answerSource NOTIFY sessionChanged)
+    Q_PROPERTY(bool collecting READ collecting NOTIFY sessionChanged)
     Q_PROPERTY(bool transcribing READ transcribing NOTIFY sessionChanged)
     Q_PROPERTY(bool refinementEnabled READ refinementEnabled NOTIFY settingsChanged)
     Q_PROPERTY(bool refining READ refining NOTIFY sessionChanged)
@@ -83,9 +93,14 @@ class Backend : public QObject {
     Q_PROPERTY(bool paused READ paused NOTIFY sessionChanged)
     Q_PROPERTY(bool sessionOpen READ sessionOpen NOTIFY sessionChanged)
     Q_PROPERTY(QString examplePlayback READ examplePlayback NOTIFY sessionChanged)
+    Q_PROPERTY(QString liveAnswer READ liveAnswer NOTIFY sessionChanged)
+    Q_PROPERTY(QString interpretedQuestion READ interpretedQuestion NOTIFY sessionChanged)
+    Q_PROPERTY(QString questionBankPath READ questionBankPath NOTIFY dataChanged)
+    Q_PROPERTY(int questionBankCount READ questionBankCount NOTIFY dataChanged)
 
 public:
     explicit Backend(QObject *parent = nullptr);
+    ~Backend() override;
 
     QString page() const { return page_; }
     void setPage(const QString &page);
@@ -114,10 +129,13 @@ public:
     bool canPractice() const;
     bool canStartSession() const;
     QString sessionState() const { return sessionState_; }
+    QString previousQuestion() const { return previousQuestion_; }
+    QString previousDisplayed() const { return previousDisplayed_; }
     QString liveQuestion() const { return liveQuestion_; }
     QString preparedAnswer() const { return preparedAnswer_; }
     QString refinedAnswer() const { return refinedAnswer_; }
     QStringList talkingPoints() const { return talkingPoints_; }
+    QString displayAnswerKey() const { return lastUtterance_; }
     QString transcript() const { return transcript_; }
     QVariantList transcriptWords() const { return transcriptWords_; }
     double matchConfidence() const { return matchConfidence_; }
@@ -138,17 +156,24 @@ public:
     int audioFrameCount() const { return audioFrameCount_; }
     bool speechDetected() const { return speechDetected_; }
     QVariantList ollamaModels() const { return ollamaModels_; }
+    QVariantList ollamaOffers() const;
+    QVariantList whisperOffers() const;
     QVariantList chatgptModels() const { return chatgptModels_; }
     double estimatedSpend() const;
     bool overlayOpen() const { return overlayOpen_; }
     bool paused() const { return paused_; }
     bool sessionOpen() const { return sessionId_ != 0; }
     QString examplePlayback() const { return examplePlayback_; }
+    QString liveAnswer() const { return liveAnswer_; }
+    QString interpretedQuestion() const { return interpretedQuestion_; }
+    QString questionBankPath() const;
+    int questionBankCount() const { return libraryQuestionCount_; }
     QString recognizedQuestion() const { return recognizedQuestion_; }
     QString predictedQuestion() const { return predictedQuestion_; }
     QString questionStatus() const { return questionStatus_; }
     bool answerFromEarlier() const { return answerFromEarlier_; }
     QString answerSource() const { return answerSource_; }
+    bool collecting() const { return collecting_; }
     bool transcribing() const { return transcribing_; }
     bool refinementEnabled() const;
 
@@ -159,6 +184,7 @@ public:
     Q_INVOKABLE void setActiveResume(qint64 id);
     Q_INVOKABLE void renameResume(qint64 id, const QString &label);
     Q_INVOKABLE void deleteResume(qint64 id);
+    Q_INVOKABLE void reparseResume();
     Q_INVOKABLE void openResume();
     Q_INVOKABLE bool addSupplementaryNote(const QString &text);
     Q_INVOKABLE void updateFact(qint64 id, const QString &content, const QString &status);
@@ -179,10 +205,15 @@ public:
     Q_INVOKABLE void testOllamaGeneration();
     Q_INVOKABLE void testOllamaEmbedding();
     Q_INVOKABLE void pullOllamaModel(const QString &model);
+    Q_INVOKABLE void useOllamaOffer(const QString &name, const QString &role);
     Q_INVOKABLE void downloadWhisperModel(const QString &name);
+    Q_INVOKABLE void useWhisperOffer(const QString &name);
     Q_INVOKABLE void importWhisperModel(const QString &path);
     Q_INVOKABLE void chooseResumeFile();
     Q_INVOKABLE void chooseWhisperFile();
+    Q_INVOKABLE void chooseQuestionBankFile();
+    Q_INVOKABLE void setQuestionBankPath(const QString &path);
+    Q_INVOKABLE void refreshQuestionBank();
     Q_INVOKABLE void loadWhisperModel();
     Q_INVOKABLE QStringList whisperCatalog() const;
     Q_INVOKABLE void startAudioTest();
@@ -225,21 +256,26 @@ private:
     void setStatus(const QString &status);
     void reloadQuestions();
     void handleUtterance(const QString &text, bool commit);
-    void settleQuestion();
-    void requestRefinement(const RetrievalHit &hit, const QString &utterance);
+    void clearQuestionState(const QString &previous = {});
+    void resetSpeech();
+    void queueWhisperWindow(bool endpoint);
+    void requestLiveEdit(const RetrievalHit &hit, const QString &utterance);
+    qint64 ensureLibraryPreparation();
     void requestGenerated(const QString &utterance);
     void continueGeneration();
     void dispatchText(const QString &purpose, const QString &modelHint, const QString &instructions, const QString &input,
                       const QJsonObject &schema, int maxTokens, const std::function<void(CompletionResult)> &done,
-                      const std::function<void(const QString &)> &onChunk = {});
+                      const std::function<void(const QString &)> &onChunk = {}, int numPredict = 0);
     bool providerReady(const QString &purpose, QString *message) const;
     void noteAudio(const QByteArray &pcm24k);
+    void appendWhisperPcm(const QByteArray &mono16);
     void transcribeWindow();
     void publishHeard(const QString &text);
     void chooseLocalFile(const QString &title, const QString &directory, const QString &filter,
                          const std::function<void(const QString &)> &apply);
     void assignOllamaModels(const QVector<OllamaModel> &models);
     QString candidateContext() const;
+    QString liveContext(const QString &question) const;
     void restoreWorkspace();
     void resolvePreparation();
     void rememberWorkspace();
@@ -253,6 +289,8 @@ private:
     OpenAiClient ai_;
     AudioCaptureService *audio_ = nullptr;
     Retriever retriever_;
+    Retriever approvedTracks_;
+    QSet<qint64> bankQuestions_;
     MatchStabilizer stabilizer_;
     ConversationState conversation_;
     TranscriptReconciler transcripts_;
@@ -274,6 +312,8 @@ private:
     qint64 sessionId_ = 0;
     QString sessionState_ = QStringLiteral("ready");
     QString liveQuestion_;
+    QString previousQuestion_;
+    QString previousDisplayed_;
     QString preparedAnswer_;
     QString refinedAnswer_;
     QStringList talkingPoints_;
@@ -289,12 +329,19 @@ private:
     bool answerFromEarlier_ = false;
     QString answerSource_ = QStringLiteral("none");
     bool transcribing_ = false;
+    bool collecting_ = false;
     qint64 stableQuestionId_ = 0;
-    qint64 leftQuestionId_ = 0;
-    qint64 refinedQuestionId_ = 0;
+    qint64 rewriteQuestionId_ = 0;
+    QuestionTurn turn_;
+    QString priorSpeech_;
     QString lastUtterance_;
     QString generatedFor_;
-    QTimer *questionTimer_ = nullptr;
+    QString liveAnswer_;
+    QString interpretedQuestion_;
+    QString editedForUtterance_;
+    qint64 libraryPreparationId_ = 0;
+    int libraryQuestionCount_ = 0;
+    int remoteSilenceBytes_ = 0;
     bool refining_ = false;
     float audioLevel_ = 0;
     bool overlayOpen_ = false;
@@ -314,8 +361,14 @@ private:
     bool speechDetected_ = false;
     bool audioTestOnly_ = false;
     bool practiceListening_ = false;
+    QFuture<QString> whisperFuture_;
     bool whisperBusy_ = false;
-    QString lastWhisperText_;
+    int whisperSerial_ = 0;
+    int silenceMs_ = 0;
+    bool utteranceClosed_ = false;
+    struct WhisperWindow { QVector<float> samples; bool endpoint; };
+    QQueue<WhisperWindow> queuedWhisper_;
+    QString accumulatedTranscript_;
     int talkTrackTarget_ = 30;
     int libraryTarget_ = 300;
     QVariantList ollamaModels_;

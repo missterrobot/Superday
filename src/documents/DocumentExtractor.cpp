@@ -51,33 +51,76 @@ QString decodePdfString(const QByteArray &raw)
     return out;
 }
 
+QByteArray pdfLiteralAt(const QByteArray &data, int open, int *close)
+{
+    QByteArray literal;
+    int depth = 1;
+    int i = open + 1;
+    for (; i < data.size() && depth > 0; ++i) {
+        if (data.at(i) == '\\' && i + 1 < data.size()) {
+            literal.append(data.at(i));
+            literal.append(data.at(i + 1));
+            ++i;
+            continue;
+        }
+        if (data.at(i) == '(')
+            ++depth;
+        else if (data.at(i) == ')') {
+            --depth;
+            if (depth == 0)
+                break;
+        }
+        literal.append(data.at(i));
+    }
+    if (close)
+        *close = i;
+    return literal;
+}
+
+bool textShowingOperator(const QByteArray &data, int index)
+{
+    while (index < data.size() && (data.at(index) == ' ' || data.at(index) == '\t' || data.at(index) == '\n' || data.at(index) == '\r'))
+        ++index;
+    if (index + 1 < data.size() && data.at(index) == 'T' && data.at(index + 1) == 'j')
+        return true;
+    return index < data.size() && (data.at(index) == '\'' || data.at(index) == '"');
+}
+
 QString textFromPdfContent(const QByteArray &content)
 {
     QString text;
-    const QByteArray data = content;
-    for (int i = 0; i < data.size(); ++i) {
-        if (data.at(i) == '(') {
-            QByteArray literal;
-            int depth = 1;
-            ++i;
-            for (; i < data.size() && depth > 0; ++i) {
-                if (data.at(i) == '\\' && i + 1 < data.size()) {
-                    literal.append(data.at(i));
-                    literal.append(data.at(i + 1));
-                    ++i;
-                    continue;
-                }
-                if (data.at(i) == '(')
-                    ++depth;
-                else if (data.at(i) == ')') {
-                    --depth;
-                    if (depth == 0)
-                        break;
-                }
-                literal.append(data.at(i));
+    QString arrayText;
+    bool inArray = false;
+    for (int i = 0; i < content.size(); ++i) {
+        if (!inArray && content.at(i) == '[') {
+            inArray = true;
+            arrayText.clear();
+            continue;
+        }
+        if (inArray && content.at(i) == ']') {
+            inArray = false;
+            int j = i + 1;
+            while (j < content.size() && (content.at(j) == ' ' || content.at(j) == '\n' || content.at(j) == '\r' || content.at(j) == '\t'))
+                ++j;
+            if (j + 1 < content.size() && content.at(j) == 'T' && content.at(j + 1) == 'J') {
+                text += arrayText;
+                text += QLatin1Char('\n');
             }
-            text += decodePdfString(literal);
-            text += QLatin1Char(' ');
+            continue;
+        }
+        if (content.at(i) != '(')
+            continue;
+        int close = i;
+        const QString decoded = decodePdfString(pdfLiteralAt(content, i, &close));
+        i = qMax(i, close);
+        if (decoded.trimmed().isEmpty())
+            continue;
+        if (inArray) {
+            arrayText += decoded;
+            arrayText += QLatin1Char(' ');
+        } else if (textShowingOperator(content, i + 1)) {
+            text += decoded;
+            text += QLatin1Char('\n');
         }
     }
     return collapse(text);
@@ -131,8 +174,13 @@ ExtractionResult extractPdf(const QByteArray &bytes)
             payload.chop(1);
         if (payload.endsWith('\r'))
             payload.chop(1);
-        const int headerStart = qMax(0, start - 300);
+        const int headerStart = qMax(0, start - 400);
         const QByteArray header = bytes.mid(headerStart, start - headerStart);
+        if (header.contains("/FontFile") || header.contains("/ToUnicode") || header.contains("/CIDToGIDMap")
+            || header.contains("/FontDescriptor") || header.contains("/CharSet") || header.contains("/FontName")) {
+            cursor = end + 9;
+            continue;
+        }
         const bool flate = header.contains("/FlateDecode");
         const QByteArray decoded = flate ? inflatePdfStream(payload) : payload;
         if (!decoded.isEmpty()) {
@@ -213,6 +261,39 @@ QString categoryForHeading(const QString &heading)
 
 }  // namespace
 
+bool DocumentExtractor::isResumeProse(const QString &text)
+{
+    const QString value = collapse(text);
+    if (value.size() < 24 || value.size() > 480)
+        return false;
+    int letters = 0;
+    int symbols = 0;
+    for (const QChar c : value) {
+        if (c.isLetter())
+            ++letters;
+        else if (!c.isDigit() && !c.isSpace() && c != QLatin1Char('.') && c != QLatin1Char(',') && c != QLatin1Char(';')
+                 && c != QLatin1Char(':') && c != QLatin1Char('\'') && c != QLatin1Char('-') && c != QLatin1Char('/')
+                 && c != QLatin1Char('&') && c != QLatin1Char('(') && c != QLatin1Char(')') && c != QLatin1Char('%')
+                 && c != QLatin1Char('$') && c != QLatin1Char('+'))
+            ++symbols;
+    }
+    if (letters < value.size() * 0.55 || symbols > value.size() * 0.08)
+        return false;
+    const QString lower = value.toLower();
+    const QStringList blocked{
+        QStringLiteral("wingdings"), QStringLiteral("lucida"), QStringLiteral("opentype"),
+        QStringLiteral("font file"), QStringLiteral("all rights reserved"), QStringLiteral("mit license"),
+        QStringLiteral("without warranty"), QStringLiteral("copyright"), QStringLiteral("glyph"),
+        QStringLiteral("times new roman"), QStringLiteral("layout logic"), QStringLiteral("endstream"),
+        QStringLiteral("charset"),
+    };
+    for (const auto &marker : blocked) {
+        if (lower.contains(marker))
+            return false;
+    }
+    return true;
+}
+
 QVector<FactRecord> DocumentExtractor::factsFromText(const QString &text)
 {
     QVector<FactRecord> facts;
@@ -224,13 +305,13 @@ QVector<FactRecord> DocumentExtractor::factsFromText(const QString &text)
     auto flush = [&]() {
         const QString content = collapse(buffer);
         buffer.clear();
-        if (content.size() < 12)
+        if (!DocumentExtractor::isResumeProse(content))
             return;
         FactRecord fact;
         fact.category = category;
-        fact.content = content.left(2000);
-        fact.sourcePassage = fact.content.left(400);
-        fact.confidence = 0.55;
+        fact.content = content;
+        fact.sourcePassage = content.left(240);
+        fact.confidence = 0.7;
         fact.verificationStatus = QStringLiteral("unconfirmed");
         facts.push_back(fact);
     };
@@ -246,20 +327,19 @@ QVector<FactRecord> DocumentExtractor::factsFromText(const QString &text)
             category = categoryForHeading(line);
             continue;
         }
+        const bool bullet = line.startsWith(QStringLiteral("- ")) || line.startsWith(QStringLiteral("* "))
+                            || line.startsWith(QStringLiteral("•"));
+        if (bullet) {
+            flush();
+            buffer = line.mid(line.startsWith(QStringLiteral("•")) ? 1 : 2).trimmed();
+            flush();
+            continue;
+        }
         if (!buffer.isEmpty())
             buffer += QLatin1Char(' ');
         buffer += line;
     }
     flush();
-    if (facts.isEmpty() && !text.trimmed().isEmpty()) {
-        FactRecord fact;
-        fact.category = QStringLiteral("summary");
-        fact.content = collapse(text).left(2000);
-        fact.sourcePassage = fact.content.left(400);
-        fact.confidence = 0.4;
-        fact.verificationStatus = QStringLiteral("unconfirmed");
-        facts.push_back(fact);
-    }
     return facts;
 }
 

@@ -5,6 +5,8 @@ import InterviewCopilot
 
 ColumnLayout {
     id: root
+    Layout.fillWidth: true
+    Layout.fillHeight: true
     property string tier: "talk_track"
     property string heading: "Questions"
     spacing: Theme.sectionGap
@@ -31,20 +33,39 @@ ColumnLayout {
         Layout.rightMargin: Theme.pagePad
     }
     ListView {
+        id: questionList
         Layout.fillWidth: true
         Layout.fillHeight: true
+        Layout.preferredHeight: Math.max(240, (root.parent ? root.parent.height : 640) - 120)
+        Layout.maximumHeight: questionList.Layout.preferredHeight
         Layout.leftMargin: Theme.pagePad
         Layout.rightMargin: Theme.pagePad
         Layout.bottomMargin: Theme.pagePad
         clip: true
+        boundsBehavior: Flickable.StopAtBounds
         spacing: Theme.sectionGap
-        model: backend.questions
+        model: backend.questions.filter(question => question.tier === root.tier)
+        ScrollBar.vertical: ScrollBar {
+            id: listBar
+            policy: questionList.contentHeight > questionList.height + 2 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+            interactive: true
+            width: 12
+            contentItem: Rectangle {
+                implicitWidth: 8
+                radius: 4
+                color: listBar.pressed ? Theme.accent : Theme.muted
+                opacity: 0.9
+            }
+            background: Rectangle {
+                color: Qt.rgba(1, 1, 1, 0.06)
+                radius: 4
+            }
+        }
         delegate: Rectangle {
             required property var modelData
             readonly property bool approved: modelData.approved === true
-            width: ListView.view.width
-            height: modelData.tier === root.tier ? card.implicitHeight + 28 : 0
-            visible: height > 0
+            width: questionList.width - listBar.implicitWidth - 4
+            height: card.implicitHeight + 28
             color: approved ? Qt.rgba(0.12, 0.22, 0.16, 0.72) : Qt.rgba(0.16, 0.17, 0.19, 0.4)
             radius: Theme.radius
             border.width: 1
@@ -75,7 +96,7 @@ ColumnLayout {
                     property string loaded: modelData.spoken
                     text: loaded
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Math.max(88, contentHeight + 16)
+                    Layout.preferredHeight: Math.max(88, implicitHeight)
                     wrapMode: TextArea.Wrap
                     color: approved ? Theme.text : Theme.muted
                     font.pixelSize: Theme.fontBody

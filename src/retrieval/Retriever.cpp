@@ -182,6 +182,13 @@ Retriever::QuestionProjection Retriever::project(const QString &heard, const QSt
     return out;
 }
 
+bool Retriever::confirmedQuestion(const QuestionProjection &projection, double score)
+{
+    if (projection.status == QLatin1String("matched") && score >= 0.42)
+        return true;
+    return projection.status == QLatin1String("projected") && !projection.recognized.isEmpty() && score >= 0.5;
+}
+
 void MatchStabilizer::setThresholds(double minimumScore, double improvement)
 {
     minimumScore_ = minimumScore;

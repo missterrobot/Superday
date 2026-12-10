@@ -105,9 +105,12 @@ QString WhisperEngine::transcribe(const QVector<float> &samples16k, QString *err
     params.print_progress = false;
     params.print_realtime = false;
     params.print_timestamps = false;
-    params.no_timestamps = true;
-    params.single_segment = true;
+    params.no_context = true;
+    params.no_timestamps = false;
+    params.single_segment = false;
+    params.temperature_inc = 0.0f;
     params.language = "en";
+    params.initial_prompt = "Private equity interview. EBITDA, LBO, enterprise value, M&A, multiple, capex.";
     params.n_threads = qBound(2, QThread::idealThreadCount() / 2, 8);
     if (whisper_full(context_, params, samples16k.constData(), samples16k.size()) != 0) {
         if (error)

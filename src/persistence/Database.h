@@ -62,6 +62,8 @@ public:
     qint64 activeResumeId(qint64 profileId) const;
     bool renameResume(qint64 id, const QString &label);
     bool deleteResume(qint64 id);
+    bool updateResumeText(qint64 id, const QString &text, const QString &limitation, const QString &parseStatus);
+    bool deleteFactsForResume(qint64 resumeId);
 
     qint64 insertFact(const FactRecord &fact);
     bool updateFact(qint64 id, const QString &content, const QString &verificationStatus);
@@ -93,6 +95,7 @@ public:
     bool updateAnswer(qint64 answerId, const QString &spoken, const QString &detailed, const QStringList &points);
     bool updateAnswerText(qint64 answerId, const QString &spoken, const QString &detailed);
     QVector<QuestionRecord> questionsForPreparation(qint64 preparationId) const;
+    bool retainQuestions(qint64 preparationId, const QVector<qint64> &keepIds);
     void replaceFollowUps(qint64 preparationId, const QVector<QPair<qint64, qint64>> &edges);
     qint64 profileIdByName(const QString &name) const;
     void storeEmbedding(qint64 questionId, const QString &model, const QVector<float> &vector);

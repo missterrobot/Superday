@@ -153,7 +153,7 @@ void takeOllamaContent(QByteArray *buffer, QString *text, bool flushRemainder,
 void OllamaClient::chat(const QString &model, const QString &instructions, const QString &user, bool jsonObject,
                         const std::function<void(const QString &chunk)> &onChunk,
                         const std::function<void(bool, QString, QString)> &done,
-                        const QJsonObject &schema)
+                        const QJsonObject &schema, int numPredict)
 {
     QJsonObject body{
         {QStringLiteral("model"), model},
@@ -168,7 +168,7 @@ void OllamaClient::chat(const QString &model, const QString &instructions, const
     else if (jsonObject)
         body.insert(QStringLiteral("format"), QStringLiteral("json"));
     if (jsonObject || !schema.isEmpty())
-        body.insert(QStringLiteral("options"), QJsonObject{{QStringLiteral("num_predict"), 4096}});
+        body.insert(QStringLiteral("options"), QJsonObject{{QStringLiteral("num_predict"), qBound(128, numPredict, 4096)}});
     QNetworkRequest request(endpoint(QStringLiteral("/api/chat")));
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     auto *reply = network_.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));

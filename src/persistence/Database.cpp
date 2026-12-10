@@ -490,7 +490,9 @@ QVariantList Database::profiles() const
 {
     QVariantList out;
     QSqlQuery q(sql());
-    q.exec(QStringLiteral("SELECT id, name, summary, updated_at FROM candidate_profiles ORDER BY updated_at DESC"));
+    q.exec(QStringLiteral(
+        "SELECT id, name, summary, updated_at FROM candidate_profiles "
+        "WHERE name <> 'Question bank' ORDER BY updated_at DESC"));
     while (q.next()) {
         out.push_back(QVariantMap{
             {QStringLiteral("id"), q.value(0).toLongLong()},
@@ -645,6 +647,33 @@ bool Database::renameResume(qint64 id, const QString &label)
     q.addBindValue(textOrEmpty(label.trimmed()));
     q.addBindValue(id);
     return q.exec();
+}
+
+bool Database::updateResumeText(qint64 id, const QString &text, const QString &limitation, const QString &parseStatus)
+{
+    QSqlQuery q(sql());
+    q.prepare(QStringLiteral("UPDATE resume_documents SET extracted_text=?, limitation=?, parse_status=? WHERE id=?"));
+    q.addBindValue(textOrEmpty(text));
+    q.addBindValue(textOrEmpty(limitation));
+    q.addBindValue(textOrEmpty(parseStatus).isEmpty() ? QStringLiteral("extracted") : parseStatus);
+    q.addBindValue(id);
+    if (!q.exec()) {
+        error_ = q.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+bool Database::deleteFactsForResume(qint64 resumeId)
+{
+    QSqlQuery facts(sql());
+    facts.prepare(QStringLiteral("DELETE FROM candidate_facts WHERE source_document_id=? AND origin<>'supplementary'"));
+    facts.addBindValue(resumeId);
+    if (!facts.exec()) {
+        error_ = facts.lastError().text();
+        return false;
+    }
+    return true;
 }
 
 bool Database::deleteResume(qint64 id)
@@ -1216,6 +1245,58 @@ QVector<QuestionRecord> Database::questionsForPreparation(qint64 preparationId) 
         out.push_back(rec);
     }
     return out;
+}
+
+bool Database::retainQuestions(qint64 preparationId, const QVector<qint64> &keepIds)
+{
+    QVector<qint64> drop;
+    QSqlQuery q(sql());
+    q.prepare(QStringLiteral("SELECT id FROM questions WHERE preparation_id=?"));
+    q.addBindValue(preparationId);
+    if (!q.exec())
+        return false;
+    while (q.next()) {
+        const qint64 id = q.value(0).toLongLong();
+        if (!keepIds.contains(id))
+            drop.push_back(id);
+    }
+    for (qint64 id : drop) {
+        QSqlQuery answers(sql());
+        answers.prepare(QStringLiteral("SELECT id FROM prepared_answers WHERE question_id=?"));
+        answers.addBindValue(id);
+        answers.exec();
+        while (answers.next()) {
+            const qint64 answerId = answers.value(0).toLongLong();
+            QSqlQuery child(sql());
+            child.prepare(QStringLiteral("DELETE FROM talking_points WHERE answer_id=?"));
+            child.addBindValue(answerId);
+            child.exec();
+            child.prepare(QStringLiteral("DELETE FROM answer_versions WHERE answer_id=?"));
+            child.addBindValue(answerId);
+            child.exec();
+        }
+        QSqlQuery del(sql());
+        del.prepare(QStringLiteral("DELETE FROM prepared_answers WHERE question_id=?"));
+        del.addBindValue(id);
+        del.exec();
+        del.prepare(QStringLiteral("DELETE FROM question_variants WHERE question_id=?"));
+        del.addBindValue(id);
+        del.exec();
+        del.prepare(QStringLiteral("DELETE FROM questions_fts WHERE question_id=?"));
+        del.addBindValue(id);
+        del.exec();
+        del.prepare(QStringLiteral("DELETE FROM embedding_records WHERE question_id=?"));
+        del.addBindValue(id);
+        del.exec();
+        del.prepare(QStringLiteral("DELETE FROM follow_up_relationships WHERE parent_question_id=? OR child_question_id=?"));
+        del.addBindValue(id);
+        del.addBindValue(id);
+        del.exec();
+        del.prepare(QStringLiteral("DELETE FROM questions WHERE id=?"));
+        del.addBindValue(id);
+        del.exec();
+    }
+    return true;
 }
 
 void Database::replaceFollowUps(qint64 preparationId, const QVector<QPair<qint64, qint64>> &edges)

@@ -53,6 +53,13 @@ class Backend : public QObject {
     Q_PROPERTY(QString ollamaStatus READ ollamaStatus NOTIFY settingsChanged)
     Q_PROPERTY(QString whisperStatus READ whisperStatus NOTIFY settingsChanged)
     Q_PROPERTY(QString retrievalMode READ retrievalMode NOTIFY settingsChanged)
+    Q_PROPERTY(QString meaningStatus READ meaningStatus NOTIFY settingsChanged)
+    Q_PROPERTY(double matchLexical READ matchLexical NOTIFY settingsChanged)
+    Q_PROPERTY(double matchSemantic READ matchSemantic NOTIFY settingsChanged)
+    Q_PROPERTY(double matchConfirm READ matchConfirm NOTIFY settingsChanged)
+    Q_PROPERTY(double matchGap READ matchGap NOTIFY settingsChanged)
+    Q_PROPERTY(bool wordsmithBusy READ wordsmithBusy NOTIFY wordsmithChanged)
+    Q_PROPERTY(QString wordsmithTarget READ wordsmithTarget NOTIFY wordsmithChanged)
     Q_PROPERTY(QString matchReason READ matchReason NOTIFY sessionChanged)
     Q_PROPERTY(QString retrievalTrace READ retrievalTrace NOTIFY sessionChanged)
     Q_PROPERTY(QString generationStatus READ generationStatus NOTIFY statusChanged)
@@ -67,6 +74,8 @@ class Backend : public QObject {
     Q_PROPERTY(QString previousQuestion READ previousQuestion NOTIFY sessionChanged)
     Q_PROPERTY(QString previousDisplayed READ previousDisplayed NOTIFY sessionChanged)
     Q_PROPERTY(QString liveQuestion READ liveQuestion NOTIFY sessionChanged)
+    Q_PROPERTY(QString confirmedQuestion READ confirmedQuestion NOTIFY sessionChanged)
+    Q_PROPERTY(bool canUndoDelete READ canUndoDelete NOTIFY undoChanged)
     Q_PROPERTY(QString preparedAnswer READ preparedAnswer NOTIFY sessionChanged)
     Q_PROPERTY(QString refinedAnswer READ refinedAnswer NOTIFY sessionChanged)
     Q_PROPERTY(QStringList talkingPoints READ talkingPoints NOTIFY sessionChanged)
@@ -132,6 +141,8 @@ public:
     QString previousQuestion() const { return previousQuestion_; }
     QString previousDisplayed() const { return previousDisplayed_; }
     QString liveQuestion() const { return liveQuestion_; }
+    QString confirmedQuestion() const { return confirmedQuestion_; }
+    bool canUndoDelete() const { return canUndoDelete_; }
     QString preparedAnswer() const { return preparedAnswer_; }
     QString refinedAnswer() const { return refinedAnswer_; }
     QStringList talkingPoints() const { return talkingPoints_; }
@@ -150,6 +161,13 @@ public:
     QString ollamaStatus() const { return ollamaStatus_; }
     QString whisperStatus() const { return whisperStatus_; }
     QString retrievalMode() const;
+    QString meaningStatus() const { return meaningStatus_; }
+    double matchLexical() const { return lexicalWeight_; }
+    double matchSemantic() const { return semanticWeight_; }
+    double matchConfirm() const { return confirm_; }
+    double matchGap() const { return gap_; }
+    bool wordsmithBusy() const { return wordsmithBusy_; }
+    QString wordsmithTarget() const { return wordsmithTarget_; }
     QString matchReason() const { return matchReason_; }
     QString retrievalTrace() const { return retrievalTrace_; }
     QString generationStatus() const { return generationStatus_; }
@@ -194,6 +212,10 @@ public:
     Q_INVOKABLE void deleteJob(qint64 id);
     Q_INVOKABLE void openJobUrl();
     Q_INVOKABLE void generatePreparation(int talkTrackCount, int libraryCount);
+    Q_INVOKABLE bool addTalkTrackQuestion(const QString &canonical, const QString &spoken);
+    Q_INVOKABLE bool saveTalkTrack(qint64 questionId, const QString &canonical, const QString &spoken);
+    Q_INVOKABLE bool deleteTalkTrackQuestion(qint64 questionId);
+    Q_INVOKABLE bool undoDeleteTalkTrack();
     Q_INVOKABLE void loadExampleInterview();
     Q_INVOKABLE void applyAiPreset(const QString &preset);
     Q_INVOKABLE void signInWithChatGpt();
@@ -227,6 +249,8 @@ public:
     Q_INVOKABLE void cancelGeneration();
     Q_INVOKABLE void approveAnswer(qint64 answerId, bool approved);
     Q_INVOKABLE void saveAnswer(qint64 answerId, const QString &spoken, const QString &detailed);
+    Q_INVOKABLE void wordsmithAnswer(const QString &target, qint64 questionId, qint64 answerId, const QString &tier,
+                                     const QString &question, const QString &answer, const QString &detailed);
     Q_INVOKABLE void practiceAsk(const QString &question);
     Q_INVOKABLE void injectTranscript(const QString &text, bool finalSegment);
     Q_INVOKABLE void startSession(bool acknowledge);
@@ -242,6 +266,7 @@ public:
     Q_INVOKABLE void selectAudioDevice(const QString &device);
     Q_INVOKABLE QString preference(const QString &key, const QString &fallback = QString()) const;
     Q_INVOKABLE void setPreference(const QString &key, const QString &value);
+    Q_INVOKABLE void setMatchTuning(double lexical, double semantic, double confirm, double gap);
 
 signals:
     void pageChanged();
@@ -251,11 +276,18 @@ signals:
     void audioLevelChanged();
     void audioDevicesChanged();
     void settingsChanged();
+    void undoChanged();
+    void wordsmithChanged();
+    void wordsmithFinished(const QString &target, const QString &answer);
 
 private:
     void setStatus(const QString &status);
     void reloadQuestions();
     void handleUtterance(const QString &text, bool commit);
+    void applyUtterance(const QString &text, bool commit, const QVector<float> &queryEmbedding, bool allowModel);
+    void applyMatchTuning();
+    void indexQuestionMeanings();
+    bool wantsSemanticMatch() const;
     void clearQuestionState(const QString &previous = {});
     void resetSpeech();
     void queueWhisperWindow(bool endpoint);
@@ -265,7 +297,8 @@ private:
     void continueGeneration();
     void dispatchText(const QString &purpose, const QString &modelHint, const QString &instructions, const QString &input,
                       const QJsonObject &schema, int maxTokens, const std::function<void(CompletionResult)> &done,
-                      const std::function<void(const QString &)> &onChunk = {}, int numPredict = 0);
+                      const std::function<void(const QString &)> &onChunk = {}, int numPredict = 0,
+                      double temperature = -1);
     bool providerReady(const QString &purpose, QString *message) const;
     void noteAudio(const QByteArray &pcm24k);
     void appendWhisperPcm(const QByteArray &mono16);
@@ -275,9 +308,11 @@ private:
                          const std::function<void(const QString &)> &apply);
     void assignOllamaModels(const QVector<OllamaModel> &models);
     QString candidateContext() const;
+    void refreshWhisperPrompt();
     QString liveContext(const QString &question) const;
     void restoreWorkspace();
     void resolvePreparation();
+    bool ensurePreparation();
     void rememberWorkspace();
     void selectFallbackProfile();
     void refreshPreview();
@@ -289,6 +324,7 @@ private:
     OpenAiClient ai_;
     AudioCaptureService *audio_ = nullptr;
     Retriever retriever_;
+    Retriever talkRetriever_;
     Retriever approvedTracks_;
     QSet<qint64> bankQuestions_;
     MatchStabilizer stabilizer_;
@@ -312,6 +348,10 @@ private:
     qint64 sessionId_ = 0;
     QString sessionState_ = QStringLiteral("ready");
     QString liveQuestion_;
+    QString confirmedQuestion_;
+    QuestionRecord undoQuestion_;
+    bool canUndoDelete_ = false;
+    QTimer undoTimer_;
     QString previousQuestion_;
     QString previousDisplayed_;
     QString preparedAnswer_;
@@ -354,8 +394,20 @@ private:
     QString chatgptStatus_ = QStringLiteral("Not signed in");
     QString ollamaStatus_ = QStringLiteral("Not checked");
     QString whisperStatus_ = QStringLiteral("No model loaded");
+    QString whisperPrompt_;
     QString matchReason_;
     QString retrievalTrace_;
+    QString meaningStatus_ = QStringLiteral("Question meanings are not indexed yet.");
+    double lexicalWeight_ = 0.25;
+    double semanticWeight_ = 0.75;
+    double confirm_ = 0.80;
+    double gap_ = 0.05;
+    int matchSerial_ = 0;
+    int wordsmithSerial_ = 0;
+    bool wordsmithBusy_ = false;
+    QString wordsmithTarget_;
+    int indexSerial_ = 0;
+    QVector<float> lastQueryVector_;
     QString generationStatus_;
     int audioFrameCount_ = 0;
     bool speechDetected_ = false;

@@ -7,7 +7,8 @@ Window {
     visible: true
     title: "Interview Copilot"
     color: "transparent"
-    flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+    transientParent: null
     minimumWidth: 340
     minimumHeight: barOnly ? 42 : 260
     palette.windowText: Theme.text
@@ -76,7 +77,12 @@ Window {
         dragAnchor = Qt.point(mouse.x, mouse.y)
     }
 
-    Component.onCompleted: restore()
+    Component.onCompleted: {
+        transientParent = null
+        restore()
+    }
+    onVisibleChanged: if (visible)
+        transientParent = null
     onXChanged: memory.restart()
     onYChanged: memory.restart()
     onWidthChanged: memory.restart()
@@ -365,8 +371,10 @@ Window {
                         width: questionPane.width - 12
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.Wrap
-                        text: backend.liveQuestion || backend.predictedQuestion || "Waiting for the full question…"
-                        color: backend.liveQuestion.length ? Theme.text : Theme.muted
+                        text: backend.confirmedQuestion.length ? backend.confirmedQuestion
+                              : backend.liveQuestion.length ? "No matching prepared question"
+                              : (backend.predictedQuestion || "Waiting for the full question…")
+                        color: backend.confirmedQuestion.length ? Theme.text : Theme.muted
                         font.pixelSize: overlay.answerFont
                     }
                 }
@@ -398,7 +406,8 @@ Window {
                             Item { Layout.fillWidth: true }
                             Label {
                                 text: !overlay.answer.length ? "" : backend.answerSource === "generated" ? "AI" :
-                                    backend.answerSource === "edited" ? "Adapted" : "Answer bank"
+                                    backend.answerSource === "edited" ? "Adapted" :
+                                    backend.answerSource === "talk_track" ? "Talk track" : "Answer bank"
                                 color: Theme.muted; font.pixelSize: 11
                             }
                         }

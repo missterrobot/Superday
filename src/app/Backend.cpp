@@ -77,6 +77,30 @@ QJsonObject batchSchema()
     };
 }
 
+QJsonObject wordsmithSchema()
+{
+    return QJsonObject{
+        {QStringLiteral("name"), QStringLiteral("wordsmith")},
+        {QStringLiteral("schema"), QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("object")},
+            {QStringLiteral("additionalProperties"), false},
+            {QStringLiteral("properties"), QJsonObject{
+                {QStringLiteral("answer"), QJsonObject{{QStringLiteral("type"), QStringLiteral("string")}}},
+            }},
+            {QStringLiteral("required"), QJsonArray{QStringLiteral("answer")}},
+        }},
+    };
+}
+
+QString tidyAnswer(QString text)
+{
+    text.replace(QRegularExpression(QStringLiteral("\\r\\n?")), QStringLiteral("\n"));
+    text.replace(QRegularExpression(QStringLiteral("[ \\t]{2,}")), QStringLiteral(" "));
+    text.replace(QRegularExpression(QStringLiteral(" *\\n *")), QStringLiteral("\n"));
+    text.replace(QRegularExpression(QStringLiteral("\\n{3,}")), QStringLiteral("\n\n"));
+    return text.trimmed();
+}
+
 QJsonObject liveEditSchema()
 {
     return QJsonObject{
@@ -103,6 +127,16 @@ Backend::Backend(QObject *parent)
     QString credError;
     ai_.setApiKey(CredentialStore::load(&credError));
     audio_ = createAudioCapture(this);
+    undoTimer_.setParent(this);
+    undoTimer_.setSingleShot(true);
+    undoTimer_.setInterval(10000);
+    connect(&undoTimer_, &QTimer::timeout, this, [this] {
+        undoQuestion_ = {};
+        if (!canUndoDelete_)
+            return;
+        canUndoDelete_ = false;
+        emit undoChanged();
+    });
     connect(audio_, &AudioCaptureService::devicesChanged, this, [this] {
         const QStringList devices = audio_->devices();
         if (!devices.isEmpty() && !devices.contains(audioDevice_))
@@ -246,6 +280,7 @@ Backend::Backend(QObject *parent)
         if (!modelPath.isEmpty())
             whisperStatus_ = QFileInfo(modelPath).fileName() + QStringLiteral(" is not loaded yet. It loads when a session starts.");
         QTimer::singleShot(0, this, [this] { detectOllama(); });
+        applyMatchTuning();
     }
     QTimer::singleShot(0, this, [this] { refreshQuestionBank(); });
 }
@@ -954,6 +989,7 @@ void Backend::reloadQuestions()
     bankQuestions_.clear();
     approvedTracks_.load({});
     if (!db_) {
+        talkRetriever_.load({});
         retriever_.load({});
         return;
     }
@@ -963,10 +999,19 @@ void Backend::reloadQuestions()
     if (preparationId_ > 0)
         rows = db_->questionsForPreparation(preparationId_);
     QVector<QuestionRecord> tracks;
-    for (const auto &row : rows)
-        if (row.approved && row.tier == QStringLiteral("talk_track"))
-            tracks.push_back(row);
+    QVector<QuestionRecord> custom;
+    QVector<QuestionRecord> backup;
+    for (const auto &row : rows) {
+        if (row.tier == QStringLiteral("talk_track")) {
+            custom.push_back(row);
+            if (row.approved)
+                tracks.push_back(row);
+        } else {
+            backup.push_back(row);
+        }
+    }
     approvedTracks_.load(tracks);
+    talkRetriever_.load(custom);
     libraryQuestionCount_ = 0;
     if (libraryPreparationId_ > 0) {
         const auto bank = db_->questionsForPreparation(libraryPreparationId_);
@@ -974,9 +1019,29 @@ void Backend::reloadQuestions()
         for (const auto &row : bank)
             bankQuestions_.insert(row.id);
         if (libraryPreparationId_ != preparationId_)
-            rows += bank;
+            for (const auto &row : bank) {
+            if (row.tier == QStringLiteral("talk_track"))
+                continue;
+            backup.push_back(row);
+        }
     }
-    retriever_.load(rows);
+    retriever_.load(backup);
+    applyMatchTuning();
+    refreshWhisperPrompt();
+    indexQuestionMeanings();
+}
+
+void Backend::refreshWhisperPrompt()
+{
+    QString corpus = currentResume().value(QStringLiteral("text")).toString();
+    for (const auto &row : questions()) {
+        const auto map = row.toMap();
+        if (map.value(QStringLiteral("tier")).toString() != QStringLiteral("talk_track"))
+            continue;
+        corpus += QLatin1Char('\n') + map.value(QStringLiteral("canonical")).toString();
+        corpus += QLatin1Char('\n') + map.value(QStringLiteral("spoken")).toString();
+    }
+    whisperPrompt_ = TranscriptReconciler::promptFromText(corpus);
 }
 
 QString Backend::candidateContext() const
@@ -1039,7 +1104,8 @@ void Backend::generatePreparation(int talkTrackCount, int libraryCount)
         return;
     }
     talkTrackTarget_ = qBound(1, talkTrackCount, 60);
-    libraryTarget_ = qBound(0, libraryCount, 500);
+    Q_UNUSED(libraryCount);
+    libraryTarget_ = 0;
     resolvePreparation();
     if (preparationId_ > 0) {
         const auto existing = db_->preparation(preparationId_);
@@ -1120,7 +1186,6 @@ void Backend::generatePreparation(int talkTrackCount, int libraryCount)
         if (items.isEmpty())
             items = doc.value(QStringLiteral("answers")).toArray();
         QVector<QPair<qint64, qint64>> edges;
-        QHash<QString, qint64> ids;
         int saved = 0;
         for (const auto &value : items) {
             const auto obj = value.toObject();
@@ -1143,22 +1208,7 @@ void Backend::generatePreparation(int talkTrackCount, int libraryCount)
             if (record.canonical.isEmpty() || record.spoken.isEmpty())
                 continue;
             ++saved;
-            const qint64 id = db_->upsertQuestion(record);
-            ids.insert(record.canonical, id);
-            for (const auto &follow : obj.value(QStringLiteral("followUps")).toArray()) {
-                QuestionRecord child;
-                child.preparationId = preparationId_;
-                child.canonical = follow.toString().trimmed();
-                child.tier = QStringLiteral("library");
-                child.intent = QStringLiteral("follow-up");
-                child.spoken = QStringLiteral("Use the parent answer and only the verified facts that apply.");
-                child.detailed = child.spoken;
-                child.needsMoreInfo = true;
-                if (child.canonical.isEmpty())
-                    continue;
-                const qint64 childId = db_->upsertQuestion(child);
-                edges.push_back({id, childId});
-            }
+            db_->upsertQuestion(record);
         }
         if (saved == 0) {
             db_->updatePreparationProgress(preparationId_, QStringLiteral("error"), completed, completed + 1, QStringLiteral("{}"));
@@ -1195,6 +1245,153 @@ void Backend::cancelGeneration()
     setStatus(QStringLiteral("Generation cancelled. Completed questions were kept."));
 }
 
+bool Backend::ensurePreparation()
+{
+    resolvePreparation();
+    if (preparationId_ > 0)
+        return true;
+    if (profileId_ == 0 || resumeId_ == 0 || jobId_ == 0) {
+        setStatus(preparationNotice_.isEmpty()
+                      ? QStringLiteral("Select a profile, an active resume, and a job opportunity.")
+                      : preparationNotice_);
+        return false;
+    }
+    const auto resume = currentResume();
+    const auto job = currentJob();
+    preparationId_ = db_->createPreparation(profileId_, jobId_, 0, resumeId_,
+                                            resume.value(QStringLiteral("checksum")).toString(),
+                                            job.value(QStringLiteral("updatedAt")).toString());
+    if (preparationId_ == 0) {
+        setStatus(db_->errorString());
+        return false;
+    }
+    rememberWorkspace();
+    preparationNotice_ = QStringLiteral("Preparation matches the selected resume and job.");
+    return true;
+}
+
+bool Backend::addTalkTrackQuestion(const QString &canonical, const QString &spoken)
+{
+    const QString question = canonical.trimmed();
+    if (question.isEmpty()) {
+        setStatus(QStringLiteral("Enter the question before saving."));
+        return false;
+    }
+    if (!ensurePreparation())
+        return false;
+    QuestionRecord record;
+    record.preparationId = preparationId_;
+    record.canonical = question;
+    record.intent = QStringLiteral("custom");
+    record.category = QStringLiteral("custom");
+    record.tier = QStringLiteral("talk_track");
+    record.spoken = spoken.trimmed();
+    record.detailed = record.spoken;
+    record.confidence = 1;
+    record.approved = false;
+    if (db_->upsertQuestion(record) == 0) {
+        setStatus(db_->errorString().isEmpty() ? QStringLiteral("The question could not be saved.") : db_->errorString());
+        return false;
+    }
+    reloadQuestions();
+    emit dataChanged();
+    setStatus(QStringLiteral("Saved the talk-track question."));
+    return true;
+}
+
+bool Backend::saveTalkTrack(qint64 questionId, const QString &canonical, const QString &spoken)
+{
+    const QString question = canonical.trimmed();
+    if (questionId <= 0 || question.isEmpty()) {
+        setStatus(QStringLiteral("Enter the question before saving."));
+        return false;
+    }
+    if (!db_->updateQuestionCanonical(questionId, question)) {
+        setStatus(db_->errorString().isEmpty() ? QStringLiteral("The question could not be saved.") : db_->errorString());
+        return false;
+    }
+    qint64 answerId = 0;
+    for (const auto &row : questions()) {
+        const auto map = row.toMap();
+        if (map.value(QStringLiteral("id")).toLongLong() == questionId) {
+            answerId = map.value(QStringLiteral("answerId")).toLongLong();
+            break;
+        }
+    }
+    if (answerId > 0 && !db_->updateAnswerText(answerId, spoken.trimmed(), spoken.trimmed())) {
+        setStatus(QStringLiteral("The answer could not be saved."));
+        return false;
+    }
+    reloadQuestions();
+    emit dataChanged();
+    setStatus(QStringLiteral("Saved the talk-track question."));
+    return true;
+}
+
+bool Backend::deleteTalkTrackQuestion(qint64 questionId)
+{
+    if (questionId <= 0)
+        return false;
+    bool custom = false;
+    for (const auto &row : questions()) {
+        const auto map = row.toMap();
+        if (map.value(QStringLiteral("id")).toLongLong() == questionId
+            && map.value(QStringLiteral("tier")).toString() == QStringLiteral("talk_track"))
+            custom = true;
+    }
+    if (!custom) {
+        setStatus(QStringLiteral("That question is not on the talk track."));
+        return false;
+    }
+    QuestionRecord snapshot;
+    for (const auto &row : questions()) {
+        const auto map = row.toMap();
+        if (map.value(QStringLiteral("id")).toLongLong() != questionId)
+            continue;
+        snapshot.preparationId = preparationId_;
+        snapshot.canonical = map.value(QStringLiteral("canonical")).toString();
+        snapshot.intent = QStringLiteral("custom");
+        snapshot.category = map.value(QStringLiteral("category")).toString();
+        snapshot.tier = QStringLiteral("talk_track");
+        snapshot.spoken = map.value(QStringLiteral("spoken")).toString();
+        snapshot.detailed = map.value(QStringLiteral("detailed")).toString();
+        snapshot.talkingPoints = map.value(QStringLiteral("talkingPoints")).toStringList();
+        snapshot.approved = map.value(QStringLiteral("approved")).toBool();
+        snapshot.confidence = 1;
+    }
+    if (!db_->deleteQuestion(questionId)) {
+        setStatus(db_->errorString().isEmpty() ? QStringLiteral("The talk-track question could not be deleted.")
+                                               : db_->errorString());
+        return false;
+    }
+    undoQuestion_ = snapshot;
+    canUndoDelete_ = !snapshot.canonical.isEmpty();
+    undoTimer_.start();
+    emit undoChanged();
+    reloadQuestions();
+    emit dataChanged();
+    setStatus(QStringLiteral("Deleted the talk-track question. Undo is in the status bar."));
+    return true;
+}
+
+bool Backend::undoDeleteTalkTrack()
+{
+    if (!canUndoDelete_ || undoQuestion_.canonical.isEmpty())
+        return false;
+    if (db_->upsertQuestion(undoQuestion_) == 0) {
+        setStatus(db_->errorString().isEmpty() ? QStringLiteral("The question could not be restored.") : db_->errorString());
+        return false;
+    }
+    undoQuestion_ = {};
+    canUndoDelete_ = false;
+    undoTimer_.stop();
+    emit undoChanged();
+    reloadQuestions();
+    emit dataChanged();
+    setStatus(QStringLiteral("Restored the talk-track question."));
+    return true;
+}
+
 void Backend::approveAnswer(qint64 answerId, bool approved)
 {
     if (!db_->setAnswerApproval(answerId, approved)) {
@@ -1217,12 +1414,215 @@ void Backend::saveAnswer(qint64 answerId, const QString &spoken, const QString &
     setStatus(QStringLiteral("Saved the spoken answer."));
 }
 
+void Backend::wordsmithAnswer(const QString &target, qint64 questionId, qint64 answerId, const QString &tier,
+                              const QString &question, const QString &answer, const QString &detailed)
+{
+    const QString draft = answer.trimmed();
+    if (draft.isEmpty()) {
+        setStatus(QStringLiteral("Type an answer before using Wordsmith."));
+        return;
+    }
+    if (wordsmithBusy_) {
+        setStatus(QStringLiteral("Wordsmith is still rewriting an answer."));
+        return;
+    }
+    QString providerMessage;
+    if (!providerReady(QStringLiteral("preparation"), &providerMessage)) {
+        setStatus(providerMessage);
+        return;
+    }
+    qint64 resolvedAnswerId = answerId;
+    QString keptDetailed = detailed;
+    if (questionId > 0 && resolvedAnswerId <= 0) {
+        for (const auto &row : questions()) {
+            const auto map = row.toMap();
+            if (map.value(QStringLiteral("id")).toLongLong() == questionId) {
+                resolvedAnswerId = map.value(QStringLiteral("answerId")).toLongLong();
+                if (keptDetailed.isEmpty())
+                    keptDetailed = map.value(QStringLiteral("detailed")).toString();
+                break;
+            }
+        }
+    }
+    if (target != QStringLiteral("draft") && resolvedAnswerId <= 0) {
+        setStatus(QStringLiteral("Save the question before using Wordsmith."));
+        return;
+    }
+    const QString asked = question.trimmed();
+    const QString instructions = QStringLiteral(
+        "Rewrite the draft so the candidate can say it aloud. Return one JSON object with a single string field named answer.\n"
+        "Keep every fact, number, name, date, and claim. Do not add a fact, cause, time, or interpretation the draft does not state. "
+        "You may expand an abbreviation already in the draft, such as yrs to years or mm to million. "
+        "Do not turn \"3 years\" into \"3 years ago\" unless the draft says ago.\n"
+        "Do not drop a point. Fix spelling, grammar, punctuation, capitalization, and extra spaces. "
+        "Do not respell an acronym. If it is all lowercase, capitalize those same letters.\n"
+        "Join notes into complete sentences using only what is already written. "
+        "If the draft is already one word or a short phrase, fix spelling and spacing only. "
+        "Do not add a setup such as \"My answer is\" or \"My weakness is\".\n"
+        "Stay concise. No title and no preamble.");
+    const QString input = QStringLiteral("Question:\n%1\n\nDraft:\n%2").arg(asked.isEmpty() ? QStringLiteral("(none)") : asked, draft);
+    const int budget = qBound(256, draft.size() / 3 + 160, 2048);
+    const int serial = ++wordsmithSerial_;
+    const bool persist = target != QStringLiteral("draft");
+    const QString answerTier = tier;
+    wordsmithBusy_ = true;
+    wordsmithTarget_ = target;
+    emit wordsmithChanged();
+    setStatus(QStringLiteral("Rewriting the answer…"));
+    dispatchText(QStringLiteral("preparation"), preference(QStringLiteral("preparationModel"), QStringLiteral("gpt-5.4")),
+                 instructions, input, wordsmithSchema(), budget,
+                 [this, serial, target, persist, resolvedAnswerId, answerTier, keptDetailed](CompletionResult result) {
+        if (serial != wordsmithSerial_)
+            return;
+        wordsmithBusy_ = false;
+        wordsmithTarget_.clear();
+        emit wordsmithChanged();
+        if (!result.ok) {
+            setStatus(result.error.isEmpty() ? QStringLiteral("Wordsmith did not return an answer.") : result.error);
+            return;
+        }
+        const auto obj = QJsonDocument::fromJson(result.text.toUtf8()).object();
+        const QString cleaned = tidyAnswer(obj.value(QStringLiteral("answer")).toString());
+        if (cleaned.isEmpty()) {
+            setStatus(QStringLiteral("Wordsmith did not return an answer."));
+            return;
+        }
+        emit wordsmithFinished(target, cleaned);
+        if (!persist) {
+            setStatus(QStringLiteral("Rewrote the draft. Save the question to keep it."));
+            return;
+        }
+        const QString storedDetailed = answerTier == QStringLiteral("talk_track") ? cleaned : keptDetailed;
+        if (!db_->updateAnswerText(resolvedAnswerId, cleaned, storedDetailed)) {
+            setStatus(QStringLiteral("The rewrite could not be saved."));
+            return;
+        }
+        reloadQuestions();
+        emit dataChanged();
+        setStatus(QStringLiteral("Rewrote the answer."));
+    }, {}, budget, 0.2);
+}
+
+bool Backend::wantsSemanticMatch() const
+{
+    return semanticWeight_ > 0.0
+           && preference(QStringLiteral("ai.embeddings"), QStringLiteral("lexical")) == QStringLiteral("ollama")
+           && !preference(QStringLiteral("ollama.embeddingModel")).isEmpty()
+           && (talkRetriever_.hasSemantic() || retriever_.hasSemantic());
+}
+
+void Backend::applyMatchTuning()
+{
+    lexicalWeight_ = preference(QStringLiteral("match.lexical"), QStringLiteral("0.25")).toDouble();
+    semanticWeight_ = preference(QStringLiteral("match.semantic"), QStringLiteral("0.75")).toDouble();
+    confirm_ = preference(QStringLiteral("match.confirm"), QStringLiteral("0.80")).toDouble();
+    gap_ = preference(QStringLiteral("match.gap"), QStringLiteral("0.05")).toDouble();
+    talkRetriever_.setTuning(lexicalWeight_, semanticWeight_, confirm_, gap_);
+    retriever_.setTuning(lexicalWeight_, semanticWeight_, confirm_, gap_);
+}
+
+void Backend::setMatchTuning(double lexical, double semantic, double confirm, double gap)
+{
+    if (!db_)
+        return;
+    db_->setPreference(QStringLiteral("match.lexical"), QString::number(qBound(0.0, lexical, 1.0), 'f', 2));
+    db_->setPreference(QStringLiteral("match.semantic"), QString::number(qBound(0.0, semantic, 1.0), 'f', 2));
+    db_->setPreference(QStringLiteral("match.confirm"), QString::number(qBound(0.0, confirm, 1.0), 'f', 2));
+    db_->setPreference(QStringLiteral("match.gap"), QString::number(qBound(0.0, gap, 1.0), 'f', 2));
+    applyMatchTuning();
+    if (!lastUtterance_.isEmpty())
+        applyUtterance(lastUtterance_, true, lastQueryVector_, false);
+    emit settingsChanged();
+}
+
+void Backend::indexQuestionMeanings()
+{
+    if (!db_)
+        return;
+    if (preference(QStringLiteral("ai.embeddings"), QStringLiteral("lexical")) != QStringLiteral("ollama")) {
+        talkRetriever_.setSemanticVectors({});
+        retriever_.setSemanticVectors({});
+        meaningStatus_ = QStringLiteral("Meaning match is off. The embedding setting is lexical.");
+        emit settingsChanged();
+        return;
+    }
+    const QString model = preference(QStringLiteral("ollama.embeddingModel"));
+    if (model.isEmpty()) {
+        meaningStatus_ = QStringLiteral("Choose an embedding model to match questions by meaning.");
+        emit settingsChanged();
+        return;
+    }
+    const auto cached = db_->embeddings(model);
+    talkRetriever_.setSemanticVectors(cached);
+    retriever_.setSemanticVectors(cached);
+    QVector<qint64> missingIds;
+    QStringList missingTexts;
+    const auto consider = [&](const QVector<QuestionRecord> &rows) {
+        for (const auto &row : rows) {
+            if (row.id <= 0 || cached.contains(row.id) || missingIds.contains(row.id) || row.canonical.trimmed().isEmpty())
+                continue;
+            missingIds.push_back(row.id);
+            missingTexts.push_back(row.canonical);
+        }
+    };
+    if (preparationId_ > 0)
+        consider(db_->questionsForPreparation(preparationId_));
+    if (libraryPreparationId_ > 0)
+        consider(db_->questionsForPreparation(libraryPreparationId_));
+    if (missingIds.isEmpty()) {
+        meaningStatus_ = QStringLiteral("%1 questions indexed with %2.").arg(cached.size()).arg(model);
+        emit settingsChanged();
+        return;
+    }
+    meaningStatus_ = QStringLiteral("Indexing %1 questions with %2.").arg(missingIds.size()).arg(model);
+    emit settingsChanged();
+    const int serial = ++indexSerial_;
+    ollama_.embedMany(model, missingTexts, [this, serial, model, missingIds](const QVector<QVector<float>> &vectors, const QString &error) {
+        if (serial != indexSerial_)
+            return;
+        if (!error.isEmpty() || vectors.size() != missingIds.size()) {
+            meaningStatus_ = error.isEmpty() ? QStringLiteral("The embedding model returned an unexpected number of vectors.") : error;
+            emit settingsChanged();
+            return;
+        }
+        for (int i = 0; i < missingIds.size(); ++i)
+            db_->storeEmbedding(missingIds.at(i), model, vectors.at(i));
+        const auto all = db_->embeddings(model);
+        talkRetriever_.setSemanticVectors(all);
+        retriever_.setSemanticVectors(all);
+        meaningStatus_ = QStringLiteral("%1 questions indexed with %2.").arg(all.size()).arg(model);
+        emit settingsChanged();
+    });
+}
+
 void Backend::handleUtterance(const QString &text, bool commit)
 {
     if (paused_ || text.trimmed().isEmpty())
         return;
+    if (commit && wantsSemanticMatch()) {
+        const int serial = ++matchSerial_;
+        const QString model = preference(QStringLiteral("ollama.embeddingModel"));
+        ollama_.embed(model, text, [this, serial, text](const QVector<float> &vector, const QString &error) {
+            if (serial != matchSerial_)
+                return;
+            if (!error.isEmpty())
+                setStatus(error);
+            applyUtterance(text, true, error.isEmpty() ? vector : QVector<float>{}, true);
+        });
+        return;
+    }
+    applyUtterance(text, commit, {}, true);
+}
+
+void Backend::applyUtterance(const QString &text, bool commit, const QVector<float> &queryEmbedding, bool allowModel)
+{
+    if (paused_ || text.trimmed().isEmpty())
+        return;
+    if (!queryEmbedding.isEmpty())
+        lastQueryVector_ = queryEmbedding;
     const QString heard = turn_.preview(text);
-    const auto hits = retriever_.search(heard, 5);
+    const auto hits = Retriever::prefer(talkRetriever_.search(heard, 5, {}, queryEmbedding),
+                                        retriever_.search(heard, 5, {}, queryEmbedding));
     const RetrievalHit hit = hits.value(0);
     const auto projection = Retriever::project(heard, hit.question, hit.score);
     recognizedQuestion_ = projection.recognized;
@@ -1245,7 +1645,9 @@ void Backend::handleUtterance(const QString &text, bool commit)
         return;
     }
     // Keep the actual interviewer's wording. A canonical match is only an answer guide.
-    const bool matched = exact || (hit.score >= 0.66 && !hit.question.isEmpty());
+    const double runnerUp = hits.size() > 1 ? hits.at(1).score : 0;
+    const bool matched = exact || (hit.usedSemantic ? retriever_.confirmed(hit.score, runnerUp)
+                                                    : (hit.score >= 0.66 && !hit.question.isEmpty()));
     priorSpeech_ = conversation_.compactSummary();
     const QString contextual = conversation_.resolveFollowUp(question);
     if (contextual != question && !refining_) {
@@ -1276,11 +1678,15 @@ void Backend::handleUtterance(const QString &text, bool commit)
     rewriteQuestionId_ = 0;
     answerFromEarlier_ = false;
     stableQuestionId_ = matched ? hit.questionId : 0;
-    preparedAnswer_ = matched ? RefinementValidator::applyHeardNumbers(RefinementValidator::asGuide(hit.spoken), hit.question, question) : QString();
-    if (matched && preparedAnswer_ != RefinementValidator::asGuide(hit.spoken))
-        answerSource_ = QStringLiteral("edited");
+    const bool handwritten = matched && hit.tier == QStringLiteral("talk_track");
+    confirmedQuestion_ = matched ? hit.question : QString();
+    preparedAnswer_ = matched
+                          ? (handwritten ? RefinementValidator::asGuide(hit.spoken)
+                                         : RefinementValidator::applyHeardNumbers(RefinementValidator::asGuide(hit.spoken), hit.question, question))
+                          : QString();
     talkingPoints_ = matched ? hit.talkingPoints : QStringList{};
-    answerSource_ = matched ? QStringLiteral("prepared") : QStringLiteral("none");
+    answerSource_ = handwritten ? QStringLiteral("talk_track")
+                                : matched ? QStringLiteral("prepared") : QStringLiteral("none");
     sessionState_ = matched ? QStringLiteral("prepared") : QStringLiteral("unmatched");
     matchReason_ = matched ? QStringLiteral("Confirmed question with a prepared answer.") : QStringLiteral("Confirmed question outside the bank.");
     QStringList trace;
@@ -1290,11 +1696,14 @@ void Backend::handleUtterance(const QString &text, bool commit)
     conversation_.noteQuestion(stableQuestionId_, question, talkingPoints_);
     if (matched) {
         stabilizer_.adopt(hit);
-        if (refinementEnabled() && (!exact || bankQuestions_.contains(hit.questionId) || contextual != question))
+        if (allowModel && !handwritten && refinementEnabled() && (!exact || bankQuestions_.contains(hit.questionId) || contextual != question))
             requestLiveEdit(hit, contextual);
+        else if (handwritten)
+            matchReason_ = QStringLiteral("Using the handwritten talk-track answer.");
     } else {
         stabilizer_.reset();
-        requestGenerated(contextual);
+        if (allowModel)
+            requestGenerated(contextual);
     }
     emit sessionChanged();
 }
@@ -1321,9 +1730,9 @@ void Backend::setRefinementEnabled(bool enabled)
         emit sessionChanged();
         return;
     }
-    if (stableQuestionId_)
+    if (stableQuestionId_ && stabilizer_.current().tier != QStringLiteral("talk_track"))
         requestLiveEdit(stabilizer_.current(), lastUtterance_);
-    else if (!lastUtterance_.isEmpty())
+    else if (stableQuestionId_ == 0 && !lastUtterance_.isEmpty())
         requestGenerated(lastUtterance_);
 }
 
@@ -1472,7 +1881,7 @@ void Backend::startSession(bool acknowledge)
     }
     reloadQuestions();
     const qint64 sessionPrep = preparationId_ > 0 ? preparationId_ : libraryPreparationId_;
-    if (sessionPrep == 0 || retriever_.size() == 0) {
+    if (sessionPrep == 0 || (retriever_.size() == 0 && talkRetriever_.size() == 0)) {
         const QString who = profileName().isEmpty() ? QStringLiteral("The selected profile") : profileName();
         setStatus(preparationNotice_.isEmpty()
                       ? who + QStringLiteral(" has no prepared questions. Generate preparation before a live session.")
@@ -1495,6 +1904,7 @@ void Backend::startSession(bool acknowledge)
     previousQuestion_.clear();
     previousDisplayed_.clear();
     liveQuestion_.clear();
+    confirmedQuestion_.clear();
     preparedAnswer_.clear();
     refinedAnswer_.clear();
     talkingPoints_.clear();
@@ -1597,6 +2007,7 @@ void Backend::clearQuestionState(const QString &previous)
     conversation_.reset();
     stabilizer_.reset();
     liveQuestion_.clear();
+    confirmedQuestion_.clear();
     preparedAnswer_.clear();
     refinedAnswer_.clear();
     talkingPoints_.clear();
@@ -1688,6 +2099,8 @@ QString Backend::preference(const QString &key, const QString &fallback) const
 void Backend::setPreference(const QString &key, const QString &value)
 {
     db_->setPreference(key, value);
+    if (key == QStringLiteral("ai.embeddings") || key == QStringLiteral("ollama.embeddingModel"))
+        indexQuestionMeanings();
     emit settingsChanged();
 }
 
@@ -1800,8 +2213,13 @@ void Backend::refreshQuestionBank()
 
 void Backend::requestLiveEdit(const RetrievalHit &hit, const QString &utterance)
 {
-    if (hit.questionId == 0 || utterance.trimmed().isEmpty())
+    if (hit.questionId == 0 || utterance.trimmed().isEmpty() || hit.tier == QStringLiteral("talk_track"))
         return;
+    if (!RefinementValidator::figuresChanged(hit.question, utterance) && !utterance.contains(QStringLiteral(" [context:"))) {
+        answerSource_ = QStringLiteral("prepared");
+        matchReason_ = QStringLiteral("Using the bank answer. The heard question is the same.");
+        return;
+    }
     if (!refinementEnabled() || (rewriteQuestionId_ == hit.questionId && utterance == editedForUtterance_))
         return;
     QString providerMessage;

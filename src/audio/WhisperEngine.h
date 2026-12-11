@@ -22,7 +22,7 @@ public:
     bool load(const QString &modelPath, QString *error);
     bool loaded() const;
     QString loadedPath() const { return path_; }
-    QString transcribe(const QVector<float> &samples16k, QString *error);
+    QString transcribe(const QVector<float> &samples16k, const QString &prompt, QString *error);
     void unload();
 
 private:

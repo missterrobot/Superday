@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QSqlDatabase>
 #include <QString>
 #include <QVariantMap>
@@ -91,6 +92,8 @@ public:
     QVariantList preparationsForProfile(qint64 profileId) const;
 
     qint64 upsertQuestion(const QuestionRecord &question);
+    bool updateQuestionCanonical(qint64 questionId, const QString &canonical);
+    bool deleteQuestion(qint64 questionId);
     bool setAnswerApproval(qint64 answerId, bool approved);
     bool updateAnswer(qint64 answerId, const QString &spoken, const QString &detailed, const QStringList &points);
     bool updateAnswerText(qint64 answerId, const QString &spoken, const QString &detailed);
@@ -99,6 +102,7 @@ public:
     void replaceFollowUps(qint64 preparationId, const QVector<QPair<qint64, qint64>> &edges);
     qint64 profileIdByName(const QString &name) const;
     void storeEmbedding(qint64 questionId, const QString &model, const QVector<float> &vector);
+    QHash<qint64, QVector<float>> embeddings(const QString &model) const;
 
     void setPreference(const QString &key, const QString &value);
     QString preference(const QString &key, const QString &fallback = {}) const;

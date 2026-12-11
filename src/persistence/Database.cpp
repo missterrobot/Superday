@@ -1,5 +1,8 @@
 #include "persistence/Database.h"
 
+#include <QHash>
+#include <cstring>
+
 #include <QList>
 #include <QDateTime>
 #include <QDir>
@@ -1133,6 +1136,52 @@ qint64 Database::upsertQuestion(const QuestionRecord &question)
     return questionId;
 }
 
+bool Database::updateQuestionCanonical(qint64 questionId, const QString &canonical)
+{
+    const QString text = canonical.trimmed();
+    if (questionId <= 0 || text.isEmpty())
+        return false;
+    QSqlQuery owner(sql());
+    owner.prepare(QStringLiteral("SELECT preparation_id FROM questions WHERE id=?"));
+    owner.addBindValue(questionId);
+    if (!owner.exec() || !owner.next()) {
+        error_ = owner.lastError().text();
+        return false;
+    }
+    const qint64 preparationId = owner.value(0).toLongLong();
+    QSqlQuery clash(sql());
+    clash.prepare(QStringLiteral("SELECT id FROM questions WHERE preparation_id=? AND canonical=? AND id<>?"));
+    clash.addBindValue(preparationId);
+    clash.addBindValue(text);
+    clash.addBindValue(questionId);
+    if (!clash.exec()) {
+        error_ = clash.lastError().text();
+        return false;
+    }
+    if (clash.next()) {
+        error_ = QStringLiteral("A question with that wording is already saved.");
+        return false;
+    }
+    QSqlQuery update(sql());
+    update.prepare(QStringLiteral("UPDATE questions SET canonical=? WHERE id=?"));
+    update.addBindValue(text);
+    update.addBindValue(questionId);
+    if (!update.exec()) {
+        error_ = update.lastError().text();
+        return false;
+    }
+    QSqlQuery drop(sql());
+    drop.prepare(QStringLiteral("DELETE FROM questions_fts WHERE question_id=?"));
+    drop.addBindValue(questionId);
+    drop.exec();
+    QSqlQuery insert(sql());
+    insert.prepare(QStringLiteral("INSERT INTO questions_fts(question_id, body) VALUES(?, ?)"));
+    insert.addBindValue(questionId);
+    insert.addBindValue(text);
+    insert.exec();
+    return true;
+}
+
 bool Database::setAnswerApproval(qint64 answerId, bool approved)
 {
     QSqlQuery q(sql());
@@ -1247,6 +1296,53 @@ QVector<QuestionRecord> Database::questionsForPreparation(qint64 preparationId) 
     return out;
 }
 
+bool Database::deleteQuestion(qint64 questionId)
+{
+    if (questionId <= 0)
+        return false;
+    QSqlQuery answers(sql());
+    answers.prepare(QStringLiteral("SELECT id FROM prepared_answers WHERE question_id=?"));
+    answers.addBindValue(questionId);
+    if (!answers.exec()) {
+        error_ = answers.lastError().text();
+        return false;
+    }
+    while (answers.next()) {
+        const qint64 answerId = answers.value(0).toLongLong();
+        QSqlQuery child(sql());
+        child.prepare(QStringLiteral("DELETE FROM talking_points WHERE answer_id=?"));
+        child.addBindValue(answerId);
+        child.exec();
+        child.prepare(QStringLiteral("DELETE FROM answer_versions WHERE answer_id=?"));
+        child.addBindValue(answerId);
+        child.exec();
+    }
+    QSqlQuery del(sql());
+    del.prepare(QStringLiteral("DELETE FROM prepared_answers WHERE question_id=?"));
+    del.addBindValue(questionId);
+    del.exec();
+    del.prepare(QStringLiteral("DELETE FROM question_variants WHERE question_id=?"));
+    del.addBindValue(questionId);
+    del.exec();
+    del.prepare(QStringLiteral("DELETE FROM questions_fts WHERE question_id=?"));
+    del.addBindValue(questionId);
+    del.exec();
+    del.prepare(QStringLiteral("DELETE FROM embedding_records WHERE question_id=?"));
+    del.addBindValue(questionId);
+    del.exec();
+    del.prepare(QStringLiteral("DELETE FROM follow_up_relationships WHERE parent_question_id=? OR child_question_id=?"));
+    del.addBindValue(questionId);
+    del.addBindValue(questionId);
+    del.exec();
+    del.prepare(QStringLiteral("DELETE FROM questions WHERE id=?"));
+    del.addBindValue(questionId);
+    if (!del.exec()) {
+        error_ = del.lastError().text();
+        return false;
+    }
+    return true;
+}
+
 bool Database::retainQuestions(qint64 preparationId, const QVector<qint64> &keepIds)
 {
     QVector<qint64> drop;
@@ -1261,40 +1357,8 @@ bool Database::retainQuestions(qint64 preparationId, const QVector<qint64> &keep
             drop.push_back(id);
     }
     for (qint64 id : drop) {
-        QSqlQuery answers(sql());
-        answers.prepare(QStringLiteral("SELECT id FROM prepared_answers WHERE question_id=?"));
-        answers.addBindValue(id);
-        answers.exec();
-        while (answers.next()) {
-            const qint64 answerId = answers.value(0).toLongLong();
-            QSqlQuery child(sql());
-            child.prepare(QStringLiteral("DELETE FROM talking_points WHERE answer_id=?"));
-            child.addBindValue(answerId);
-            child.exec();
-            child.prepare(QStringLiteral("DELETE FROM answer_versions WHERE answer_id=?"));
-            child.addBindValue(answerId);
-            child.exec();
-        }
-        QSqlQuery del(sql());
-        del.prepare(QStringLiteral("DELETE FROM prepared_answers WHERE question_id=?"));
-        del.addBindValue(id);
-        del.exec();
-        del.prepare(QStringLiteral("DELETE FROM question_variants WHERE question_id=?"));
-        del.addBindValue(id);
-        del.exec();
-        del.prepare(QStringLiteral("DELETE FROM questions_fts WHERE question_id=?"));
-        del.addBindValue(id);
-        del.exec();
-        del.prepare(QStringLiteral("DELETE FROM embedding_records WHERE question_id=?"));
-        del.addBindValue(id);
-        del.exec();
-        del.prepare(QStringLiteral("DELETE FROM follow_up_relationships WHERE parent_question_id=? OR child_question_id=?"));
-        del.addBindValue(id);
-        del.addBindValue(id);
-        del.exec();
-        del.prepare(QStringLiteral("DELETE FROM questions WHERE id=?"));
-        del.addBindValue(id);
-        del.exec();
+        if (!deleteQuestion(id))
+            return false;
     }
     return true;
 }
@@ -1329,6 +1393,26 @@ void Database::storeEmbedding(qint64 questionId, const QString &model, const QVe
     q.addBindValue(vector.size());
     q.addBindValue(blob);
     q.exec();
+}
+
+QHash<qint64, QVector<float>> Database::embeddings(const QString &model) const
+{
+    QHash<qint64, QVector<float>> out;
+    QSqlQuery q(sql());
+    q.prepare(QStringLiteral("SELECT question_id, dimensions, vector FROM embedding_records WHERE model=?"));
+    q.addBindValue(model);
+    if (!q.exec())
+        return out;
+    while (q.next()) {
+        const int dimensions = q.value(1).toInt();
+        const QByteArray blob = q.value(2).toByteArray();
+        if (dimensions <= 0 || blob.size() != dimensions * int(sizeof(float)))
+            continue;
+        QVector<float> vector(dimensions);
+        memcpy(vector.data(), blob.constData(), size_t(blob.size()));
+        out.insert(q.value(0).toLongLong(), vector);
+    }
+    return out;
 }
 
 void Database::setPreference(const QString &key, const QString &value)

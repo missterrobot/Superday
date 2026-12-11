@@ -89,7 +89,8 @@ bool Backend::providerReady(const QString &purpose, QString *message) const
 void Backend::dispatchText(const QString &purpose, const QString &modelHint, const QString &instructions,
                            const QString &input, const QJsonObject &schema, int maxTokens,
                            const std::function<void(CompletionResult)> &done,
-                           const std::function<void(const QString &)> &onChunk, int numPredict)
+                           const std::function<void(const QString &)> &onChunk, int numPredict,
+                           double temperature)
 {
     const QString key = purpose == QStringLiteral("refinement") ? QStringLiteral("ai.refinement")
                                                                : QStringLiteral("ai.preparation");
@@ -115,7 +116,7 @@ void Backend::dispatchText(const QString &purpose, const QString &modelHint, con
                          else
                              result.error = QStringLiteral("Ollama returned %1 characters that were not a JSON object.").arg(text.size());
                          done(result);
-                     }, ollamaSchema, numPredict > 0 ? numPredict : 4096);
+                     }, ollamaSchema, numPredict > 0 ? numPredict : 4096, temperature);
         return;
     }
     if (provider == QStringLiteral("chatgpt")) {
@@ -160,7 +161,7 @@ void Backend::loadExampleInterview()
     reloadQuestions();
     rememberWorkspace();
     emit dataChanged();
-    setPage(QStringLiteral("practice"));
+    setPage(QStringLiteral("talk"));
     setStatus(loaded.message + QStringLiteral(" %1 questions are ready.").arg(retriever_.size()));
 }
 
@@ -323,6 +324,7 @@ void Backend::refreshOllamaModels()
         }
         assignOllamaModels(models);
         setStatus(ollamaStatus_);
+        indexQuestionMeanings();
         emit settingsChanged();
     });
 }
@@ -360,21 +362,27 @@ QVariantList Backend::ollamaOffers() const
         {"qwen3.5:9b", "9.0B", "6.6 GB", "chat", "https://ollama.com/library/qwen3.5:9b"},
         {"nomic-embed-text", "137M", "274 MB", "embed", "https://ollama.com/library/nomic-embed-text"},
     };
+    const QString chatModel = preference(QStringLiteral("ollama.preparationModel"));
+    const QString embedModel = preference(QStringLiteral("ollama.embeddingModel"));
     QVariantList out;
     for (const auto &offer : catalog) {
+        const QString offerName = QString::fromLatin1(offer.name);
         bool installed = false;
         for (const auto &row : ollamaModels_) {
             const QString name = row.toMap().value(QStringLiteral("name")).toString();
-            if (name == QLatin1String(offer.name) || name.startsWith(QString::fromLatin1(offer.name) + QLatin1Char(':')))
+            if (name == offerName || name.startsWith(offerName + QLatin1Char(':')))
                 installed = true;
         }
+        const QString selected = QLatin1String(offer.role) == QLatin1String("embed") ? embedModel : chatModel;
+        const bool active = selected == offerName || selected.startsWith(offerName + QLatin1Char(':'));
         out.push_back(QVariantMap{
-            {QStringLiteral("name"), QString::fromLatin1(offer.name)},
+            {QStringLiteral("name"), offerName},
             {QStringLiteral("parameters"), QString::fromLatin1(offer.parameters)},
             {QStringLiteral("size"), QString::fromLatin1(offer.size)},
             {QStringLiteral("role"), QString::fromLatin1(offer.role)},
             {QStringLiteral("url"), QString::fromLatin1(offer.url)},
             {QStringLiteral("installed"), installed},
+            {QStringLiteral("active"), active},
         });
     }
     return out;
@@ -431,9 +439,10 @@ QVariantList Backend::whisperOffers() const
             {QStringLiteral("parameters"), QString::fromLatin1(offer.parameters)},
             {QStringLiteral("bytes"), offer.bytes},
             {QStringLiteral("size"), size},
-            {QStringLiteral("url"), QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/%1").arg(file)},
+            {QStringLiteral("url"), QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/blob/main/%1").arg(file)},
             {QStringLiteral("installed"), installed},
             {QStringLiteral("selected"), selected.endsWith(file)},
+            {QStringLiteral("active"), selected.endsWith(file)},
         });
     }
     return out;
@@ -461,8 +470,16 @@ void Backend::pullOllamaModel(const QString &model)
 {
     setStatus(QStringLiteral("Downloading %1 through Ollama.").arg(model));
     ollama_.pull(model, [this](const QString &status, qint64 completed, qint64 total) {
-                    if (total > 0)
-                        setStatus(QStringLiteral("%1 %2/%3").arg(status).arg(completed).arg(total));
+                    if (total > 0) {
+                        const int percent = int(qBound(qint64(0), completed * 100 / total, qint64(100)));
+                        setStatus(QStringLiteral("%1 %2% (%3 MB of %4 MB).")
+                                      .arg(status.isEmpty() ? QStringLiteral("Downloading") : status)
+                                      .arg(percent)
+                                      .arg(completed / 1000000.0, 0, 'f', 1)
+                                      .arg(total / 1000000.0, 0, 'f', 1));
+                    } else if (!status.isEmpty()) {
+                        setStatus(status);
+                    }
                 },
                 [this](bool ok, const QString &error) {
                     setStatus(ok ? QStringLiteral("Ollama model download finished.") : error);
@@ -501,8 +518,16 @@ void Backend::downloadWhisperModel(const QString &name)
     auto *reply = http_.get(request);
     connect(reply, &QNetworkReply::readyRead, this, [reply, file] { file->write(reply->readAll()); });
     connect(reply, &QNetworkReply::downloadProgress, this, [this, name](qint64 received, qint64 total) {
-        setStatus(total > 0 ? QStringLiteral("Downloading ggml-%1.bin: %2 of %3 bytes.").arg(name).arg(received).arg(total)
-                            : QStringLiteral("Downloading ggml-%1.bin: %2 bytes.").arg(name).arg(received));
+        if (total > 0) {
+            const int percent = int(qBound(qint64(0), received * 100 / total, qint64(100)));
+            setStatus(QStringLiteral("Downloading ggml-%1.bin: %2% (%3 MB of %4 MB).")
+                          .arg(name)
+                          .arg(percent)
+                          .arg(received / 1000000.0, 0, 'f', 1)
+                          .arg(total / 1000000.0, 0, 'f', 1));
+        } else {
+            setStatus(QStringLiteral("Downloading ggml-%1.bin: %2 MB.").arg(name).arg(received / 1000000.0, 0, 'f', 1));
+        }
     });
     connect(reply, &QNetworkReply::finished, this, [this, reply, file, destination, partialPath, name] {
         file->write(reply->readAll());
@@ -920,9 +945,10 @@ void Backend::transcribeWindow()
         if (!queuedWhisper_.isEmpty())
             transcribeWindow();
     });
-    whisperFuture_ = QtConcurrent::run([this, samples = window.samples] {
+    const QString prompt = whisperPrompt_;
+    whisperFuture_ = QtConcurrent::run([this, samples = window.samples, prompt] {
         QString error;
-        const QString text = whisper_.transcribe(samples, &error);
+        const QString text = whisper_.transcribe(samples, prompt, &error);
         return error.isEmpty() ? text : error;
     });
     watcher->setFuture(whisperFuture_);

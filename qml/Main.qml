@@ -44,7 +44,7 @@ ApplicationWindow {
     palette.light: Theme.line
     palette.placeholderText: Theme.muted
 
-    readonly property var pages: ["dashboard", "profile", "jobs", "preparation", "talk", "library", "practice", "live", "settings", "diagnostics"]
+    readonly property var pages: ["dashboard", "profile", "jobs", "preparation", "talk", "library", "live", "settings", "diagnostics"]
 
     function ask(title, message, acceptLabel, action) {
         confirmTitle.text = title
@@ -183,7 +183,6 @@ ApplicationWindow {
                                 { key: "preparation", label: "Interview Preparation" },
                                 { key: "talk", label: "Talk Track" },
                                 { key: "library", label: "Question Library" },
-                                { key: "practice", label: "Practice" },
                                 { key: "live", label: "Live Session" },
                                 { key: "settings", label: "Settings" },
                                 { key: "diagnostics", label: "Diagnostics" }
@@ -238,8 +237,8 @@ ApplicationWindow {
                             spacing: 8
                             AppButton { text: "Candidate profile"; onClicked: backend.page = "profile" }
                             AppButton { text: "Job opportunities"; onClicked: backend.page = "jobs" }
-                            AppButton { text: "Generate preparation"; onClicked: backend.page = "preparation" }
-                            AppButton { text: "Practice"; onClicked: backend.page = "practice" }
+                            AppButton { text: "Talk track"; onClicked: backend.page = "talk" }
+                            AppButton { text: "Interview preparation"; onClicked: backend.page = "preparation" }
                             AppButton { text: "Live session"; onClicked: backend.page = "live" }
                             AppButton { text: "Load Example Interview"; onClicked: backend.loadExampleInterview() }
                         }
@@ -570,7 +569,7 @@ ApplicationWindow {
 
                 PageFrame {
                     title: "Interview Preparation"
-                    blurb: "Generation uses the active resume and the selected job only. Cancelling keeps questions that already finished."
+                    blurb: "Custom questions are written on the Talk Track page. The question library is the imported backup and is searched after the talk track."
                     GlassCard {
                         title: "Workspace"
                         Layout.fillWidth: true
@@ -635,28 +634,10 @@ ApplicationWindow {
                         }
                     }
                     GlassCard {
-                        title: "Question counts"
+                        title: "Questions"
                         Layout.fillWidth: true
-                        Label { text: "Primary talk track"; color: Theme.text; font.pixelSize: Theme.fontBody; font.bold: true }
                         Label {
-                            text: "The questions you most want ready to say out loud. The default is 30."
-                            color: Theme.muted
-                            font.pixelSize: Theme.fontBody
-                            wrapMode: Text.WordWrap
-                            Layout.fillWidth: true
-                        }
-                        SpinBox { id: talkTrackSize; from: 1; to: 60; value: 30; editable: true; font.pixelSize: Theme.fontBody }
-                        Label { text: "Background library"; color: Theme.text; font.pixelSize: Theme.fontBody; font.bold: true }
-                        Label {
-                            text: "A wider set for questions that leave the main track. The default is 300. Use 0 while testing retrieval."
-                            color: Theme.muted
-                            font.pixelSize: Theme.fontBody
-                            wrapMode: Text.WordWrap
-                            Layout.fillWidth: true
-                        }
-                        SpinBox { id: librarySize; from: 0; to: 500; value: 300; editable: true; font.pixelSize: Theme.fontBody }
-                        Label {
-                            text: "Indexed: " + backend.questions.length + " · " + backend.generationStatus
+                            text: "Indexed: " + backend.questions.length
                             color: Theme.text
                             font.pixelSize: Theme.fontBody
                             wrapMode: Text.WordWrap
@@ -669,21 +650,7 @@ ApplicationWindow {
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
-                    }
-                    GlassCard {
-                        title: "Generate"
-                        Layout.fillWidth: true
-                        Flow {
-                            Layout.fillWidth: true
-                            width: parent.width
-                            spacing: 8
-                            AppButton {
-                                text: "Generate interview preparation"
-                                onClicked: backend.generatePreparation(talkTrackSize.value, librarySize.value)
-                            }
-                            AppButton { text: "Cancel"; onClicked: backend.cancelGeneration() }
-                            AppButton { text: "Load Example Interview"; onClicked: backend.loadExampleInterview() }
-                        }
+                        AppButton { text: "Load Example Interview"; onClicked: backend.loadExampleInterview() }
                     }
                 }
 
@@ -698,94 +665,6 @@ ApplicationWindow {
                     heading: "Question Library"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                }
-
-                PageFrame {
-                    title: "Practice"
-                    blurb: "Typing checks the prepared library immediately. Listening uses the microphone and Whisper. Neither one needs a chat model."
-                    GlassCard {
-                        title: "Heard"
-                        Layout.fillWidth: true
-                        KaraokeLine { Layout.fillWidth: true }
-                        Label {
-                            text: backend.speechDetected ? "Speech" : "Quiet"
-                            color: Theme.text
-                            font.pixelSize: Theme.fontBody
-                        }
-                        Rectangle {
-                            Layout.fillWidth: true
-                            implicitHeight: 8
-                            radius: 4
-                            color: Qt.rgba(1, 1, 1, 0.08)
-                            Rectangle {
-                                width: Math.min(parent.width, parent.width * Math.min(1, backend.audioLevel * 8))
-                                height: parent.height
-                                radius: 4
-                                color: backend.speechDetected ? Theme.text : Theme.muted
-                            }
-                        }
-                    }
-                    GlassCard {
-                        title: "Ask"
-                        Layout.fillWidth: true
-                        Label {
-                            visible: !backend.canPractice
-                            text: backend.preparationNotice
-                            color: window.problemColor(backend.preparationNotice)
-                            font.pixelSize: Theme.fontBody
-                            wrapMode: Text.WordWrap
-                            Layout.fillWidth: true
-                        }
-                        TextField {
-                            id: practiceQ
-                            Layout.fillWidth: true
-                            implicitHeight: Theme.controlHeight
-                            font.pixelSize: Theme.fontBody
-                            placeholderText: "Type a question"
-                            onAccepted: backend.practiceAsk(text)
-                        }
-                        Flow {
-                            Layout.fillWidth: true
-                            width: parent.width
-                            spacing: 8
-                            AppButton { text: "Ask"; onClicked: backend.practiceAsk(practiceQ.text) }
-                            AppButton { text: "Listen"; onClicked: backend.startPracticeListening() }
-                            AppButton { text: "Stop listening"; onClicked: backend.stopPracticeListening() }
-                        }
-                    }
-                    GlassCard {
-                        title: "Matched question"
-                        Layout.fillWidth: true
-                        Label {
-                            text: backend.liveQuestion.length ? backend.liveQuestion : "Nothing matched yet"
-                            color: Theme.text
-                            font.pixelSize: Theme.fontBody
-                            wrapMode: Text.WordWrap
-                            Layout.fillWidth: true
-                        }
-                    }
-                    GlassCard {
-                        title: "Prepared answer"
-                        Layout.fillWidth: true
-                        Label {
-                            text: backend.preparedAnswer.length ? backend.preparedAnswer : "Waiting for a question"
-                            color: Theme.text
-                            font.pixelSize: Theme.fontBody
-                            wrapMode: Text.WordWrap
-                            Layout.fillWidth: true
-                        }
-                    }
-                    GlassCard {
-                        title: "Refined"
-                        Layout.fillWidth: true
-                        Label {
-                            text: backend.refinedAnswer.length ? backend.refinedAnswer : "Refinement has not run"
-                            color: Theme.text
-                            font.pixelSize: Theme.fontBody
-                            wrapMode: Text.WordWrap
-                            Layout.fillWidth: true
-                        }
-                    }
                 }
 
                 PageFrame {
@@ -971,6 +850,109 @@ ApplicationWindow {
                         }
                     }
                     GlassCard {
+                        title: "Question matching"
+                        Layout.fillWidth: true
+                        Label {
+                            text: "Meaning comes from nomic-embed-text, a local model that compares questions and does not write answers. These controls apply immediately to the last heard question. Tested defaults are word overlap 0.25, meaning 0.75, confirm at 0.80, and a gap of 0.05."
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Label {
+                            text: backend.meaningStatus
+                            color: Theme.text
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Label { text: "Word overlap  " + wordSlider.value.toFixed(2); color: Theme.text; font.pixelSize: Theme.fontSmall }
+                        Label {
+                            text: "How much shared wording raises the score. Higher means the heard question has to use more of the same words. At 0, wording is ignored."
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontSmall
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Slider {
+                            id: wordSlider
+                            Layout.fillWidth: true
+                            from: 0
+                            to: 1
+                            stepSize: 0.01
+                            Component.onCompleted: value = backend.matchLexical
+                            onMoved: backend.setMatchTuning(value, meaningSlider.value, confirmSlider.value, gapSlider.value)
+                        }
+                        Label { text: "Meaning  " + meaningSlider.value.toFixed(2); color: Theme.text; font.pixelSize: Theme.fontSmall }
+                        Label {
+                            text: "How much the embedding model’s reading counts. Higher lets a reworded question match. At 0, meaning is ignored."
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontSmall
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Slider {
+                            id: meaningSlider
+                            Layout.fillWidth: true
+                            from: 0
+                            to: 1
+                            stepSize: 0.01
+                            Component.onCompleted: value = backend.matchSemantic
+                            onMoved: backend.setMatchTuning(wordSlider.value, value, confirmSlider.value, gapSlider.value)
+                        }
+                        Label { text: "Confirm at  " + confirmSlider.value.toFixed(2); color: Theme.text; font.pixelSize: Theme.fontSmall }
+                        Label {
+                            text: "The score required before a bank question is accepted. Higher waits for a closer match."
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontSmall
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Slider {
+                            id: confirmSlider
+                            Layout.fillWidth: true
+                            from: 0
+                            to: 1
+                            stepSize: 0.01
+                            Component.onCompleted: value = backend.matchConfirm
+                            onMoved: backend.setMatchTuning(wordSlider.value, meaningSlider.value, value, gapSlider.value)
+                        }
+                        Label { text: "Gap to the next question  " + gapSlider.value.toFixed(2); color: Theme.text; font.pixelSize: Theme.fontSmall }
+                        Label {
+                            text: "How far the best question must lead the runner-up. Higher leaves a close pair unmatched."
+                            color: Theme.muted
+                            font.pixelSize: Theme.fontSmall
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Slider {
+                            id: gapSlider
+                            Layout.fillWidth: true
+                            from: 0
+                            to: 0.4
+                            stepSize: 0.01
+                            Component.onCompleted: value = backend.matchGap
+                            onMoved: backend.setMatchTuning(wordSlider.value, meaningSlider.value, confirmSlider.value, value)
+                        }
+                        Connections {
+                            target: backend
+                            function onSettingsChanged() {
+                                if (!wordSlider.pressed)
+                                    wordSlider.value = backend.matchLexical
+                                if (!meaningSlider.pressed)
+                                    meaningSlider.value = backend.matchSemantic
+                                if (!confirmSlider.pressed)
+                                    confirmSlider.value = backend.matchConfirm
+                                if (!gapSlider.pressed)
+                                    gapSlider.value = backend.matchGap
+                            }
+                        }
+                        AppButton {
+                            text: "Tested defaults"
+                            onClicked: backend.setMatchTuning(0.25, 0.75, 0.80, 0.05)
+                        }
+                    }
+                    GlassCard {
                         title: "ChatGPT"
                         Layout.fillWidth: true
                         Label {
@@ -1064,31 +1046,33 @@ ApplicationWindow {
                             delegate: ColumnLayout {
                                 required property var modelData
                                 Layout.fillWidth: true
+                                width: parent.width
                                 spacing: 4
                                 Label {
-                                    text: modelData.name + "  ·  " + modelData.parameters + "  ·  " + modelData.size
-                                          + (modelData.role === "embed" ? "  ·  embeddings" : "  ·  answers")
-                                    color: Theme.text
-                                    font.pixelSize: Theme.fontBody
-                                    wrapMode: Text.WordWrap
-                                    Layout.fillWidth: true
-                                }
-                                Flow {
-                                    Layout.fillWidth: true
-                                    width: parent.width
-                                    spacing: 8
-                                    AppButton { text: "Open link"; onClicked: Qt.openUrlExternally(modelData.url) }
-                                    AppButton {
-                                        text: modelData.installed ? "Downloaded" : "Download"
-                                        enabled: !modelData.installed
-                                        onClicked: window.ask("Download Ollama model", "Ask the local Ollama server to download " + modelData.name + " (" + modelData.parameters + ", " + modelData.size + ")?", "Download", function() { backend.pullOllamaModel(modelData.name) })
-                                    }
-                                    AppButton {
-                                        text: "Use"
-                                        enabled: modelData.installed
-                                        onClicked: backend.useOllamaOffer(modelData.name, modelData.role)
-                                    }
-                                }
+                                    text: modelData.name + "  ·  " + modelData.parameters + " (parameters)  ·  " + modelData.size + " (download)"
+                                  + (modelData.role === "embed" ? "  ·  embeddings" : "  ·  answers")
+                            color: modelData.active ? Theme.good : Theme.text
+                            font.pixelSize: Theme.fontBody
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            width: parent.width
+                            spacing: 8
+                            AppButton { text: "Open link"; onClicked: Qt.openUrlExternally(modelData.url) }
+                            AppButton {
+                                text: modelData.installed ? "Downloaded" : "Download"
+                                enabled: !modelData.installed
+                                onClicked: window.ask("Download Ollama model", "Ask the local Ollama server to download " + modelData.name + " (" + modelData.parameters + " parameters, " + modelData.size + " download)?", "Download", function() { backend.pullOllamaModel(modelData.name) })
+                            }
+                            AppButton {
+                                text: modelData.active ? "Active" : "Use"
+                                prominent: modelData.active
+                                enabled: modelData.installed
+                                onClicked: if (!modelData.active) backend.useOllamaOffer(modelData.name, modelData.role)
+                            }
+                        }
                             }
                         }
                     }
@@ -1126,7 +1110,7 @@ ApplicationWindow {
                         title: "Whisper"
                         Layout.fillWidth: true
                         Label {
-                            text: "Whisper runs on the CPU in this build. Each row is an English model, its parameter count, the file size, and a direct download link."
+                            text: "Whisper runs on the CPU in this build. Each row is an English model. The first size is the parameter count. The second is the download size. Open link goes to the model page."
                             color: Theme.muted
                             font.pixelSize: Theme.fontBody
                             wrapMode: Text.WordWrap
@@ -1138,11 +1122,11 @@ ApplicationWindow {
                             delegate: ColumnLayout {
                                 required property var modelData
                                 Layout.fillWidth: true
+                                width: parent.width
                                 spacing: 4
                                 Label {
-                                    text: modelData.name + "  ·  " + modelData.parameters + "  ·  " + modelData.size
-                                          + (modelData.selected ? "  ·  in use" : "")
-                                    color: modelData.selected ? Theme.good : Theme.text
+                                    text: modelData.name + "  ·  " + modelData.parameters + " (parameters)  ·  " + modelData.size + " (download)"
+                                    color: modelData.active ? Theme.good : Theme.text
                                     font.pixelSize: Theme.fontBody
                                     wrapMode: Text.WordWrap
                                     Layout.fillWidth: true
@@ -1155,12 +1139,13 @@ ApplicationWindow {
                                     AppButton {
                                         text: modelData.installed ? "Downloaded" : "Download"
                                         enabled: !modelData.installed
-                                        onClicked: window.ask("Download Whisper model", "Download ggml-" + modelData.name + ".bin (" + modelData.parameters + ", " + modelData.size + ")?\n" + modelData.url, "Download", function() { backend.downloadWhisperModel(modelData.name) })
+                                        onClicked: window.ask("Download Whisper model", "Download ggml-" + modelData.name + ".bin (" + modelData.parameters + " parameters, " + modelData.size + " download)?", "Download", function() { backend.downloadWhisperModel(modelData.name) })
                                     }
                                     AppButton {
-                                        text: "Use"
+                                        text: modelData.active ? "Active" : "Use"
+                                        prominent: modelData.active
                                         enabled: modelData.installed
-                                        onClicked: backend.useWhisperOffer(modelData.name)
+                                        onClicked: if (!modelData.active) backend.useWhisperOffer(modelData.name)
                                     }
                                 }
                             }
@@ -1298,6 +1283,11 @@ ApplicationWindow {
                         Layout.fillWidth: true
                     }
                 }
+                AppButton {
+                    visible: backend.canUndoDelete
+                    text: "Undo"
+                    onClicked: backend.undoDeleteTalkTrack()
+                }
             }
         }
     }
@@ -1404,10 +1394,20 @@ ApplicationWindow {
         title: confirmTitle.text
         modal: true
         anchors.centerIn: parent
+        width: Math.min(560, window.width - 48)
+        padding: 20
         standardButtons: Dialog.NoButton
         Label { id: confirmTitle; visible: false }
-        Label { id: confirmBody; wrapMode: Text.WordWrap; width: 360; color: Theme.text; font.pixelSize: Theme.fontBody }
+        contentItem: Label {
+            id: confirmBody
+            wrapMode: Text.Wrap
+            width: confirmDialog.availableWidth
+            color: Theme.text
+            font.pixelSize: Theme.fontBody
+        }
         footer: DialogButtonBox {
+            padding: 8
+            spacing: 8
             AppButton { text: "Cancel"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; onClicked: confirmDialog.close() }
             AppButton {
                 id: confirmAccept

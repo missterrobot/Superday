@@ -16,6 +16,55 @@ const QStringList kStop = {
     QStringLiteral("could"), QStringLiteral("would"), QStringLiteral("do"), QStringLiteral("did"),
 };
 
+const QStringList kScaffold = {
+    QStringLiteral("walk"), QStringLiteral("through"), QStringLiteral("how"), QStringLiteral("what"),
+    QStringLiteral("why"), QStringLiteral("when"), QStringLiteral("where"), QStringLiteral("tell"),
+    QStringLiteral("about"), QStringLiteral("describe"), QStringLiteral("explain"), QStringLiteral("into"),
+    QStringLiteral("from"), QStringLiteral("does"), QStringLiteral("this"), QStringLiteral("that"),
+    QStringLiteral("there"), QStringLiteral("their"), QStringLiteral("them"), QStringLiteral("been"),
+    QStringLiteral("have"), QStringLiteral("has"), QStringLiteral("had"), QStringLiteral("will"),
+    QStringLiteral("just"), QStringLiteral("like"), QStringLiteral("also"), QStringLiteral("than"),
+    QStringLiteral("then"), QStringLiteral("which"), QStringLiteral("who"), QStringLiteral("our"),
+    QStringLiteral("out"), QStringLiteral("any"), QStringLiteral("some"), QStringLiteral("such"),
+    QStringLiteral("not"), QStringLiteral("but"), QStringLiteral("its"), QStringLiteral("it"),
+    QStringLiteral("are"), QStringLiteral("was"), QStringLiteral("were"), QStringLiteral("is"),
+};
+
+QStringList contentTokens(const QStringList &tokens)
+{
+    QStringList out;
+    for (const auto &token : tokens) {
+        if (!kScaffold.contains(token))
+            out.push_back(token);
+    }
+    return out;
+}
+
+bool sameToken(const QString &a, const QString &b)
+{
+    if (a == b)
+        return true;
+    if (a.size() >= 4 && a + QLatin1Char('s') == b)
+        return true;
+    if (b.size() >= 4 && b + QLatin1Char('s') == a)
+        return true;
+    return false;
+}
+
+int coveredCount(const QStringList &needles, const QStringList &haystack)
+{
+    int count = 0;
+    for (const auto &needle : needles) {
+        for (const auto &hay : haystack) {
+            if (sameToken(needle, hay)) {
+                ++count;
+                break;
+            }
+        }
+    }
+    return count;
+}
+
 }  // namespace
 
 QString Retriever::normalize(const QString &text)
@@ -83,8 +132,31 @@ void Retriever::load(const QVector<QuestionRecord> &questions)
     }
 }
 
+void Retriever::setTuning(double lexicalWeight, double semanticWeight, double confirm, double gap)
+{
+    lexicalWeight_ = qBound(0.0, lexicalWeight, 1.0);
+    semanticWeight_ = qBound(0.0, semanticWeight, 1.0);
+    confirm_ = qBound(0.0, confirm, 1.0);
+    gap_ = qBound(0.0, gap, 1.0);
+}
+
+void Retriever::setSemanticVectors(const QHash<qint64, QVector<float>> &vectors)
+{
+    semantic_ = vectors;
+}
+
+bool Retriever::confirmed(double best, double runnerUp) const
+{
+    if (best + 1e-9 < confirm_)
+        return false;
+    if (runnerUp > 0.0 && best - runnerUp + 1e-9 < gap_)
+        return false;
+    return true;
+}
+
 QVector<RetrievalHit> Retriever::search(const QString &utterance, int limit,
-                                        const QVector<qint64> &boostQuestionIds) const
+                                        const QVector<qint64> &boostQuestionIds,
+                                        const QVector<float> &querySemantic) const
 {
     const auto queryTokens = tokens(utterance);
     const auto queryVector = hashEmbedding(utterance);
@@ -95,6 +167,8 @@ QVector<RetrievalHit> Retriever::search(const QString &utterance, int limit,
         QStringList candidates{question.canonical};
         candidates += question.variants;
         double score = 0;
+        double coverage = 0;
+        bool hitUsesSemantic = false;
         for (const auto &candidate : candidates) {
             const auto questionTokens = tokens(candidate);
             if (questionTokens.isEmpty())
@@ -104,17 +178,35 @@ QVector<RetrievalHit> Retriever::search(const QString &utterance, int limit,
                 if (questionTokens.contains(token))
                     ++overlap;
             }
+            const double candidateCoverage = double(overlap) / double(questionTokens.size());
             double candidateScore = 0;
+            bool usedSemantic = false;
             if (normalize(utterance) == normalize(candidate)) {
                 candidateScore = 0.99;
             } else if (queryTokens.size() < 3) {
                 candidateScore = 0;
             } else {
                 const double lexical = double(overlap) / double(queryTokens.size());
-                const double semantic = qMax(0.0, cosine(queryVector, embeddings_.value(question.id)));
-                candidateScore = lexical * 0.62 + semantic * 0.38;
+                const QVector<float> stored = semantic_.value(question.id);
+                double semantic = 0;
+                if (!querySemantic.isEmpty() && stored.size() == querySemantic.size() && !stored.isEmpty()) {
+                    semantic = qMax(0.0, cosine(querySemantic, stored));
+                    usedSemantic = true;
+                } else {
+                    semantic = qMax(0.0, cosine(queryVector, embeddings_.value(question.id)));
+                }
+                if (usedSemantic) {
+                    const double weight = lexicalWeight_ + semanticWeight_;
+                    candidateScore = weight > 0 ? (lexicalWeight_ * lexical + semanticWeight_ * semantic) / weight : semantic;
+                } else {
+                    candidateScore = lexical * 0.62 + semantic * 0.38;
+                }
             }
-            score = qMax(score, candidateScore);
+            if (candidateScore > score) {
+                score = candidateScore;
+                coverage = candidateCoverage;
+                hitUsesSemantic = usedSemantic;
+            }
         }
         if (score <= 0)
             continue;
@@ -132,6 +224,8 @@ QVector<RetrievalHit> Retriever::search(const QString &utterance, int limit,
         hit.detailed = question.detailed;
         hit.talkingPoints = question.talkingPoints;
         hit.score = qMin(score, 1.0);
+        hit.coverage = coverage;
+        hit.usedSemantic = hitUsesSemantic;
         hit.approved = question.approved;
         hit.needsMoreInfo = question.needsMoreInfo;
         hit.tier = question.tier;
@@ -145,6 +239,44 @@ QVector<RetrievalHit> Retriever::search(const QString &utterance, int limit,
     if (hits.size() > limit)
         hits.resize(limit);
     return hits;
+}
+
+bool Retriever::nearMatch(const QString &heard, const QString &canonical)
+{
+    if (normalize(heard) == normalize(canonical))
+        return true;
+    const auto words = [](QString text) {
+        text.replace(QRegularExpression(QStringLiteral("(?i)\\bm\\s*&\\s*a\\b")), QStringLiteral("ma"));
+        static const QStringList filler{
+            QStringLiteral("have"), QStringLiteral("having"), QStringLiteral("had"),
+            QStringLiteral("amounts"), QStringLiteral("amount"), QStringLiteral("very"),
+            QStringLiteral("really"), QStringLiteral("just"), QStringLiteral("some"),
+            QStringLiteral("much"), QStringLiteral("many"), QStringLiteral("also"),
+            QStringLiteral("still"), QStringLiteral("actually"),
+        };
+        QStringList out;
+        for (const auto &token : contentTokens(tokens(text))) {
+            if (!filler.contains(token))
+                out.push_back(token);
+        }
+        return out;
+    };
+    const auto left = words(heard);
+    const auto right = words(canonical);
+    if (left.size() < 3 || right.size() < 3)
+        return false;
+    const int heardCovered = coveredCount(left, right);
+    const int canonicalCovered = coveredCount(right, left);
+    return heardCovered * 10 >= left.size() * 7 && canonicalCovered * 10 >= right.size() * 7;
+}
+
+QVector<RetrievalHit> Retriever::prefer(const QVector<RetrievalHit> &primary, const QVector<RetrievalHit> &fallback,
+                                        double floor)
+{
+    if (!primary.isEmpty() && primary.first().score >= floor && primary.first().coverage >= 0.6
+        && (fallback.isEmpty() || primary.first().score + 0.08 >= fallback.first().score))
+        return primary;
+    return fallback;
 }
 
 Retriever::QuestionProjection Retriever::project(const QString &heard, const QString &canonical, double score)

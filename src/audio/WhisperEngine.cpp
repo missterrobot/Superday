@@ -1,5 +1,7 @@
 #include "audio/WhisperEngine.h"
 
+#include "transcription/TranscriptReconciler.h"
+
 #include <QDir>
 #include <QMutex>
 #include <QStandardPaths>
@@ -82,10 +84,11 @@ void WhisperEngine::unload()
     path_.clear();
 }
 
-QString WhisperEngine::transcribe(const QVector<float> &samples16k, QString *error)
+QString WhisperEngine::transcribe(const QVector<float> &samples16k, const QString &prompt, QString *error)
 {
 #if !defined(IC_HAVE_WHISPER)
     Q_UNUSED(samples16k);
+    Q_UNUSED(prompt);
     if (error)
         *error = QStringLiteral("whisper.cpp was not linked into this build.");
     return {};
@@ -110,7 +113,8 @@ QString WhisperEngine::transcribe(const QVector<float> &samples16k, QString *err
     params.single_segment = false;
     params.temperature_inc = 0.0f;
     params.language = "en";
-    params.initial_prompt = "Private equity interview. EBITDA, LBO, enterprise value, M&A, multiple, capex.";
+    const QByteArray promptBytes = (prompt.trimmed().isEmpty() ? TranscriptReconciler::promptFromText({}) : prompt).toUtf8();
+    params.initial_prompt = promptBytes.constData();
     params.n_threads = qBound(2, QThread::idealThreadCount() / 2, 8);
     if (whisper_full(context_, params, samples16k.constData(), samples16k.size()) != 0) {
         if (error)

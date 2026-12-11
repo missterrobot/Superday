@@ -6,13 +6,14 @@ Button {
     property bool selected: false
     property bool alignLeft: false
     property color textColor: Theme.text
+    property bool prominent: false
     property string mark: ""
 
     implicitHeight: Theme.controlHeight
     leftPadding: 14
     rightPadding: 14
     font.pixelSize: Theme.fontBody
-    opacity: enabled ? 1 : 0.4
+    opacity: enabled || prominent ? 1 : 0.4
     scale: pressed ? 0.97 : 1
     Behavior on scale {
         NumberAnimation { duration: 90; easing.type: Easing.OutQuad }
@@ -62,11 +63,10 @@ Button {
             }
             Text {
                 text: control.text
-                color: control.enabled ? control.textColor : Theme.muted
+                color: control.prominent ? "#f4fff8" : (control.enabled ? control.textColor : Theme.muted)
                 font.pixelSize: Theme.fontBody
-                font.bold: control.selected
+                font.bold: control.selected || control.prominent
                 verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
             }
         }
     }
@@ -87,8 +87,8 @@ Button {
             anchors.bottomMargin: control.pressed ? 0 : 3
             radius: Theme.buttonRadius
             border.width: 1
-            border.color: control.hovered || control.selected ? "#8b95a6" : "#667184"
-            color: control.selected ? "#4c5668" : (control.hovered ? "#414b5e" : "#343d4e")
+            border.color: control.prominent ? Theme.good : (control.hovered || control.selected ? "#8b95a6" : "#667184")
+            color: control.prominent ? "#2f6b4a" : (control.selected ? "#4c5668" : (control.hovered ? "#414b5e" : "#343d4e"))
             Rectangle {
                 anchors.left: parent.left
                 anchors.right: parent.right

@@ -136,6 +136,66 @@ void CoreTests::retrievalAndApproval()
     QCOMPARE(launch.first().questionId, qint64(2));
     const auto weak = retriever.search(QStringLiteral("banana refrigerator orchestra"));
     QVERIFY(weak.isEmpty() || weak.first().score < 0.42);
+
+    ic::QuestionRecord custom;
+    custom.id = 3;
+    custom.canonical = QStringLiteral("Walk me through project Koki");
+    custom.spoken = QStringLiteral("Koki was the continuation vehicle I led.");
+    custom.tier = QStringLiteral("talk_track");
+    ic::Retriever talk;
+    talk.load({custom});
+    const QString heard = QStringLiteral("Can you walk me through project Koki and the thesis?");
+    const auto preferred = ic::Retriever::prefer(talk.search(heard), retriever.search(heard));
+    QVERIFY(!preferred.isEmpty());
+    QCOMPARE(preferred.first().questionId, qint64(3));
+    const auto backup = ic::Retriever::prefer(talk.search(QStringLiteral("Can you walk me through debt capacity?")),
+                                             retriever.search(QStringLiteral("Can you walk me through debt capacity?")));
+    QVERIFY(!backup.isEmpty());
+    QCOMPARE(backup.first().questionId, qint64(1));
+
+    ic::QuestionRecord statements;
+    statements.id = 101;
+    statements.canonical = QStringLiteral("Walk me through a three-statement model and how it flows into an LBO.");
+    statements.variants = {
+        QStringLiteral("How do the three financial statements connect in an LBO?"),
+        QStringLiteral("Explain a three-statement model and its role in a buyout model."),
+        QStringLiteral("How does a three-statement model feed an LBO?"),
+    };
+    ic::Retriever bank;
+    bank.load({statements});
+    const QString depreciation = QStringLiteral("Walk me through how depreciation flows through the three statements");
+    const auto wrong = bank.search(depreciation);
+    QVERIFY(wrong.isEmpty() || wrong.first().score < 0.66);
+    ic::QuestionRecord accounting;
+    accounting.id = 202;
+    accounting.canonical = QStringLiteral("Walk me through how depreciation flows through the three statements.");
+    bank.load({statements, accounting});
+    const auto accountingHits = bank.search(depreciation);
+    QVERIFY(!accountingHits.isEmpty());
+    QCOMPARE(accountingHits.first().questionId, qint64(202));
+    QVERIFY(accountingHits.first().score >= 0.66);
+    ic::Retriever tuned;
+    tuned.setTuning(0.25, 0.75, 0.80, 0.05);
+    QVERIFY(tuned.confirmed(0.95, 0.80));
+    QVERIFY(!tuned.confirmed(0.67, 0.59));
+    QVERIFY(!tuned.confirmed(0.90, 0.88));
+    const QString heardMa = QStringLiteral("What factors would lead to an industry having heavy amounts of M&A in consolidation?");
+    const QString bankMa = QStringLiteral("What factors lead an industry to have heavy M&A and consolidation?");
+    QVERIFY(ic::Retriever::nearMatch(heardMa, bankMa));
+    QVERIFY(!ic::RefinementValidator::figuresChanged(bankMa, heardMa));
+    QVERIFY(!ic::Retriever::nearMatch(
+        QStringLiteral("Walk me through how depreciation flows through the three statements"),
+        QStringLiteral("Walk me through a three-statement model and how it flows into an LBO.")));
+    QVERIFY(ic::RefinementValidator::figuresChanged(
+        QStringLiteral("Assume that the EBITDA of the company grows at 10% annually."),
+        QStringLiteral("Assume that the EBITDA of the company grows at 20% annually.")));
+    const QString prompt = ic::TranscriptReconciler::promptFromText(
+        QStringLiteral("Walk me through project Koki.\nExperience\nAnalyst at Northwind Capital."));
+    QVERIFY(prompt.contains(QStringLiteral("Koki")));
+    QVERIFY(prompt.contains(QStringLiteral("Northwind")));
+    QVERIFY(prompt.startsWith(QStringLiteral("Names: Koki")));
+    QVERIFY(!prompt.contains(QStringLiteral("Walk")));
+    QVERIFY(!prompt.contains(QStringLiteral("Project")));
 }
 
 void CoreTests::stabilizerHysteresis()

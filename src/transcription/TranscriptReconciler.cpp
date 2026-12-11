@@ -97,4 +97,46 @@ void TranscriptReconciler::reset()
     latestItem_.clear();
 }
 
+QString TranscriptReconciler::promptFromText(const QString &text)
+{
+    static const QStringList blocked{
+        QStringLiteral("The"), QStringLiteral("This"), QStringLiteral("That"), QStringLiteral("And"),
+        QStringLiteral("For"), QStringLiteral("With"), QStringLiteral("From"), QStringLiteral("Your"),
+        QStringLiteral("What"), QStringLiteral("When"), QStringLiteral("Where"), QStringLiteral("Why"),
+        QStringLiteral("How"), QStringLiteral("Can"), QStringLiteral("Could"), QStringLiteral("Would"),
+        QStringLiteral("Should"), QStringLiteral("Walk"), QStringLiteral("Through"), QStringLiteral("Project"),
+        QStringLiteral("Tell"), QStringLiteral("About"), QStringLiteral("Describe"), QStringLiteral("Please"),
+        QStringLiteral("Experience"), QStringLiteral("Education"), QStringLiteral("Skills"), QStringLiteral("Summary"),
+        QStringLiteral("Work"), QStringLiteral("Role"), QStringLiteral("Company"), QStringLiteral("University"),
+        QStringLiteral("College"), QStringLiteral("School"), QStringLiteral("January"), QStringLiteral("February"),
+        QStringLiteral("March"), QStringLiteral("April"), QStringLiteral("May"), QStringLiteral("June"),
+        QStringLiteral("July"), QStringLiteral("August"), QStringLiteral("September"), QStringLiteral("October"),
+        QStringLiteral("November"), QStringLiteral("December"), QStringLiteral("Inc"), QStringLiteral("LLC"),
+        QStringLiteral("Ltd"),
+    };
+    QStringList names;
+    static const QRegularExpression word(QStringLiteral("[A-Za-z][A-Za-z0-9'’]{1,}"));
+    auto matches = word.globalMatch(text);
+    while (matches.hasNext()) {
+        const QString token = matches.next().captured();
+        if (!token.at(0).isUpper() || token.size() < 3 || blocked.contains(token))
+            continue;
+        bool seen = false;
+        for (const auto &name : names) {
+            if (name.compare(token, Qt::CaseInsensitive) == 0) {
+                seen = true;
+                break;
+            }
+        }
+        if (!seen)
+            names.push_back(token);
+        if (names.size() == 40)
+            break;
+    }
+    const QString finance = QStringLiteral("Private equity interview. EBITDA, LBO, enterprise value, M&A, multiple, capex.");
+    if (names.isEmpty())
+        return finance;
+    return (QStringLiteral("Names: ") + names.join(QStringLiteral(", ")) + QStringLiteral(". ") + finance).left(480);
+}
+
 }  // namespace ic

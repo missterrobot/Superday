@@ -1,3 +1,4 @@
+#include "ai/ChatGptAuth.h"
 #include "ai/OllamaClient.h"
 #include "audio/AudioConvert.h"
 #include "conversation/Conversation.h"
@@ -12,7 +13,9 @@
 #include "transcription/TranscriptReconciler.h"
 
 #include <QSqlQuery>
+#include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QUrlQuery>
 #include <QtTest>
 #include <cstring>
 
@@ -32,12 +35,106 @@ private slots:
     void refinementConstraints();
     void audioBufferAndConvert();
     void secretsRedactedAndTranscriptDefault();
+    void chatGptCallbackWaitsForMatchingBrowserRequest();
+    void chatGptInferenceRequiresModel();
     void databaseDeletesProfile();
     void workspaceSeparatesProfilesResumesAndJobs();
+    void draftsCanBeSavedForBlankTalkTracks();
     void longRevolverQuestionMatchesItsOwnWording();
     void exampleQuestionsMatchParaphrases();
     void exampleInterviewLoadsOnce();
 };
+
+void CoreTests::draftsCanBeSavedForBlankTalkTracks()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    ic::Database db(dir.filePath(QStringLiteral("t.sqlite")));
+    const auto example = ic::loadExampleInterview(db, dir.path());
+    QVERIFY(example.ok);
+
+    ic::QuestionRecord question;
+    question.preparationId = example.preparationId;
+    question.canonical = QStringLiteral("How do you evaluate downside risk?");
+    question.intent = QStringLiteral("custom");
+    question.category = QStringLiteral("custom");
+    question.tier = QStringLiteral("talk_track");
+    const qint64 id = db.upsertQuestion(question);
+    QVERIFY(id > 0);
+    auto saved = db.questionsForPreparation(question.preparationId).last();
+    QCOMPARE(saved.id, id);
+    QVERIFY(saved.answerId > 0);
+    QVERIFY(saved.spoken.isEmpty());
+
+    QSqlQuery legacy(db.sql());
+    legacy.prepare(QStringLiteral("DELETE FROM prepared_answers WHERE question_id=?"));
+    legacy.addBindValue(id);
+    QVERIFY(legacy.exec());
+    QCOMPARE(db.questionsForPreparation(question.preparationId).last().answerId, qint64(0));
+    const auto draft = QStringLiteral("I start with a downside case.");
+    QVERIFY(!db.saveTalkTrack(0, id, question.canonical, draft));
+    QVERIFY2(db.saveTalkTrack(question.preparationId, id, question.canonical, draft), qPrintable(db.errorString()));
+    saved = db.questionsForPreparation(question.preparationId).last();
+    QCOMPARE(saved.spoken, draft);
+    QVERIFY(!saved.approved);
+
+    const auto revision = QStringLiteral("I start by testing the liquidity downside.");
+    QVERIFY(db.saveTalkTrack(question.preparationId, id, question.canonical, revision));
+    QCOMPARE(db.questionsForPreparation(question.preparationId).last().spoken, revision);
+}
+
+void CoreTests::chatGptCallbackWaitsForMatchingBrowserRequest()
+{
+    QTcpServer probe;
+    if (!probe.listen(QHostAddress::LocalHost))
+        QSKIP("This environment does not allow loopback TCP listeners.");
+    probe.close();
+
+    ic::ChatGptAuth auth;
+    auth.setHostId(QStringLiteral("urn:uuid:12cf98ad-8bb3-4115-9d11-3650d1610a1a"));
+    QSignalSpy authorization(&auth, &ic::ChatGptAuth::browserAuthorizationRequested);
+    QSignalSpy failed(&auth, &ic::ChatGptAuth::signInFailed);
+    auth.startSignIn();
+    QCOMPARE(authorization.count(), 1);
+    const QUrlQuery params(authorization.first().first().toUrl());
+    const QUrl callback(params.queryItemValue(QStringLiteral("redirect_uri")));
+    const auto state = params.queryItemValue(QStringLiteral("state")).toLatin1();
+
+    QTcpSocket unrelated;
+    unrelated.connectToHost(QHostAddress::LocalHost, callback.port());
+    QTRY_COMPARE(unrelated.state(), QAbstractSocket::ConnectedState);
+    unrelated.write("GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    QTRY_VERIFY(unrelated.bytesAvailable() > 0);
+    QVERIFY(unrelated.readAll().startsWith("HTTP/1.1 404"));
+    QCOMPARE(failed.count(), 0);
+
+    QTcpSocket browser;
+    browser.connectToHost(QHostAddress::LocalHost, callback.port());
+    QTRY_COMPARE(browser.state(), QAbstractSocket::ConnectedState);
+    browser.write("GET /auth/callback?error=access_denied&state=");
+    browser.flush();
+    QTest::qWait(30);
+    QCOMPARE(failed.count(), 0);
+    browser.write(state + " HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    QTRY_COMPARE(failed.count(), 1);
+    QTRY_VERIFY(browser.bytesAvailable() > 0);
+    QVERIFY(browser.readAll().startsWith("HTTP/1.1 200"));
+    QVERIFY(!auth.account().signedIn);
+}
+
+void CoreTests::chatGptInferenceRequiresModel()
+{
+    ic::ChatGptAuth auth;
+    auth.restore(R"({"access_token":"synthetic","subject":"synthetic","scopes":["chatgpt.tokens.use.direct"]})");
+    bool called = false;
+    auth.infer({}, {}, {}, {}, [&called](bool ok, const QString &text, const QString &error) {
+        called = true;
+        QVERIFY(!ok);
+        QVERIFY(text.isEmpty());
+        QVERIFY(error.contains(QStringLiteral("select a model")));
+    });
+    QVERIFY(called);
+}
 
 void CoreTests::documentRoundTrip()
 {

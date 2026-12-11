@@ -1094,8 +1094,8 @@ qint64 Database::upsertQuestion(const QuestionRecord &question)
         QSqlQuery upd(sql());
         upd.prepare(QStringLiteral(
             "UPDATE prepared_answers SET detailed=?, spoken=?, approved=?, version=?, updated_at=? WHERE id=?"));
-        upd.addBindValue(question.detailed);
-        upd.addBindValue(question.spoken);
+        upd.addBindValue(textOrEmpty(question.detailed));
+        upd.addBindValue(textOrEmpty(question.spoken));
         upd.addBindValue(approved);
         upd.addBindValue(version);
         upd.addBindValue(nowIso());
@@ -1111,8 +1111,8 @@ qint64 Database::upsertQuestion(const QuestionRecord &question)
             "INSERT INTO prepared_answers(question_id, detailed, spoken, approved, version, updated_at)"
             " VALUES(?, ?, ?, ?, 1, ?)"));
         insA.addBindValue(questionId);
-        insA.addBindValue(question.detailed);
-        insA.addBindValue(question.spoken);
+        insA.addBindValue(textOrEmpty(question.detailed));
+        insA.addBindValue(textOrEmpty(question.spoken));
         insA.addBindValue(approved);
         insA.addBindValue(nowIso());
         insA.exec();
@@ -1136,20 +1136,26 @@ qint64 Database::upsertQuestion(const QuestionRecord &question)
     return questionId;
 }
 
-bool Database::updateQuestionCanonical(qint64 questionId, const QString &canonical)
+bool Database::saveTalkTrack(qint64 preparationId, qint64 questionId, const QString &canonical, const QString &spoken)
 {
     const QString text = canonical.trimmed();
     if (questionId <= 0 || text.isEmpty())
         return false;
-    QSqlQuery owner(sql());
-    owner.prepare(QStringLiteral("SELECT preparation_id FROM questions WHERE id=?"));
+    auto database = sql();
+    QSqlQuery owner(database);
+    owner.prepare(QStringLiteral(
+        "SELECT a.id FROM questions q LEFT JOIN prepared_answers a ON a.question_id=q.id"
+        " WHERE q.id=? AND q.preparation_id=? AND q.tier='talk_track'"));
     owner.addBindValue(questionId);
+    owner.addBindValue(preparationId);
     if (!owner.exec() || !owner.next()) {
-        error_ = owner.lastError().text();
+        error_ = owner.lastError().isValid() ? owner.lastError().text()
+                                             : QStringLiteral("That talk-track question is no longer in this preparation.");
         return false;
     }
-    const qint64 preparationId = owner.value(0).toLongLong();
-    QSqlQuery clash(sql());
+    const qint64 answerId = owner.value(0).toLongLong();
+    owner.finish();
+    QSqlQuery clash(database);
     clash.prepare(QStringLiteral("SELECT id FROM questions WHERE preparation_id=? AND canonical=? AND id<>?"));
     clash.addBindValue(preparationId);
     clash.addBindValue(text);
@@ -1162,13 +1168,42 @@ bool Database::updateQuestionCanonical(qint64 questionId, const QString &canonic
         error_ = QStringLiteral("A question with that wording is already saved.");
         return false;
     }
-    QSqlQuery update(sql());
+    clash.finish();
+    if (!database.transaction()) {
+        error_ = database.lastError().text();
+        return false;
+    }
+    QSqlQuery update(database);
     update.prepare(QStringLiteral("UPDATE questions SET canonical=? WHERE id=?"));
     update.addBindValue(text);
     update.addBindValue(questionId);
     if (!update.exec()) {
         error_ = update.lastError().text();
+        database.rollback();
         return false;
+    }
+    const QString answer = textOrEmpty(spoken.trimmed());
+    if (answerId > 0) {
+        if (!updateAnswerText(answerId, answer, answer)) {
+            error_ = QStringLiteral("The answer could not be saved.");
+            database.rollback();
+            return false;
+        }
+    } else {
+        // Older blank talk-track questions may have no prepared answer row.
+        QSqlQuery insertAnswer(database);
+        insertAnswer.prepare(QStringLiteral(
+            "INSERT INTO prepared_answers(question_id, detailed, spoken, approved, version, updated_at)"
+            " VALUES(?, ?, ?, 0, 1, ?)"));
+        insertAnswer.addBindValue(questionId);
+        insertAnswer.addBindValue(answer);
+        insertAnswer.addBindValue(answer);
+        insertAnswer.addBindValue(nowIso());
+        if (!insertAnswer.exec()) {
+            error_ = insertAnswer.lastError().text();
+            database.rollback();
+            return false;
+        }
     }
     QSqlQuery drop(sql());
     drop.prepare(QStringLiteral("DELETE FROM questions_fts WHERE question_id=?"));
@@ -1179,6 +1214,11 @@ bool Database::updateQuestionCanonical(qint64 questionId, const QString &canonic
     insert.addBindValue(questionId);
     insert.addBindValue(text);
     insert.exec();
+    if (!database.commit()) {
+        error_ = database.lastError().text();
+        database.rollback();
+        return false;
+    }
     return true;
 }
 

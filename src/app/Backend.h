@@ -59,6 +59,8 @@ class Backend : public QObject {
     Q_PROPERTY(double matchConfirm READ matchConfirm NOTIFY settingsChanged)
     Q_PROPERTY(double matchGap READ matchGap NOTIFY settingsChanged)
     Q_PROPERTY(bool wordsmithBusy READ wordsmithBusy NOTIFY wordsmithChanged)
+    Q_PROPERTY(bool talkTrackDraftBusy READ talkTrackDraftBusy NOTIFY talkTrackDraftBusyChanged)
+    Q_PROPERTY(QString liveAnswerError READ liveAnswerError NOTIFY sessionChanged)
     Q_PROPERTY(QString wordsmithTarget READ wordsmithTarget NOTIFY wordsmithChanged)
     Q_PROPERTY(QString matchReason READ matchReason NOTIFY sessionChanged)
     Q_PROPERTY(QString retrievalTrace READ retrievalTrace NOTIFY sessionChanged)
@@ -167,6 +169,8 @@ public:
     double matchConfirm() const { return confirm_; }
     double matchGap() const { return gap_; }
     bool wordsmithBusy() const { return wordsmithBusy_; }
+    bool talkTrackDraftBusy() const { return talkTrackDraftBusy_; }
+    QString liveAnswerError() const { return liveAnswerError_; }
     QString wordsmithTarget() const { return wordsmithTarget_; }
     QString matchReason() const { return matchReason_; }
     QString retrievalTrace() const { return retrievalTrace_; }
@@ -251,6 +255,8 @@ public:
     Q_INVOKABLE void saveAnswer(qint64 answerId, const QString &spoken, const QString &detailed);
     Q_INVOKABLE void wordsmithAnswer(const QString &target, qint64 questionId, qint64 answerId, const QString &tier,
                                      const QString &question, const QString &answer, const QString &detailed);
+    Q_INVOKABLE void draftTalkTrackAnswer(const QString &question);
+    Q_INVOKABLE void retryLiveAnswer();
     Q_INVOKABLE void practiceAsk(const QString &question);
     Q_INVOKABLE void injectTranscript(const QString &text, bool finalSegment);
     Q_INVOKABLE void startSession(bool acknowledge);
@@ -279,6 +285,9 @@ signals:
     void undoChanged();
     void wordsmithChanged();
     void wordsmithFinished(const QString &target, const QString &answer);
+    void talkTrackDraftBusyChanged();
+    void talkTrackDraftChunk(const QString &chunk);
+    void talkTrackDraftFinished(const QString &answer, const QString &error);
 
 private:
     void setStatus(const QString &status);
@@ -294,6 +303,7 @@ private:
     void requestLiveEdit(const RetrievalHit &hit, const QString &utterance);
     qint64 ensureLibraryPreparation();
     void requestGenerated(const QString &utterance);
+    void watchLiveAnswer(const QString &token);
     void continueGeneration();
     void dispatchText(const QString &purpose, const QString &modelHint, const QString &instructions, const QString &input,
                       const QJsonObject &schema, int maxTokens, const std::function<void(CompletionResult)> &done,
@@ -377,6 +387,7 @@ private:
     QString lastUtterance_;
     QString generatedFor_;
     QString liveAnswer_;
+    QString liveAnswerError_;
     QString interpretedQuestion_;
     QString editedForUtterance_;
     qint64 libraryPreparationId_ = 0;
@@ -405,6 +416,7 @@ private:
     int matchSerial_ = 0;
     int wordsmithSerial_ = 0;
     bool wordsmithBusy_ = false;
+    bool talkTrackDraftBusy_ = false;
     QString wordsmithTarget_;
     int indexSerial_ = 0;
     QVector<float> lastQueryVector_;

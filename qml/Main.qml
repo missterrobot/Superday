@@ -978,7 +978,10 @@ ApplicationWindow {
                             font.pixelSize: Theme.fontBody
                             model: backend.chatgptModels
                             textRole: "name"
-                            onActivated: function(index) { backend.setPreference("chatgpt.model", backend.chatgptModels[index].slug) }
+                            valueRole: "slug"
+                            currentIndex: model.length ? indexOfValue(backend.preference("chatgpt.model", "")) : -1
+                            displayText: currentIndex < 0 ? "Select a ChatGPT model" : currentText
+                            onActivated: backend.setPreference("chatgpt.model", currentValue)
                         }
                     }
                     GlassCard {

@@ -404,6 +404,13 @@ Window {
                                 color: overlay.stateColor; font.bold: true; font.pixelSize: 13
                             }
                             Item { Layout.fillWidth: true }
+                            ToolButton {
+                                text: "Retry"
+                                visible: backend.liveAnswerError.length > 0 && backend.refinementEnabled && !backend.refining
+                                enabled: !backend.collecting && !backend.paused
+                                focusPolicy: Qt.NoFocus
+                                onClicked: backend.retryLiveAnswer()
+                            }
                             Label {
                                 text: !overlay.answer.length ? "" : backend.answerSource === "generated" ? "AI" :
                                     backend.answerSource === "edited" ? "Adapted" :
@@ -425,7 +432,8 @@ Window {
                                 width: answerPane.width - 10
                                 textFormat: TextEdit.PlainText
                                 text: overlay.answer || (overlay.answerState === "Unavailable" ?
-                                    (backend.refinementEnabled ? "No answer returned for this question." : "No bank match. Live refinement is off.") : "")
+                                    (backend.refinementEnabled ? backend.liveAnswerError || "No answer returned for this question."
+                                                               : "No bank match. Live refinement is off.") : "")
                                 color: overlay.answer.length ? Theme.text : Theme.muted
                                 font.pixelSize: overlay.answerFont + 1
                                 wrapMode: TextEdit.Wrap

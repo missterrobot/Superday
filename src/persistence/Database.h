@@ -92,7 +92,7 @@ public:
     QVariantList preparationsForProfile(qint64 profileId) const;
 
     qint64 upsertQuestion(const QuestionRecord &question);
-    bool updateQuestionCanonical(qint64 questionId, const QString &canonical);
+    bool saveTalkTrack(qint64 preparationId, qint64 questionId, const QString &canonical, const QString &spoken);
     bool deleteQuestion(qint64 questionId);
     bool setAnswerApproval(qint64 answerId, bool approved);
     bool updateAnswer(qint64 answerId, const QString &spoken, const QString &detailed, const QStringList &points);

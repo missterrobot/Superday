@@ -6,6 +6,7 @@
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QTcpServer>
+#include <QTimer>
 #include <functional>
 
 namespace ic {
@@ -23,6 +24,8 @@ struct ChatGptAccount {
 class ChatGptAuth : public QObject {
     Q_OBJECT
 public:
+    enum class InferenceMode { Standard, Live, Draft };
+
     explicit ChatGptAuth(QObject *parent = nullptr);
 
     void setHostId(const QString &hostId);
@@ -35,7 +38,8 @@ public:
     void listModels(const std::function<void(QList<QPair<QString, QString>>, QString)> &done);
     void infer(const QString &model, const QString &instructions, const QString &user,
                const std::function<void(const QString &chunk)> &onChunk,
-               const std::function<void(bool, QString, QString)> &done);
+               const std::function<void(bool, QString, QString)> &done,
+               InferenceMode mode = InferenceMode::Standard);
 
 signals:
     void accountChanged();
@@ -53,6 +57,7 @@ private:
 
     QNetworkAccessManager network_;
     QTcpServer server_;
+    QTimer callbackTimeout_;
     ChatGptAccount account_;
     QString hostId_;
     QString accessToken_;
@@ -64,6 +69,7 @@ private:
     QString pendingRedirect_;
     QString pendingClientId_;
     QDateTime accessExpires_;
+    QList<std::function<void(bool, QString)>> refreshWaiters_;
 };
 
 }  // namespace ic

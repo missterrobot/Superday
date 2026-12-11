@@ -127,16 +127,22 @@ void Backend::dispatchText(const QString &purpose, const QString &modelHint, con
             done(result);
             return;
         }
-        chatgpt_.infer(model, instructions + QStringLiteral("\nReturn one JSON object and no other text."), input, onChunk,
-                       [done, model](bool ok, const QString &text, const QString &error) {
+        const bool structured = !schema.isEmpty();
+        const auto mode = purpose == QStringLiteral("refinement") ? ChatGptAuth::InferenceMode::Live
+                                                                  : ChatGptAuth::InferenceMode::Standard;
+        chatgpt_.infer(model, structured ? instructions + QStringLiteral("\nReturn one JSON object and no other text.")
+                                        : instructions,
+                       input, onChunk, [done, model, structured](bool ok, const QString &text, const QString &error) {
                            CompletionResult result;
-                           const auto obj = extractJsonObject(text);
-                           result.ok = ok && !obj.isEmpty();
-                           result.text = result.ok ? QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact)) : text;
-                           result.error = result.ok ? QString() : error;
+                           const auto obj = structured && ok ? extractJsonObject(text) : QJsonObject{};
+                           result.ok = ok && (structured ? !obj.isEmpty() : !text.trimmed().isEmpty());
+                           result.text = result.ok && structured
+                               ? QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact)) : text;
+                           if (!result.ok)
+                               result.error = error.isEmpty() ? QStringLiteral("ChatGPT did not return a usable answer.") : error;
                            result.model = model;
                            done(result);
-                       });
+                       }, mode);
         return;
     }
     Q_UNUSED(maxTokens);
@@ -195,8 +201,10 @@ void Backend::applyAiPreset(const QString &preset)
 
 void Backend::signInWithChatGpt()
 {
+    chatgptStatus_ = QStringLiteral("Waiting for ChatGPT authorization in your browser…");
+    setStatus(chatgptStatus_);
+    emit settingsChanged();
     chatgpt_.startSignIn();
-    setStatus(QStringLiteral("A browser window should open for ChatGPT sign-in."));
 }
 
 void Backend::disconnectChatGpt()
@@ -210,20 +218,31 @@ void Backend::testChatGptInference()
     const QString model = preference(QStringLiteral("chatgpt.model"));
     chatgpt_.infer(model, QStringLiteral("Reply with exactly the word pong."), QStringLiteral("ping"), {},
                    [this](bool ok, const QString &text, const QString &error) {
-                       setStatus(ok ? QStringLiteral("ChatGPT inference returned: %1").arg(text.left(80)) : error);
+                       chatgptStatus_ = ok ? QStringLiteral("ChatGPT inference returned: %1").arg(text.left(80)) : error;
+                       setStatus(chatgptStatus_);
+                       emit settingsChanged();
                    });
 }
 
 void Backend::refreshChatGptModels()
 {
     chatgpt_.listModels([this](const QList<QPair<QString, QString>> &models, const QString &error) {
-        chatgptModels_.clear();
-        for (const auto &model : models) {
-            chatgptModels_.push_back(QVariantMap{{QStringLiteral("slug"), model.first},
-                                                 {QStringLiteral("name"), model.second}});
+        if (!error.isEmpty()) {
+            chatgptStatus_ = error;
+        } else {
+            chatgptModels_.clear();
+            const QString selected = preference(QStringLiteral("chatgpt.model"));
+            bool selectionAvailable = false;
+            for (const auto &model : models) {
+                chatgptModels_.push_back(QVariantMap{{QStringLiteral("slug"), model.first},
+                                                     {QStringLiteral("name"), model.second}});
+                selectionAvailable |= model.first == selected;
+            }
+            if (!models.isEmpty() && !selectionAvailable)
+                db_->setPreference(QStringLiteral("chatgpt.model"), models.first().first);
+            chatgptStatus_ = QStringLiteral("ChatGPT models loaded. You can now test inference.");
         }
-        if (!error.isEmpty())
-            setStatus(error);
+        setStatus(chatgptStatus_);
         emit settingsChanged();
     });
 }
@@ -854,6 +873,7 @@ void Backend::noteAudio(const QByteArray &pcm24k)
 void Backend::resetSpeech()
 {
     ++whisperSerial_;
+    ++matchSerial_;
     collecting_ = false;
     queuedWhisper_.clear();
     whisperSamples_.clear();

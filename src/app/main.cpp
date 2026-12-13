@@ -1,4 +1,5 @@
 #include "app/Backend.h"
+#include "platform/common/PlatformInfo.h"
 
 #include <QGuiApplication>
 #include <QIcon>
@@ -9,9 +10,14 @@
 int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
+    // Resolve the existing data directory before updating the public app identity.
     QGuiApplication::setApplicationName(QStringLiteral("Interview Copilot"));
     QGuiApplication::setOrganizationName(QStringLiteral("InterviewCopilot"));
-    QGuiApplication::setOrganizationDomain(QStringLiteral("interviewcopilot.local"));
+    ic::appDataDirectory();
+    QGuiApplication::setApplicationName(QStringLiteral("Superday"));
+    QGuiApplication::setApplicationDisplayName(QStringLiteral("Superday"));
+    QGuiApplication::setOrganizationName(QStringLiteral("Superday"));
+    QGuiApplication::setOrganizationDomain(QStringLiteral("superday.local"));
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     ic::Backend backend;
@@ -20,7 +26,7 @@ int main(int argc, char *argv[])
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] {
         QCoreApplication::exit(1);
     }, Qt::QueuedConnection);
-    engine.loadFromModule(QStringLiteral("InterviewCopilot"), QStringLiteral("Main"));
+    engine.loadFromModule(QStringLiteral("Superday"), QStringLiteral("Main"));
     if (engine.rootObjects().isEmpty())
         return 1;
     return app.exec();

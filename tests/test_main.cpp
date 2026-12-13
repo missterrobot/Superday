@@ -8,6 +8,7 @@
 #include "jobs/JobText.h"
 #include "jobs/UrlGuard.h"
 #include "persistence/Database.h"
+#include "platform/common/OverlayLayout.h"
 #include "retrieval/Retriever.h"
 #include "security/Redaction.h"
 #include "transcription/TranscriptReconciler.h"
@@ -32,13 +33,17 @@ private slots:
     void transcriptRevisions();
     void conversationReference();
     void questionEndpointPreservesSetup();
+    void recoversNewestUnansweredQuestion();
     void refinementConstraints();
     void audioBufferAndConvert();
     void secretsRedactedAndTranscriptDefault();
     void chatGptCallbackWaitsForMatchingBrowserRequest();
     void chatGptInferenceRequiresModel();
     void databaseDeletesProfile();
+    void interviewMaterialsAndSessionNotes();
+    void leftEdgeOverlayPlacement();
     void workspaceSeparatesProfilesResumesAndJobs();
+    void importedTalkTracksAreIndependent();
     void draftsCanBeSavedForBlankTalkTracks();
     void longRevolverQuestionMatchesItsOwnWording();
     void exampleQuestionsMatchParaphrases();
@@ -349,6 +354,30 @@ void CoreTests::conversationReference()
     QVERIFY(!ic::QuestionRecognizer::likelyQuestion(QStringLiteral("Thanks.")));
 }
 
+void CoreTests::recoversNewestUnansweredQuestion()
+{
+    const auto deal = QStringLiteral("Tell me about a deal you worked on. What was the investment thesis?");
+    const auto margin = QStringLiteral("What does gross margin measure?");
+    const QStringList twoQuestions{QStringLiteral("Moving on. Tell me about a deal you worked on."),
+                                   QStringLiteral("What was the investment thesis?"), margin};
+    QCOMPARE(ic::QuestionRecognizer::recoveryQuestions(twoQuestions), (QStringList{margin, deal}));
+    QCOMPARE(ic::QuestionRecognizer::recoveryQuestions(twoQuestions, {QStringLiteral("Okay, ") + margin}),
+             QStringList{deal});
+    QVERIFY(ic::QuestionRecognizer::recoveryQuestions(twoQuestions, {deal, margin}).isEmpty());
+
+    const QStringList revolver{QStringLiteral("The revolver is undrawn at close. The interest rate is 5%."),
+                               QStringLiteral("How do you calculate interest expense and what factors?"),
+                               QStringLiteral("Would influence it? Actually, the interest rate is 6%.")};
+    const auto recovered = ic::QuestionRecognizer::recoveryQuestions(revolver);
+    QCOMPARE(recovered, QStringList{QStringLiteral("The revolver is undrawn at close. The interest rate is 5%. "
+                                                   "How do you calculate interest expense and what factors "
+                                                   "Would influence it? Actually, the interest rate is 6%.")});
+    QVERIFY(ic::QuestionRecognizer::recoveryQuestions(revolver, {QString(recovered.front()).replace("6%", "7%")})
+                .contains(recovered.front()));
+    QVERIFY(ic::QuestionRecognizer::recoveryQuestions({QStringLiteral("That's interesting. What was the")}).isEmpty());
+    QVERIFY(ic::QuestionRecognizer::recoveryQuestions({QStringLiteral("Okay. Thanks so much.")}).isEmpty());
+}
+
 void CoreTests::questionEndpointPreservesSetup()
 {
     ic::QuestionTurn turn;
@@ -465,9 +494,11 @@ void CoreTests::audioBufferAndConvert()
     buffer.append(QByteArray(4, 'a'));
     buffer.append(QByteArray(4, 'b'));
     QCOMPARE(buffer.size(), 6);
+    const auto snapshot = buffer.snapshot();
     QCOMPARE(buffer.take(2), QByteArray(2, 'a'));
     buffer.clear();
     QCOMPARE(buffer.size(), 0);
+    QCOMPARE(snapshot, QByteArray("aabbbb"));
 }
 
 void CoreTests::secretsRedactedAndTranscriptDefault()
@@ -490,6 +521,66 @@ void CoreTests::secretsRedactedAndTranscriptDefault()
     QVERIFY(query.exec());
     QVERIFY(query.next());
     QCOMPARE(query.value(0).toInt(), 0);
+}
+
+void CoreTests::leftEdgeOverlayPlacement()
+{
+    const auto left = ic::overlayLayout(QRect(-1920, 40, 1920, 1039), 490);
+    QCOMPARE(left.question, QRect(-1920, 40, 490, 519));
+    QCOMPARE(left.notes, QRect(-1920, 559, 490, 520));
+    QCOMPARE(left.question.bottom() + 1, left.notes.top());
+    const auto narrow = ic::overlayLayout(QRect(1200, -900, 900, 900), 1300);
+    QCOMPARE(narrow.question, QRect(1200, -900, 900, 450));
+    QCOMPARE(narrow.notes, QRect(1200, -450, 900, 450));
+}
+
+void CoreTests::interviewMaterialsAndSessionNotes()
+{
+    QTemporaryDir dir;
+    const auto path = dir.filePath(QStringLiteral("notes.sqlite"));
+    ic::ExampleLoad demo;
+    const QStringList questions{"How is the team structured?", "How are decisions made?"};
+    {
+        ic::Database db(path);
+        demo = ic::loadExampleInterview(db, dir.path());
+        QVERIFY(demo.ok);
+        const auto other = db.createProfile("Other");
+        const auto job = db.insertJob({}, "Other firm", "Analyst", {}, {}, {}, "Other role", "{}");
+        QVERIFY(job > 0);
+        const auto original = db.questionsForPreparation(demo.preparationId).size();
+        QVERIFY(db.saveInterviewMaterials(demo.profileId, demo.jobId, "My intro", questions, "My outro"));
+        QVERIFY(db.interviewMaterials(other, demo.jobId).isEmpty());
+        QVERIFY(db.interviewMaterials(demo.profileId, job).isEmpty());
+        QCOMPARE(db.questionsForPreparation(demo.preparationId).size(), original);
+        const auto first = db.startSession(demo.preparationId, false);
+        QVERIFY(db.saveCallNotes(first, demo.profileId, demo.jobId, "Draft"));
+        QVERIFY(db.saveCallNotes(first, demo.profileId, demo.jobId, "First call\nFollow up"));
+        QVERIFY(db.finishSession(first));
+        const auto next = db.startSession(demo.preparationId, false);
+        QVERIFY(db.saveCallNotes(next, demo.profileId, demo.jobId, "Next call"));
+        QVERIFY(db.finishSession(next));
+        QVERIFY(db.callNotes(other, demo.jobId).isEmpty());
+        QVERIFY(db.callNotes(demo.profileId, job).isEmpty());
+        const auto bankOnly = db.startSession(demo.preparationId, false);
+        QVERIFY(db.saveCallNotes(bankOnly, 0, 0, "Unassigned"));
+        QCOMPARE(db.callNotes(0, 0).size(), 1);
+        QVERIFY(db.saveCallNotes(bankOnly, 0, 0, {}));
+        QVERIFY(db.callNotes(0, 0).isEmpty());
+    }
+    ic::Database db(path);
+    const auto saved = db.interviewMaterials(demo.profileId, demo.jobId);
+    QCOMPARE(saved["intro"].toString(), "My intro");
+    QCOMPARE(saved["questions"].toStringList(), questions);
+    QCOMPARE(saved["outro"].toString(), "My outro");
+    const auto calls = db.callNotes(demo.profileId, demo.jobId);
+    QCOMPARE(calls.size(), 2);
+    QCOMPARE(calls.first().toMap()["text"].toString(), "Next call");
+    QCOMPARE(calls.last().toMap()["text"].toString(), "First call\nFollow up");
+    QVERIFY(db.deleteCallNotes(calls.first().toMap()["id"].toLongLong()));
+    QCOMPARE(db.callNotes(demo.profileId, demo.jobId).size(), 1);
+    QVERIFY(db.deleteJob(demo.jobId));
+    QVERIFY(db.callNotes(demo.profileId, demo.jobId).isEmpty());
+    QVERIFY(db.interviewMaterials(demo.profileId, demo.jobId).isEmpty());
 }
 
 void CoreTests::databaseDeletesProfile()
@@ -583,6 +674,90 @@ void CoreTests::workspaceSeparatesProfilesResumesAndJobs()
     QCOMPARE(again.activeResumeId(profile), resumeA);
     QCOMPARE(again.jobs().size(), 2);
     QCOMPARE(again.compatiblePreparation(profile, resumeA, QStringLiteral("aaa"), jobA), prep);
+}
+
+void CoreTests::importedTalkTracksAreIndependent()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    ic::Database db(dir.filePath(QStringLiteral("t.sqlite")));
+    const qint64 profile = db.createProfile(QStringLiteral("Test candidate"));
+    const qint64 otherProfile = db.createProfile(QStringLiteral("Another candidate"));
+    const auto resume = db.insertResume(profile, QStringLiteral("Resume.txt"), QStringLiteral("txt"),
+                                        QStringLiteral("Synthetic experience"), {}, {}, QStringLiteral("aaa"),
+                                        QStringLiteral("extracted"));
+    QVERIFY(resume > 0);
+    const auto sourceJob = db.insertJob({}, QStringLiteral("Pantheon"), {}, {}, {}, {}, {}, {});
+    const auto targetJob = db.insertJob({}, QStringLiteral("Goldman Sachs"), {}, {}, {}, {}, {}, {});
+    const auto source = db.createPreparation(profile, sourceJob, 0, resume, QStringLiteral("aaa"));
+    QVERIFY(source > 0);
+
+    ic::QuestionRecord koki;
+    koki.preparationId = source;
+    koki.canonical = QStringLiteral("Walk me through Project Koki.");
+    koki.spoken = QStringLiteral("I focused on the underwriting for Pantheon.");
+    koki.detailed = QStringLiteral("Pantheon interview notes.");
+    koki.variants = {QStringLiteral("Tell me about Project Koki.")};
+    koki.talkingPoints = {QStringLiteral("Discuss underwriting.")};
+    koki.tier = QStringLiteral("talk_track");
+    koki.approved = true;
+    const auto kokiId = db.upsertQuestion(koki);
+    QVERIFY(kokiId > 0);
+
+    ic::QuestionRecord followUp;
+    followUp.preparationId = source;
+    followUp.canonical = QStringLiteral("What was the investment thesis?");
+    followUp.tier = QStringLiteral("talk_track");
+    const auto followUpId = db.upsertQuestion(followUp);
+    QVERIFY(followUpId > 0);
+    db.replaceFollowUps(source, {{kokiId, followUpId}});
+
+    ic::QuestionRecord backup;
+    backup.preparationId = source;
+    backup.canonical = QStringLiteral("What is IRR?");
+    backup.tier = QStringLiteral("library");
+    QVERIFY(db.upsertQuestion(backup) > 0);
+
+    const auto choices = db.talkTrackImportSources(profile, resume, targetJob);
+    QCOMPARE(choices.size(), 1);
+    QCOMPARE(choices.first().toMap().value(QStringLiteral("preparationId")).toLongLong(), source);
+    QCOMPARE(choices.first().toMap().value(QStringLiteral("questionCount")).toInt(), 2);
+    QVERIFY(db.talkTrackImportSources(otherProfile, resume, targetJob).isEmpty());
+    QVERIFY(!db.importTalkTrack(source, profile, resume, sourceJob).error.isEmpty());
+    QVERIFY(!db.importTalkTrack(source, otherProfile, resume, targetJob).error.isEmpty());
+
+    QSqlQuery trigger(db.sql());
+    QVERIFY(trigger.exec(QStringLiteral(
+        "CREATE TRIGGER stop_import BEFORE INSERT ON questions WHEN NEW.canonical='What was the investment thesis?'"
+        " BEGIN SELECT RAISE(ABORT, 'Synthetic write failure'); END")));
+    QVERIFY(!db.importTalkTrack(source, profile, resume, targetJob).error.isEmpty());
+    QCOMPARE(db.compatiblePreparation(profile, resume, QStringLiteral("aaa"), targetJob), qint64(0));
+    QVERIFY(trigger.exec(QStringLiteral("DROP TRIGGER stop_import")));
+
+    const auto imported = db.importTalkTrack(source, profile, resume, targetJob);
+    QVERIFY2(imported.error.isEmpty(), qPrintable(imported.error));
+    QCOMPARE(imported.copied, 2);
+    QCOMPARE(imported.skipped, 0);
+    const auto target = db.compatiblePreparation(profile, resume, QStringLiteral("aaa"), targetJob);
+    QVERIFY(target > 0 && target != source);
+    const auto copies = db.questionsForPreparation(target);
+    QCOMPARE(copies.size(), 2);
+    QVERIFY(copies.first().id != kokiId && copies.first().answerId != db.questionsForPreparation(source).first().answerId);
+    QCOMPARE(copies.first().spoken, koki.spoken);
+    QCOMPARE(copies.first().detailed, koki.detailed);
+    QCOMPARE(copies.first().variants, koki.variants);
+    QCOMPARE(copies.first().talkingPoints, koki.talkingPoints);
+    QVERIFY(copies.first().approved);
+    QCOMPARE(copies.last().parentIds, QVector<qint64>{copies.first().id});
+
+    const QString tailored = QStringLiteral("For Goldman, I would start with the value drivers.");
+    QVERIFY(db.saveTalkTrack(target, copies.first().id, koki.canonical.toUpper(), tailored));
+    const auto repeated = db.importTalkTrack(source, profile, resume, targetJob);
+    QVERIFY2(repeated.error.isEmpty(), qPrintable(repeated.error));
+    QCOMPARE(repeated.copied, 0);
+    QCOMPARE(repeated.skipped, 2);
+    QCOMPARE(db.questionsForPreparation(target).first().spoken, tailored);
+    QCOMPARE(db.questionsForPreparation(source).first().spoken, koki.spoken);
 }
 
 void CoreTests::longRevolverQuestionMatchesItsOwnWording()

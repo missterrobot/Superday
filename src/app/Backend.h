@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QWindow>
+
 #include <QFuture>
 #include <QSet>
 #include <QQueue>
@@ -7,6 +9,7 @@
 #include "ai/ChatGptAuth.h"
 #include "ai/OllamaClient.h"
 #include "ai/OpenAiClient.h"
+#include "audio/AudioConvert.h"
 #include "audio/WhisperEngine.h"
 #include "conversation/Conversation.h"
 #include "persistence/Database.h"
@@ -48,10 +51,15 @@ class Backend : public QObject {
     Q_PROPERTY(QString extractedText READ extractedText NOTIFY dataChanged)
     Q_PROPERTY(bool canGenerate READ canGenerate NOTIFY dataChanged)
     Q_PROPERTY(bool canPractice READ canPractice NOTIFY dataChanged)
+    Q_PROPERTY(QVariantMap liveMaterials READ liveMaterials NOTIFY liveMaterialsChanged)
+    Q_PROPERTY(QString noteSaveStatus READ noteSaveStatus NOTIFY noteSaveStatusChanged)
+    Q_PROPERTY(QString preparationProvider READ preparationProvider NOTIFY settingsChanged)
+    Q_PROPERTY(bool materialBusy READ materialBusy NOTIFY materialBusyChanged)
     Q_PROPERTY(bool canStartSession READ canStartSession NOTIFY dataChanged)
     Q_PROPERTY(QString chatgptStatus READ chatgptStatus NOTIFY settingsChanged)
     Q_PROPERTY(QString ollamaStatus READ ollamaStatus NOTIFY settingsChanged)
     Q_PROPERTY(QString whisperStatus READ whisperStatus NOTIFY settingsChanged)
+    Q_PROPERTY(bool whisperCudaBuilt READ whisperCudaBuilt CONSTANT)
     Q_PROPERTY(QString retrievalMode READ retrievalMode NOTIFY settingsChanged)
     Q_PROPERTY(QString meaningStatus READ meaningStatus NOTIFY settingsChanged)
     Q_PROPERTY(double matchLexical READ matchLexical NOTIFY settingsChanged)
@@ -70,6 +78,8 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList ollamaModels READ ollamaModels NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList ollamaOffers READ ollamaOffers NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList whisperOffers READ whisperOffers NOTIFY settingsChanged)
+    Q_PROPERTY(QStringList activeModelDownloads READ activeModelDownloads NOTIFY modelDownloadsChanged)
+    Q_PROPERTY(QVariantMap modelDownload READ modelDownload NOTIFY modelDownloadsChanged)
     Q_PROPERTY(QVariantList chatgptModels READ chatgptModels NOTIFY settingsChanged)
     Q_PROPERTY(QString sessionState READ sessionState NOTIFY sessionChanged)
     Q_PROPERTY(QString displayAnswerKey READ displayAnswerKey NOTIFY sessionChanged)
@@ -92,11 +102,18 @@ class Backend : public QObject {
     Q_PROPERTY(bool collecting READ collecting NOTIFY sessionChanged)
     Q_PROPERTY(bool transcribing READ transcribing NOTIFY sessionChanged)
     Q_PROPERTY(bool refinementEnabled READ refinementEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(bool liveGenerationEnabled READ liveGenerationEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(bool canRecoverQuestion READ canRecoverQuestion NOTIFY sessionChanged)
+    Q_PROPERTY(bool recoveringQuestion READ recoveringQuestion NOTIFY sessionChanged)
+    Q_PROPERTY(QString recoveryStatus READ recoveryStatus NOTIFY sessionChanged)
+    Q_PROPERTY(QStringList recoveredQuestions READ recoveredQuestions NOTIFY sessionChanged)
+    Q_PROPERTY(int recoveredQuestionIndex READ recoveredQuestionIndex NOTIFY sessionChanged)
     Q_PROPERTY(bool refining READ refining NOTIFY sessionChanged)
     Q_PROPERTY(float audioLevel READ audioLevel NOTIFY audioLevelChanged)
     Q_PROPERTY(QStringList audioDevices READ audioDevices NOTIFY audioDevicesChanged)
     Q_PROPERTY(QString audioDevice READ audioDevice NOTIFY audioDevicesChanged)
     Q_PROPERTY(QString platform READ platform CONSTANT)
+    Q_PROPERTY(bool overlayUsesWayland READ overlayUsesWayland CONSTANT)
     Q_PROPERTY(bool layerShellAvailable READ layerShellAvailable CONSTANT)
     Q_PROPERTY(QString apiKeyState READ apiKeyState NOTIFY settingsChanged)
     Q_PROPERTY(double estimatedSpend READ estimatedSpend NOTIFY settingsChanged)
@@ -106,8 +123,10 @@ class Backend : public QObject {
     Q_PROPERTY(QString examplePlayback READ examplePlayback NOTIFY sessionChanged)
     Q_PROPERTY(QString liveAnswer READ liveAnswer NOTIFY sessionChanged)
     Q_PROPERTY(QString interpretedQuestion READ interpretedQuestion NOTIFY sessionChanged)
-    Q_PROPERTY(QString questionBankPath READ questionBankPath NOTIFY dataChanged)
+    Q_PROPERTY(QStringList questionBankPaths READ questionBankPaths NOTIFY dataChanged)
     Q_PROPERTY(int questionBankCount READ questionBankCount NOTIFY dataChanged)
+    Q_PROPERTY(int workspaceQuestionCount READ workspaceQuestionCount NOTIFY dataChanged)
+    Q_PROPERTY(int searchableQuestionCount READ searchableQuestionCount NOTIFY dataChanged)
 
 public:
     explicit Backend(QObject *parent = nullptr);
@@ -158,10 +177,12 @@ public:
     QString audioDevice() const { return audioDevice_; }
     QString platform() const;
     bool layerShellAvailable() const;
+    bool overlayUsesWayland() const;
     QString apiKeyState() const;
     QString chatgptStatus() const { return chatgptStatus_; }
     QString ollamaStatus() const { return ollamaStatus_; }
     QString whisperStatus() const { return whisperStatus_; }
+    bool whisperCudaBuilt() const { return WhisperEngine::cudaBuilt(); }
     QString retrievalMode() const;
     QString meaningStatus() const { return meaningStatus_; }
     double matchLexical() const { return lexicalWeight_; }
@@ -180,6 +201,8 @@ public:
     QVariantList ollamaModels() const { return ollamaModels_; }
     QVariantList ollamaOffers() const;
     QVariantList whisperOffers() const;
+    QStringList activeModelDownloads() const;
+    QVariantMap modelDownload() const;
     QVariantList chatgptModels() const { return chatgptModels_; }
     double estimatedSpend() const;
     bool overlayOpen() const { return overlayOpen_; }
@@ -188,8 +211,10 @@ public:
     QString examplePlayback() const { return examplePlayback_; }
     QString liveAnswer() const { return liveAnswer_; }
     QString interpretedQuestion() const { return interpretedQuestion_; }
-    QString questionBankPath() const;
+    QStringList questionBankPaths() const;
     int questionBankCount() const { return libraryQuestionCount_; }
+    int workspaceQuestionCount() const { return searchableQuestionCount() - libraryQuestionCount_; }
+    int searchableQuestionCount() const { return int(activeQuestions_.size()); }
     QString recognizedQuestion() const { return recognizedQuestion_; }
     QString predictedQuestion() const { return predictedQuestion_; }
     QString questionStatus() const { return questionStatus_; }
@@ -198,6 +223,12 @@ public:
     bool collecting() const { return collecting_; }
     bool transcribing() const { return transcribing_; }
     bool refinementEnabled() const;
+    bool liveGenerationEnabled() const;
+    bool canRecoverQuestion() const;
+    bool recoveringQuestion() const { return recoveringQuestion_; }
+    QString recoveryStatus() const { return recoveryStatus_; }
+    QStringList recoveredQuestions() const { return recoveredQuestions_; }
+    int recoveredQuestionIndex() const { return recoveredQuestionIndex_; }
 
     Q_INVOKABLE bool createProfile(const QString &name);
     Q_INVOKABLE bool renameProfile(const QString &name);
@@ -217,6 +248,8 @@ public:
     Q_INVOKABLE void openJobUrl();
     Q_INVOKABLE void generatePreparation(int talkTrackCount, int libraryCount);
     Q_INVOKABLE bool addTalkTrackQuestion(const QString &canonical, const QString &spoken);
+    Q_INVOKABLE QVariantList talkTrackImportSources() const;
+    Q_INVOKABLE bool importTalkTrack(qint64 sourcePreparationId);
     Q_INVOKABLE bool saveTalkTrack(qint64 questionId, const QString &canonical, const QString &spoken);
     Q_INVOKABLE bool deleteTalkTrackQuestion(qint64 questionId);
     Q_INVOKABLE bool undoDeleteTalkTrack();
@@ -227,7 +260,7 @@ public:
     Q_INVOKABLE void testChatGptInference();
     Q_INVOKABLE void refreshChatGptModels();
     Q_INVOKABLE void detectOllama();
-    Q_INVOKABLE void refreshOllamaModels();
+    Q_INVOKABLE void refreshOllamaModels(bool announce = true);
     Q_INVOKABLE void testOllamaGeneration();
     Q_INVOKABLE void testOllamaEmbedding();
     Q_INVOKABLE void pullOllamaModel(const QString &model);
@@ -237,8 +270,8 @@ public:
     Q_INVOKABLE void importWhisperModel(const QString &path);
     Q_INVOKABLE void chooseResumeFile();
     Q_INVOKABLE void chooseWhisperFile();
-    Q_INVOKABLE void chooseQuestionBankFile();
-    Q_INVOKABLE void setQuestionBankPath(const QString &path);
+    Q_INVOKABLE void addQuestionBankFiles(const QList<QUrl> &files);
+    Q_INVOKABLE void removeQuestionBankFile(const QString &path);
     Q_INVOKABLE void refreshQuestionBank();
     Q_INVOKABLE void loadWhisperModel();
     Q_INVOKABLE QStringList whisperCatalog() const;
@@ -252,18 +285,34 @@ public:
     Q_INVOKABLE QString exampleRecordingPath() const;
     Q_INVOKABLE void cancelGeneration();
     Q_INVOKABLE void approveAnswer(qint64 answerId, bool approved);
-    Q_INVOKABLE void saveAnswer(qint64 answerId, const QString &spoken, const QString &detailed);
-    Q_INVOKABLE void wordsmithAnswer(const QString &target, qint64 questionId, qint64 answerId, const QString &tier,
-                                     const QString &question, const QString &answer, const QString &detailed);
+    Q_INVOKABLE bool saveAnswer(qint64 answerId, const QString &spoken, const QString &detailed);
+    Q_INVOKABLE void wordsmithAnswer(const QString &target, const QString &question, const QString &answer);
     Q_INVOKABLE void draftTalkTrackAnswer(const QString &question);
     Q_INVOKABLE void retryLiveAnswer();
+    Q_INVOKABLE void recoverRecentQuestion();
+    Q_INVOKABLE void chooseRecoveredQuestion(int index);
     Q_INVOKABLE void practiceAsk(const QString &question);
     Q_INVOKABLE void injectTranscript(const QString &text, bool finalSegment);
+    QVariantMap liveMaterials() const { return liveMaterials_; }
+    QString noteSaveStatus() const { return noteSaveStatus_; }
+    QString preparationProvider() const { return preference(QStringLiteral("ai.preparation"), QStringLiteral("openai")); }
+    bool materialBusy() const { return materialBusy_; }
+    Q_INVOKABLE QVariantMap interviewMaterials() const;
+    Q_INVOKABLE bool saveInterviewMaterials(const QString &intro, const QStringList &questions, const QString &outro);
+    Q_INVOKABLE void draftMaterial(const QString &section, const QString &draft, bool polish);
+    Q_INVOKABLE void editCallNotes(const QString &text);
+    Q_INVOKABLE void flushCallNotes();
+    Q_INVOKABLE QVariantList callHistory(const QString &scope = {}) const;
+    Q_INVOKABLE void deleteCallNotes(qint64 id);
+    Q_INVOKABLE void showNotes() { emit notesRequested(); }
     Q_INVOKABLE void startSession(bool acknowledge);
     Q_INVOKABLE void stopSession();
     Q_INVOKABLE void togglePause();
     Q_INVOKABLE void setRefinementEnabled(bool enabled);
+    Q_INVOKABLE void snapOverlays(QWindow *question, QWindow *notes, const QString &screenName);
     Q_INVOKABLE QVariantList displayScreens() const;
+    Q_INVOKABLE bool setOverlayBlur(QWindow *window, bool enabled, const QRect &area, int cornerRadius);
+    Q_INVOKABLE void setOverlayKeepAbove(QWindow *window, bool enabled);
     Q_INVOKABLE void pinAnswer();
     Q_INVOKABLE void resetQuestion();
     Q_INVOKABLE void saveApiKey(const QString &key, bool sessionOnly);
@@ -278,10 +327,19 @@ signals:
     void pageChanged();
     void statusChanged();
     void dataChanged();
+    void liveMaterialsChanged();
+    void materialBusyChanged();
+    void materialReady(const QString &section, const QStringList &suggestions, const QString &error);
+    void noteSaveStatusChanged();
+    void callHistoryChanged();
+    void notesRequested();
     void sessionChanged();
     void audioLevelChanged();
     void audioDevicesChanged();
     void settingsChanged();
+    void overlayPlacementFinished(QWindow *notes, const QString &error);
+    void overlayKeepAboveFinished(QWindow *window, bool known, bool enabled, const QString &error);
+    void modelDownloadsChanged();
     void undoChanged();
     void wordsmithChanged();
     void wordsmithFinished(const QString &target, const QString &answer);
@@ -291,9 +349,13 @@ signals:
 
 private:
     void setStatus(const QString &status);
+    bool beginModelDownload(const QString &key, const QString &name, bool perLayer);
+    void updateModelDownload(const QString &key, qint64 bytes, qint64 total, const QString &stage = {});
+    void finishModelDownload(const QString &key, bool success);
     void reloadQuestions();
-    void handleUtterance(const QString &text, bool commit);
-    void applyUtterance(const QString &text, bool commit, const QVector<float> &queryEmbedding, bool allowModel);
+    void handleUtterance(const QString &text, bool commit, qint64 endSample = -1);
+    void applyUtterance(const QString &text, bool commit, const QVector<float> &queryEmbedding, bool allowModel,
+                        bool recovered = false, qint64 endSample = -1);
     void applyMatchTuning();
     void indexQuestionMeanings();
     bool wantsSemanticMatch() const;
@@ -302,6 +364,7 @@ private:
     void queueWhisperWindow(bool endpoint);
     void requestLiveEdit(const RetrievalHit &hit, const QString &utterance);
     qint64 ensureLibraryPreparation();
+    void importQuestionBank(const QStringList &paths);
     void requestGenerated(const QString &utterance);
     void watchLiveAnswer(const QString &token);
     void continueGeneration();
@@ -312,7 +375,11 @@ private:
     bool providerReady(const QString &purpose, QString *message) const;
     void noteAudio(const QByteArray &pcm24k);
     void appendWhisperPcm(const QByteArray &mono16);
+    bool prepareWhisperModel();
     void transcribeWindow();
+    void transcribeRecovery();
+    void resetRecovery();
+    void rememberAnsweredQuestion();
     void publishHeard(const QString &text);
     void chooseLocalFile(const QString &title, const QString &directory, const QString &filter,
                          const std::function<void(const QString &)> &apply);
@@ -356,6 +423,14 @@ private:
     QProcess *previewProcess_ = nullptr;
     qint64 previewToken_ = 0;
     qint64 sessionId_ = 0;
+    qint64 callProfile_ = 0;
+    qint64 callJob_ = 0;
+    QVariantMap liveMaterials_;
+    bool materialBusy_ = false;
+    QTimer noteTimer_;
+    QString noteSaveStatus_;
+    QString callText_;
+    qint64 pendingNoteSession_ = 0;
     QString sessionState_ = QStringLiteral("ready");
     QString liveQuestion_;
     QString confirmedQuestion_;
@@ -392,6 +467,7 @@ private:
     QString editedForUtterance_;
     qint64 libraryPreparationId_ = 0;
     int libraryQuestionCount_ = 0;
+    QVector<QuestionRecord> activeQuestions_;
     int remoteSilenceBytes_ = 0;
     bool refining_ = false;
     float audioLevel_ = 0;
@@ -405,6 +481,16 @@ private:
     QString chatgptStatus_ = QStringLiteral("Not signed in");
     QString ollamaStatus_ = QStringLiteral("Not checked");
     QString whisperStatus_ = QStringLiteral("No model loaded");
+    struct ModelDownload {
+        QString key;
+        QString name;
+        bool perLayer;
+        double progress = -1.0;
+        QString stage;
+    };
+    QList<ModelDownload> modelDownloads_;
+    QString completedModelDownload_;
+    QTimer modelDownloadCompletionTimer_;
     QString whisperPrompt_;
     QString matchReason_;
     QString retrievalTrace_;
@@ -430,8 +516,25 @@ private:
     int whisperSerial_ = 0;
     int silenceMs_ = 0;
     bool utteranceClosed_ = false;
-    struct WhisperWindow { QVector<float> samples; bool endpoint; };
+    struct WhisperWindow { QVector<float> samples; bool endpoint; qint64 endSample; };
     QQueue<WhisperWindow> queuedWhisper_;
+    AudioBuffer recentAudio_{15 * 16000 * 2};
+    qint64 audioSamplesSeen_ = 0;
+    qint64 recoverySnapshotEnd_ = 0;
+    qint64 recoveredThrough_ = -1;
+    qint64 liveQuestionEndSample_ = -1;
+    int liveTurnRevision_ = 0;
+    int recoveryTurnRevision_ = 0;
+    int recoverySerial_ = 0;
+    bool recoveringQuestion_ = false;
+    QByteArray pendingRecoveryAudio_;
+    using RecoveryDecode = QPair<QStringList, QString>;
+    QFuture<RecoveryDecode> recoveryFuture_;
+    QString recoveryStatus_;
+    ConversationState recoveryContext_;
+    QStringList recoveredQuestions_;
+    int recoveredQuestionIndex_ = -1;
+    QStringList answeredQuestions_;
     QString accumulatedTranscript_;
     int talkTrackTarget_ = 30;
     int libraryTarget_ = 300;

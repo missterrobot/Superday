@@ -1,9 +1,12 @@
 #include "persistence/Database.h"
 
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <cstring>
 
 #include <QList>
+#include <QSet>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -91,6 +94,14 @@ CREATE TABLE IF NOT EXISTS job_profiles (
     retrieved_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS interview_materials (
+    profile_id INTEGER NOT NULL REFERENCES candidate_profiles(id) ON DELETE CASCADE,
+    job_id INTEGER NOT NULL REFERENCES job_profiles(id) ON DELETE CASCADE,
+    intro TEXT NOT NULL,
+    questions_json TEXT NOT NULL,
+    outro TEXT NOT NULL,
+    PRIMARY KEY(profile_id, job_id)
+);
 CREATE TABLE IF NOT EXISTS interview_preparations (
     id INTEGER PRIMARY KEY,
     profile_id INTEGER NOT NULL,
@@ -171,6 +182,13 @@ CREATE TABLE IF NOT EXISTS conversation_sessions (
     state TEXT NOT NULL,
     retain_transcript INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS call_notes (
+    session_id INTEGER PRIMARY KEY REFERENCES conversation_sessions(id) ON DELETE CASCADE,
+    profile_id INTEGER REFERENCES candidate_profiles(id) ON DELETE CASCADE,
+    job_id INTEGER REFERENCES job_profiles(id) ON DELETE CASCADE,
+    body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS call_notes_workspace ON call_notes(profile_id, job_id, session_id);
 CREATE TABLE IF NOT EXISTS transcript_segments (
     id INTEGER PRIMARY KEY,
     session_id INTEGER NOT NULL,
@@ -411,6 +429,12 @@ bool Database::migrate()
     version.prepare(QStringLiteral("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(2, ?)"));
     version.addBindValue(nowIso());
     version.exec();
+    version.prepare(QStringLiteral("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(3, ?)"));
+    version.addBindValue(nowIso());
+    if (!version.exec()) {
+        error_ = version.lastError().text();
+        return false;
+    }
     return true;
 }
 
@@ -909,6 +933,38 @@ bool Database::deleteJob(qint64 id)
     return q.exec();
 }
 
+QVariantMap Database::interviewMaterials(qint64 profileId, qint64 jobId) const
+{
+    QSqlQuery q(sql());
+    q.prepare(QStringLiteral("SELECT intro, questions_json, outro FROM interview_materials WHERE profile_id=? AND job_id=?"));
+    q.addBindValue(profileId);
+    q.addBindValue(jobId);
+    if (!q.exec() || !q.next())
+        return {};
+    return {{QStringLiteral("intro"), q.value(0)},
+            {QStringLiteral("questions"), QJsonDocument::fromJson(q.value(1).toByteArray()).array().toVariantList()},
+            {QStringLiteral("outro"), q.value(2)}};
+}
+
+bool Database::saveInterviewMaterials(qint64 profileId, qint64 jobId, const QString &intro,
+                                      const QStringList &questions, const QString &outro)
+{
+    QSqlQuery q(sql());
+    q.prepare(QStringLiteral(
+        "INSERT INTO interview_materials(profile_id, job_id, intro, questions_json, outro) VALUES(?,?,?,?,?) "
+        "ON CONFLICT(profile_id,job_id) DO UPDATE SET intro=excluded.intro, "
+        "questions_json=excluded.questions_json, outro=excluded.outro"));
+    q.addBindValue(profileId);
+    q.addBindValue(jobId);
+    q.addBindValue(textOrEmpty(intro));
+    q.addBindValue(QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(questions)).toJson(QJsonDocument::Compact)));
+    q.addBindValue(textOrEmpty(outro));
+    if (q.exec())
+        return true;
+    error_ = q.lastError().text();
+    return false;
+}
+
 qint64 Database::createPreparation(qint64 profileId, qint64 jobId, int targetLibrarySize, qint64 resumeId,
                                    const QString &resumeChecksum, const QString &jobRevision)
 {
@@ -1010,26 +1066,156 @@ QVariantList Database::preparationsForProfile(qint64 profileId) const
     return out;
 }
 
+QVariantList Database::talkTrackImportSources(qint64 profileId, qint64 resumeId, qint64 destinationJobId) const
+{
+    QSqlQuery q(sql());
+    q.prepare(QStringLiteral(
+        "SELECT j.id, j.company, j.title, p.id, count(q.id)"
+        " FROM interview_preparations p JOIN job_profiles j ON j.id=p.job_id"
+        " JOIN questions q ON q.preparation_id=p.id AND q.tier='talk_track'"
+        " WHERE p.profile_id=? AND j.id<>? GROUP BY p.id"
+        " ORDER BY j.company COLLATE NOCASE, j.title COLLATE NOCASE, j.id, (p.resume_id=?) DESC, p.id DESC"));
+    q.addBindValue(profileId);
+    q.addBindValue(destinationJobId);
+    q.addBindValue(resumeId);
+    QVariantList sources;
+    if (!q.exec())
+        return sources;
+
+    // Offer one saved talk track per opportunity. Prefer the active resume when it has questions.
+    qint64 previousJob = 0;
+    while (q.next()) {
+        const qint64 jobId = q.value(0).toLongLong();
+        if (jobId == previousJob)
+            continue;
+        previousJob = jobId;
+        sources.push_back(QVariantMap{
+            {QStringLiteral("company"), q.value(1)},
+            {QStringLiteral("title"), q.value(2)},
+            {QStringLiteral("preparationId"), q.value(3)},
+            {QStringLiteral("questionCount"), q.value(4)},
+        });
+    }
+    return sources;
+}
+
+TalkTrackImportResult Database::importTalkTrack(qint64 sourcePreparationId, qint64 profileId, qint64 resumeId,
+                                               qint64 destinationJobId)
+{
+    auto database = sql();
+    if (!database.transaction())
+        return {.error = database.lastError().text()};
+    const auto cancel = [&database](const QString &error) {
+        database.rollback();
+        return TalkTrackImportResult{.error = error};
+    };
+
+    const auto source = preparation(sourcePreparationId);
+    const qint64 sourceJobId = source.value(QStringLiteral("jobId")).toLongLong();
+    if (source.value(QStringLiteral("profileId")).toLongLong() != profileId || sourceJobId <= 0
+        || sourceJobId == destinationJobId || job(sourceJobId).isEmpty())
+        return cancel(QStringLiteral("Choose a saved talk track from another opportunity for this candidate."));
+
+    const auto targetJob = job(destinationJobId);
+    const auto targetResume = resume(resumeId);
+    const QString checksum = targetResume.value(QStringLiteral("checksum")).toString();
+    if (targetResume.value(QStringLiteral("profileId")).toLongLong() != profileId || checksum.isEmpty()
+        || targetJob.isEmpty())
+        return cancel(QStringLiteral("Choose a candidate, resume, and opportunity to import into."));
+
+    qint64 targetId = compatiblePreparation(profileId, resumeId, checksum, destinationJobId);
+    const auto questionKey = [](const QString &question) { return question.simplified().toCaseFolded(); };
+    QHash<QString, qint64> existingQuestions;
+    if (targetId > 0) {
+        const auto rows = questionsForPreparation(targetId);
+        for (const auto &row : rows)
+            existingQuestions.insert(questionKey(row.canonical), row.id);
+    }
+
+    const auto sourceQuestions = questionsForPreparation(sourcePreparationId);
+    QHash<qint64, qint64> destinationIds;
+    QSet<qint64> copiedIds;
+    TalkTrackImportResult result;
+    for (const auto &question : sourceQuestions) {
+        if (question.tier != QStringLiteral("talk_track"))
+            continue;
+        const QString key = questionKey(question.canonical);
+        const qint64 existingId = existingQuestions.value(key);
+        if (existingId > 0) {
+            destinationIds.insert(question.id, existingId);
+            ++result.skipped;
+            continue;
+        }
+        if (targetId == 0) {
+            targetId = createPreparation(profileId, destinationJobId, 0, resumeId, checksum,
+                                         targetJob.value(QStringLiteral("updatedAt")).toString());
+            if (targetId <= 0)
+                return cancel(QStringLiteral("The destination preparation could not be created."));
+        }
+        auto copy = question;
+        copy.preparationId = targetId;
+        const qint64 id = upsertQuestion(copy);
+        if (id <= 0)
+            return cancel(QStringLiteral("A talk-track question could not be saved. The import was rolled back."));
+        existingQuestions.insert(key, id);
+        destinationIds.insert(question.id, id);
+        copiedIds.insert(question.id);
+        ++result.copied;
+    }
+    if (destinationIds.isEmpty())
+        return cancel(QStringLiteral("That opportunity has no saved talk-track questions."));
+
+    QSqlQuery followUp(database);
+    followUp.prepare(QStringLiteral(
+        "INSERT INTO follow_up_relationships(preparation_id, parent_question_id, child_question_id) VALUES(?, ?, ?)"));
+    for (const auto &question : sourceQuestions) {
+        if (!copiedIds.contains(question.id))
+            continue;
+        const qint64 childId = destinationIds.value(question.id);
+        for (const qint64 parent : question.parentIds) {
+            const qint64 parentId = destinationIds.value(parent);
+            if (parentId == 0 || parentId == childId)
+                continue;
+            followUp.bindValue(0, targetId);
+            followUp.bindValue(1, parentId);
+            followUp.bindValue(2, childId);
+            if (!followUp.exec())
+                return cancel(QStringLiteral("A talk-track follow-up could not be saved. The import was rolled back."));
+        }
+    }
+    if (!database.commit())
+        return cancel(database.lastError().text());
+    return result;
+}
+
 qint64 Database::upsertQuestion(const QuestionRecord &question)
 {
+    const auto execute = [this](QSqlQuery &query) {
+        if (query.exec())
+            return true;
+        error_ = query.lastError().text();
+        return false;
+    };
     QSqlQuery q(sql());
     q.prepare(QStringLiteral("SELECT id FROM questions WHERE preparation_id=? AND canonical=?"));
     q.addBindValue(question.preparationId);
     q.addBindValue(question.canonical.trimmed());
-    q.exec();
+    if (!execute(q))
+        return 0;
     qint64 questionId = 0;
     if (q.next()) {
         questionId = q.value(0).toLongLong();
         QSqlQuery u(sql());
         u.prepare(QStringLiteral(
             "UPDATE questions SET intent=?, category=?, tier=?, confidence=?, needs_more_info=? WHERE id=?"));
-        u.addBindValue(question.intent);
-        u.addBindValue(question.category);
+        u.addBindValue(textOrEmpty(question.intent));
+        u.addBindValue(textOrEmpty(question.category));
         u.addBindValue(question.tier);
         u.addBindValue(question.confidence);
         u.addBindValue(question.needsMoreInfo ? 1 : 0);
         u.addBindValue(questionId);
-        u.exec();
+        if (!execute(u))
+            return 0;
     } else {
         QSqlQuery ins(sql());
         ins.prepare(QStringLiteral(
@@ -1037,22 +1223,21 @@ qint64 Database::upsertQuestion(const QuestionRecord &question)
             " VALUES(?, ?, ?, ?, ?, ?, ?)"));
         ins.addBindValue(question.preparationId);
         ins.addBindValue(question.canonical.trimmed());
-        ins.addBindValue(question.intent);
-        ins.addBindValue(question.category);
+        ins.addBindValue(textOrEmpty(question.intent));
+        ins.addBindValue(textOrEmpty(question.category));
         ins.addBindValue(question.tier);
         ins.addBindValue(question.confidence);
         ins.addBindValue(question.needsMoreInfo ? 1 : 0);
-        if (!ins.exec()) {
-            error_ = ins.lastError().text();
+        if (!execute(ins))
             return 0;
-        }
         questionId = ins.lastInsertId().toLongLong();
     }
 
     QSqlQuery delVar(sql());
     delVar.prepare(QStringLiteral("DELETE FROM question_variants WHERE question_id=?"));
     delVar.addBindValue(questionId);
-    delVar.exec();
+    if (!execute(delVar))
+        return 0;
     for (const auto &phrasing : question.variants) {
         if (phrasing.trimmed().isEmpty())
             continue;
@@ -1060,13 +1245,15 @@ qint64 Database::upsertQuestion(const QuestionRecord &question)
         variant.prepare(QStringLiteral("INSERT INTO question_variants(question_id, phrasing) VALUES(?, ?)"));
         variant.addBindValue(questionId);
         variant.addBindValue(phrasing.trimmed());
-        variant.exec();
+        if (!execute(variant))
+            return 0;
     }
 
     QSqlQuery ftsDel(sql());
     ftsDel.prepare(QStringLiteral("DELETE FROM questions_fts WHERE question_id=?"));
     ftsDel.addBindValue(questionId);
-    ftsDel.exec();
+    if (!execute(ftsDel))
+        return 0;
 
     QString body = question.canonical;
     for (const auto &point : question.talkingPoints)
@@ -1075,7 +1262,8 @@ qint64 Database::upsertQuestion(const QuestionRecord &question)
     QSqlQuery ans(sql());
     ans.prepare(QStringLiteral("SELECT id, version, approved FROM prepared_answers WHERE question_id=?"));
     ans.addBindValue(questionId);
-    ans.exec();
+    if (!execute(ans))
+        return 0;
     qint64 answerId = 0;
     int version = 1;
     int approved = question.approved ? 1 : 0;
@@ -1090,7 +1278,8 @@ qint64 Database::upsertQuestion(const QuestionRecord &question)
             " SELECT id, detailed, spoken, version, ? FROM prepared_answers WHERE id=?"));
         hist.addBindValue(nowIso());
         hist.addBindValue(answerId);
-        hist.exec();
+        if (!execute(hist))
+            return 0;
         QSqlQuery upd(sql());
         upd.prepare(QStringLiteral(
             "UPDATE prepared_answers SET detailed=?, spoken=?, approved=?, version=?, updated_at=? WHERE id=?"));
@@ -1100,11 +1289,13 @@ qint64 Database::upsertQuestion(const QuestionRecord &question)
         upd.addBindValue(version);
         upd.addBindValue(nowIso());
         upd.addBindValue(answerId);
-        upd.exec();
+        if (!execute(upd))
+            return 0;
         QSqlQuery dp(sql());
         dp.prepare(QStringLiteral("DELETE FROM talking_points WHERE answer_id=?"));
         dp.addBindValue(answerId);
-        dp.exec();
+        if (!execute(dp))
+            return 0;
     } else {
         QSqlQuery insA(sql());
         insA.prepare(QStringLiteral(
@@ -1115,7 +1306,8 @@ qint64 Database::upsertQuestion(const QuestionRecord &question)
         insA.addBindValue(textOrEmpty(question.spoken));
         insA.addBindValue(approved);
         insA.addBindValue(nowIso());
-        insA.exec();
+        if (!execute(insA))
+            return 0;
         answerId = insA.lastInsertId().toLongLong();
     }
     int pos = 0;
@@ -1125,14 +1317,16 @@ qint64 Database::upsertQuestion(const QuestionRecord &question)
         tp.addBindValue(answerId);
         tp.addBindValue(pos++);
         tp.addBindValue(point);
-        tp.exec();
+        if (!execute(tp))
+            return 0;
         body += QLatin1Char('\n') + point;
     }
     QSqlQuery fts(sql());
     fts.prepare(QStringLiteral("INSERT INTO questions_fts(question_id, body) VALUES(?, ?)"));
     fts.addBindValue(questionId);
     fts.addBindValue(body);
-    fts.exec();
+    if (!execute(fts))
+        return 0;
     return questionId;
 }
 
@@ -1144,7 +1338,7 @@ bool Database::saveTalkTrack(qint64 preparationId, qint64 questionId, const QStr
     auto database = sql();
     QSqlQuery owner(database);
     owner.prepare(QStringLiteral(
-        "SELECT a.id FROM questions q LEFT JOIN prepared_answers a ON a.question_id=q.id"
+        "SELECT a.id, q.canonical FROM questions q LEFT JOIN prepared_answers a ON a.question_id=q.id"
         " WHERE q.id=? AND q.preparation_id=? AND q.tier='talk_track'"));
     owner.addBindValue(questionId);
     owner.addBindValue(preparationId);
@@ -1154,6 +1348,7 @@ bool Database::saveTalkTrack(qint64 preparationId, qint64 questionId, const QStr
         return false;
     }
     const qint64 answerId = owner.value(0).toLongLong();
+    const bool wordingChanged = owner.value(1).toString() != text;
     owner.finish();
     QSqlQuery clash(database);
     clash.prepare(QStringLiteral("SELECT id FROM questions WHERE preparation_id=? AND canonical=? AND id<>?"));
@@ -1181,6 +1376,16 @@ bool Database::saveTalkTrack(qint64 preparationId, qint64 questionId, const QStr
         error_ = update.lastError().text();
         database.rollback();
         return false;
+    }
+    if (wordingChanged) {
+        QSqlQuery clearEmbedding(database);
+        clearEmbedding.prepare(QStringLiteral("DELETE FROM embedding_records WHERE question_id=?"));
+        clearEmbedding.addBindValue(questionId);
+        if (!clearEmbedding.exec()) {
+            error_ = clearEmbedding.lastError().text();
+            database.rollback();
+            return false;
+        }
     }
     const QString answer = textOrEmpty(spoken.trimmed());
     if (answerId > 0) {
@@ -1385,6 +1590,7 @@ bool Database::deleteQuestion(qint64 questionId)
 
 bool Database::retainQuestions(qint64 preparationId, const QVector<qint64> &keepIds)
 {
+    const QSet<qint64> keep(keepIds.cbegin(), keepIds.cend());
     QVector<qint64> drop;
     QSqlQuery q(sql());
     q.prepare(QStringLiteral("SELECT id FROM questions WHERE preparation_id=?"));
@@ -1393,7 +1599,7 @@ bool Database::retainQuestions(qint64 preparationId, const QVector<qint64> &keep
         return false;
     while (q.next()) {
         const qint64 id = q.value(0).toLongLong();
-        if (!keepIds.contains(id))
+        if (!keep.contains(id))
             drop.push_back(id);
     }
     for (qint64 id : drop) {
@@ -1455,14 +1661,14 @@ QHash<qint64, QVector<float>> Database::embeddings(const QString &model) const
     return out;
 }
 
-void Database::setPreference(const QString &key, const QString &value)
+bool Database::setPreference(const QString &key, const QString &value)
 {
     QSqlQuery q(sql());
     q.prepare(QStringLiteral("INSERT INTO user_preferences(key, value) VALUES(?, ?)"
                              " ON CONFLICT(key) DO UPDATE SET value=excluded.value"));
     q.addBindValue(key);
     q.addBindValue(value);
-    q.exec();
+    return q.exec();
 }
 
 QString Database::preference(const QString &key, const QString &fallback) const
@@ -1488,6 +1694,54 @@ qint64 Database::startSession(qint64 preparationId, bool retainTranscript)
     if (!q.exec())
         return 0;
     return q.lastInsertId().toLongLong();
+}
+
+bool Database::saveCallNotes(qint64 sessionId, qint64 profileId, qint64 jobId, const QString &text)
+{
+    if (text.trimmed().isEmpty())
+        return deleteCallNotes(sessionId);
+    QSqlQuery q(sql());
+    q.prepare(QStringLiteral(
+        "INSERT INTO call_notes(session_id,profile_id,job_id,body) VALUES(?,?,?,?) "
+        "ON CONFLICT(session_id) DO UPDATE SET body=excluded.body"));
+    q.addBindValue(sessionId);
+    q.addBindValue(profileId ? QVariant(profileId) : QVariant());
+    q.addBindValue(jobId ? QVariant(jobId) : QVariant());
+    q.addBindValue(text);
+    if (q.exec())
+        return true;
+    error_ = q.lastError().text();
+    return false;
+}
+
+QVariantList Database::callNotes(qint64 profileId, qint64 jobId) const
+{
+    QSqlQuery q(sql());
+    q.prepare(QStringLiteral(
+        "SELECT n.session_id, s.started_at, n.body FROM call_notes n "
+        "JOIN conversation_sessions s ON s.id=n.session_id "
+        "WHERE n.profile_id IS ? AND n.job_id IS ? ORDER BY n.session_id DESC"));
+    q.addBindValue(profileId ? QVariant(profileId) : QVariant());
+    q.addBindValue(jobId ? QVariant(jobId) : QVariant());
+    QVariantList rows;
+    if (q.exec()) {
+        while (q.next())
+            rows.push_back(QVariantMap{{QStringLiteral("id"), q.value(0)},
+                                       {QStringLiteral("started"), q.value(1)},
+                                       {QStringLiteral("text"), q.value(2)}});
+    }
+    return rows;
+}
+
+bool Database::deleteCallNotes(qint64 sessionId)
+{
+    QSqlQuery q(sql());
+    q.prepare(QStringLiteral("DELETE FROM call_notes WHERE session_id=?"));
+    q.addBindValue(sessionId);
+    if (q.exec())
+        return true;
+    error_ = q.lastError().text();
+    return false;
 }
 
 bool Database::finishSession(qint64 sessionId)

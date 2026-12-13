@@ -7,22 +7,15 @@ Item {
     default property alias body: inner.data
     property string title: ""
     property bool fill: false
+    property bool highlighted: false
     implicitHeight: fill ? 220 : inner.implicitHeight + Theme.cardPad * 2
 
     Rectangle {
         anchors.fill: parent
         radius: Theme.radius
-        color: Qt.rgba(0.14, 0.16, 0.22, 0.46)
+        color: card.highlighted ? Theme.accentSurface : Theme.panel
         border.width: 1
-        border.color: Qt.rgba(1, 1, 1, 0.22)
-        Rectangle {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.margins: 1
-            height: 1
-            color: "#66000000"
-        }
+        border.color: card.highlighted ? "#6f543d" : Theme.line
     }
 
     ColumnLayout {
@@ -36,9 +29,9 @@ Item {
         Label {
             visible: card.title.length > 0
             text: card.title
-            color: Theme.text
+            color: Theme.muted
             font.pixelSize: Theme.fontSection
-            font.bold: true
+            font.weight: Font.DemiBold
             Layout.fillWidth: true
         }
     }

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(InterviewCopilot
+project(Superday
     VERSION 0.1.0
     DESCRIPTION "Native interview preparation and authorized live assistance"
     LANGUAGES CXX)
@@ -23,6 +23,9 @@ qt_policy(SET QTP0004 NEW)
 enable_testing()
 
 set(WHISPER_ROOT "${CMAKE_SOURCE_DIR}/.deps/src/whisper.cpp")
+if(GGML_CUDA AND NOT EXISTS "${WHISPER_ROOT}/CMakeLists.txt")
+    message(FATAL_ERROR "Whisper CUDA requires whisper.cpp at ${WHISPER_ROOT}.")
+endif()
 if(EXISTS "${WHISPER_ROOT}/CMakeLists.txt")
     set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
     set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)

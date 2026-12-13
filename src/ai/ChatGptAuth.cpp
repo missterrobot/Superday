@@ -135,7 +135,7 @@ ChatGptAuth::ChatGptAuth(QObject *parent)
     connect(&callbackTimeout_, &QTimer::timeout, this, [this] {
         server_.close();
         pendingState_.clear();
-        emit signInFailed(QStringLiteral("The browser did not return to Interview Copilot. Retry sign-in with the app open."));
+        emit signInFailed(QStringLiteral("The browser did not return to Superday. Retry sign-in with the app open."));
     });
     connect(&server_, &QTcpServer::newConnection, this, [this] {
         auto *socket = server_.nextPendingConnection();
@@ -169,7 +169,7 @@ ChatGptAuth::ChatGptAuth(QObject *parent)
             callbackTimeout_.stop();
             const auto error = query.queryItemValue(QStringLiteral("error"));
             if (!error.isEmpty()) {
-                sendCallbackPage(socket, "200 OK", "ChatGPT authorization did not complete. Return to Interview Copilot.");
+                sendCallbackPage(socket, "200 OK", "ChatGPT authorization did not complete. Return to Superday.");
                 emit signInFailed(error == QStringLiteral("access_denied")
                                       ? QStringLiteral("ChatGPT authorization was declined or cancelled.")
                                       : QStringLiteral("ChatGPT authorization did not complete."));
@@ -181,7 +181,7 @@ ChatGptAuth::ChatGptAuth(QObject *parent)
                 emit signInFailed(QStringLiteral("ChatGPT did not return an authorization code."));
                 return;
             }
-            sendCallbackPage(socket, "200 OK", "Interview Copilot received the browser response. Return to the app to check sign-in.");
+            sendCallbackPage(socket, "200 OK", "Superday received the browser response. Return to the app to check sign-in.");
             exchangeCode(code, query.queryItemValue(QStringLiteral("client_id")));
         });
     });
@@ -274,7 +274,7 @@ void ChatGptAuth::beginAuthorization(bool freshRegistration)
     query.addQueryItem(QStringLiteral("client_id"), pendingClientId_);
     query.addQueryItem(QStringLiteral("ext_agent_host_id"), hostId_);
     if (freshRegistration)
-        query.addQueryItem(QStringLiteral("agent_name_hint"), QStringLiteral("Interview Copilot"));
+        query.addQueryItem(QStringLiteral("agent_name_hint"), QStringLiteral("Superday"));
     query.addQueryItem(QStringLiteral("response_type"), QStringLiteral("code"));
     query.addQueryItem(QStringLiteral("redirect_uri"), pendingRedirect_);
     query.addQueryItem(QStringLiteral("scope"),

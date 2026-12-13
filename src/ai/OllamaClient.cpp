@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QUrl>
+#include <memory>
 
 namespace ic {
 
@@ -261,35 +262,45 @@ void OllamaClient::embedMany(const QString &model, const QStringList &texts,
 void OllamaClient::pull(const QString &model, const std::function<void(QString, qint64, qint64)> &progress,
                         const std::function<void(bool, QString)> &done)
 {
-    const QJsonObject body{{QStringLiteral("name"), model}, {QStringLiteral("stream"), true}};
+    const QJsonObject body{{QStringLiteral("model"), model}, {QStringLiteral("stream"), true}};
     QNetworkRequest request(endpoint(QStringLiteral("/api/pull")));
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     auto *reply = network_.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
-    active_ = reply;
-    auto *buffer = new QByteArray;
-    connect(reply, &QNetworkReply::readyRead, this, [reply, buffer, progress] {
-        buffer->append(reply->readAll());
-        while (true) {
-            const int newline = buffer->indexOf('\n');
-            if (newline < 0)
-                break;
-            const auto line = buffer->left(newline);
-            buffer->remove(0, newline + 1);
-            const auto obj = QJsonDocument::fromJson(line).object();
-            if (progress)
-                progress(obj.value(QStringLiteral("status")).toString(),
-                         obj.value(QStringLiteral("completed")).toVariant().toLongLong(),
+    // Live answer cancellation applies to inference, independently of model downloads.
+    struct PullStream {
+        QByteArray buffer;
+        QString error;
+        bool succeeded = false;
+    };
+    const auto stream = std::make_shared<PullStream>();
+    const auto readProgress = [reply, stream, progress](bool finished) {
+        stream->buffer.append(reply->readAll());
+        if (finished && !stream->buffer.endsWith('\n'))
+            stream->buffer.append('\n');
+        for (qsizetype newline = stream->buffer.indexOf('\n'); newline >= 0; newline = stream->buffer.indexOf('\n')) {
+            const auto obj = QJsonDocument::fromJson(stream->buffer.left(newline)).object();
+            stream->buffer.remove(0, newline + 1);
+            const QString error = obj.value(QStringLiteral("error")).toString();
+            if (!error.isEmpty())
+                stream->error = error;
+            const QString status = obj.value(QStringLiteral("status")).toString();
+            if (status == QStringLiteral("success"))
+                stream->succeeded = true;
+            else if (!status.isEmpty() && progress)
+                progress(status, obj.value(QStringLiteral("completed")).toVariant().toLongLong(),
                          obj.value(QStringLiteral("total")).toVariant().toLongLong());
         }
-    });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, buffer, done] {
-        if (active_ == reply)
-            active_ = nullptr;
-        const bool ok = reply->error() == QNetworkReply::NoError;
-        const QString error = ok ? QString() : reply->errorString();
+    };
+    connect(reply, &QNetworkReply::readyRead, this, [readProgress] { readProgress(false); });
+    connect(reply, &QNetworkReply::finished, this, [reply, stream, readProgress, done] {
+        readProgress(true);
+        QString error = stream->error;
+        if (error.isEmpty() && reply->error() != QNetworkReply::NoError)
+            error = reply->errorString();
+        if (error.isEmpty() && !stream->succeeded)
+            error = QStringLiteral("Ollama closed the download before confirming it was complete.");
         reply->deleteLater();
-        delete buffer;
-        done(ok, error);
+        done(error.isEmpty(), error);
     });
 }
 

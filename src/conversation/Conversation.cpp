@@ -1,4 +1,5 @@
 #include "conversation/Conversation.h"
+#include "retrieval/Retriever.h"
 
 #include <cmath>
 
@@ -6,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSet>
 
 namespace ic {
 namespace {
@@ -237,6 +239,88 @@ bool QuestionRecognizer::likelyQuestion(const QString &utterance)
             return true;
     }
     return false;
+}
+
+QStringList QuestionRecognizer::recoveryQuestions(const QStringList &segments, const QStringList &answered)
+{
+    static const QRegularExpression boundary(QStringLiteral(R"((?<=[.?!])\s+)"));
+    static const QRegularExpression punctuation(QStringLiteral(R"([.?!]$)"));
+    static const QRegularExpression filler(
+        QStringLiteral(R"(^(?:(?:uh+|um+|okay|alright|so|moving on|anyway[s]?|filler|that's interesting|interesting question)[,.:]?\s+)+)"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression setupCue(
+        QStringLiteral(R"(^(?:assum(?:e|ing)|given|if|suppose|imagine|let's (?:say|assume)|say|you (?:buy|have|acquire)|(?:the |a |your )?revolver|(?:the |a )?(?:interest rate|commitment fee|capacity|company|business|enterprise value|equity value|entry multiple|exit multiple|EBITDA|net debt))\b)"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression correction(
+        QStringLiteral(R"(^(?:actually|sorry|i mean|rather|make that)\b)"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression dealLead(
+        QStringLiteral(R"(\b(?:tell me|walk me|describe)\b.*\b(?:deal|transaction|investment)\b)"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression dealFollowUp(
+        QStringLiteral(R"(^(?:and )?(?:what|how|why)\b.*\b(?:the (?:investment )?thesis|your (?:role|responsibility)|on that (?:deal|transaction))\b)"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression trailingFragment(
+        QStringLiteral(R"(\b(?:and what|and what factors|and how|and why|what factors)[.?!,]*$)"),
+        QRegularExpression::CaseInsensitiveOption);
+
+    QStringList clauses;
+    for (const auto &segment : segments) {
+        for (auto clause : segment.simplified().split(boundary, Qt::SkipEmptyParts)) {
+            clause.remove(filler);
+            if (clause.isEmpty())
+                continue;
+            if (!clauses.isEmpty() && trailingFragment.match(clauses.last()).hasMatch()
+                && !likelyQuestion(QString(clause).remove(punctuation)) && !correction.match(clause).hasMatch()) {
+                clauses.last().remove(punctuation);
+                clauses.last() += QLatin1Char(' ') + clause;
+            } else if (!clauses.isEmpty() && !punctuation.match(clauses.last()).hasMatch()
+                       && !likelyQuestion(clause) && !correction.match(clause).hasMatch()) {
+                clauses.last() += QLatin1Char(' ') + clause;
+            } else {
+                clauses.append(clause);
+            }
+        }
+    }
+
+    QStringList candidates;
+    QStringList setup;
+    bool followsQuestion = false;
+    for (const auto &clause : clauses) {
+        QuestionTurn validation;
+        if (!trailingFragment.match(clause).hasMatch() && !validation.finish(clause, false).isEmpty()) {
+            if (followsQuestion && dealLead.match(candidates.last()).hasMatch() && dealFollowUp.match(clause).hasMatch())
+                candidates.last() += QLatin1Char(' ') + clause;
+            else {
+                setup.append(clause);
+                candidates.append(setup.join(QLatin1Char(' ')));
+            }
+            setup.clear();
+            followsQuestion = true;
+        } else if (followsQuestion && correction.match(clause).hasMatch() && !figureTokens(clause).isEmpty()) {
+            candidates.last() += QLatin1Char(' ') + clause;
+        } else {
+            if (setupCue.match(clause).hasMatch())
+                setup.append(clause);
+            else
+                setup.clear();
+            followsQuestion = false;
+        }
+    }
+
+    QSet<QString> seen;
+    for (auto text : answered) {
+        text = text.simplified().remove(filler);
+        seen.insert(Retriever::normalize(text));
+    }
+    QStringList result;
+    for (auto it = candidates.crbegin(); it != candidates.crend() && result.size() < 4; ++it) {
+        const QString key = Retriever::normalize(*it);
+        if (!seen.contains(key)) {
+            seen.insert(key);
+            result.append(*it);
+        }
+    }
+    return result;
 }
 
 bool QuestionRecognizer::usesCandidateProfile(const QString &utterance)

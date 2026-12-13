@@ -43,6 +43,7 @@ private:
 class QuestionRecognizer {
 public:
     static bool likelyQuestion(const QString &utterance);
+    static QStringList recoveryQuestions(const QStringList &segments, const QStringList &answered = {});
     static bool usesCandidateProfile(const QString &utterance);
 };
 

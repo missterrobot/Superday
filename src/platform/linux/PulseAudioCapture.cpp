@@ -150,7 +150,7 @@ private:
         if (context_)
             return;
         pa_threaded_mainloop_lock(loop_);
-        context_ = pa_context_new(pa_threaded_mainloop_get_api(loop_), "InterviewCopilot");
+        context_ = pa_context_new(pa_threaded_mainloop_get_api(loop_), "Superday");
         pa_context_set_state_callback(context_, &PulseAudioCapture::contextState, this);
         pa_context_connect(context_, nullptr, PA_CONTEXT_NOFLAGS, nullptr);
         pa_threaded_mainloop_unlock(loop_);
@@ -182,7 +182,7 @@ private:
         if (!playPending_ || !context_ || pa_context_get_state(context_) != PA_CONTEXT_READY || playStream_)
             return;
         pa_sample_spec spec{PA_SAMPLE_S16LE, uint32_t(playRate_), uint8_t(playChannels_)};
-        playStream_ = pa_stream_new(context_, "Interview Copilot playback", &spec, nullptr);
+        playStream_ = pa_stream_new(context_, "Superday playback", &spec, nullptr);
         if (!playStream_) {
             playPending_ = false;
             QMetaObject::invokeMethod(this, [this] {
@@ -268,7 +268,7 @@ private:
         if (!pendingStart_ || !context_ || pa_context_get_state(context_) != PA_CONTEXT_READY || stream_)
             return;
         pa_sample_spec spec{PA_SAMPLE_S16LE, 48000, 1};
-        stream_ = pa_stream_new(context_, "Interview Copilot capture", &spec, nullptr);
+        stream_ = pa_stream_new(context_, "Superday capture", &spec, nullptr);
         if (!stream_) {
             pendingStart_ = false;
             QMetaObject::invokeMethod(this, [this] {

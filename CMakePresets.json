@@ -13,6 +13,18 @@
       }
     },
     {
+      "name": "linux-userspace-cuda",
+      "displayName": "Linux user-space toolchain with Whisper CUDA for RTX 5090",
+      "inherits": "linux-userspace",
+      "binaryDir": "${sourceDir}/builds/linux-userspace-cuda",
+      "cacheVariables": {
+        "GGML_CUDA": "ON",
+        "CMAKE_CUDA_ARCHITECTURES": "120a-real",
+        "CMAKE_CUDA_HOST_COMPILER": "${sourceDir}/.deps/env/bin/x86_64-conda-linux-gnu-g++",
+        "CMAKE_CUDA_FLAGS": "-Xcompiler=--sysroot=/"
+      }
+    },
+    {
       "name": "linux-system",
       "displayName": "Linux system Qt",
       "generator": "Ninja",
@@ -25,10 +37,12 @@
   ],
   "buildPresets": [
     { "name": "linux-userspace", "configurePreset": "linux-userspace" },
+    { "name": "linux-userspace-cuda", "configurePreset": "linux-userspace-cuda" },
     { "name": "linux-system", "configurePreset": "linux-system" }
   ],
   "testPresets": [
     { "name": "linux-userspace", "configurePreset": "linux-userspace", "output": { "outputOnFailure": true } },
+    { "name": "linux-userspace-cuda", "configurePreset": "linux-userspace-cuda", "output": { "outputOnFailure": true } },
     { "name": "linux-system", "configurePreset": "linux-system", "output": { "outputOnFailure": true } }
   ]
 }

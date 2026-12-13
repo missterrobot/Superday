@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import InterviewCopilot
+import Superday
 
 ColumnLayout {
     id: root
@@ -11,7 +11,80 @@ ColumnLayout {
     property string heading: "Questions"
     property bool drafting: false
     property string query: ""
+    property var pendingEdits: ({})
+    property string rewriteKey: ""
+    property string rewriteOriginal: ""
+    property string rewriteSavedAnswer: ""
+    readonly property string workspaceKey: [backend.profileId, backend.resumeId, backend.jobId].join("/")
+    readonly property int columnCount: questionList.usableWidth >= 1000 ? 2 : 1
+    signal manageSourcesRequested
     spacing: Theme.sectionGap
+
+    onWorkspaceKeyChanged: {
+        pendingEdits = ({})
+        rewriteKey = ""
+        draftTarget = -1
+        drafting = false
+    }
+
+    function storeEdit(key, edit) {
+        const edits = Object.assign({}, pendingEdits)
+        if (edit && Object.keys(edit).length)
+            edits[key] = edit
+        else
+            delete edits[key]
+        pendingEdits = edits
+    }
+
+    function editText(key, field, text, saved) {
+        const edit = Object.assign({}, pendingEdits[key])
+        if (text === saved)
+            delete edit[field]
+        else
+            edit[field] = text
+        storeEdit(key, edit)
+    }
+
+    function useSuggestion(key, answer, previous, saved) {
+        if (answer === previous)
+            return
+        const edit = Object.assign({}, pendingEdits[key], { previousAnswer: previous })
+        if (answer === saved)
+            delete edit.answer
+        else
+            edit.answer = answer
+        storeEdit(key, edit)
+    }
+
+    function cancelEdit(key, savedAnswer) {
+        if (rewriteKey === key)
+            rewriteKey = ""
+        if (draftTarget === (key === "draft" ? 0 : Number(key)))
+            draftTarget = -1
+        const edit = Object.assign({}, pendingEdits[key])
+        if (edit.previousAnswer === undefined) {
+            storeEdit(key, null)
+            return
+        }
+        const previous = edit.previousAnswer
+        delete edit.previousAnswer
+        if (previous === savedAnswer)
+            delete edit.answer
+        else
+            edit.answer = previous
+        storeEdit(key, edit)
+    }
+
+    function rewriting(key) {
+        return rewriteKey === key && backend.wordsmithBusy
+    }
+
+    function wordsmith(key, question, answer, savedAnswer) {
+        rewriteKey = key
+        rewriteOriginal = answer
+        rewriteSavedAnswer = savedAnswer
+        backend.wordsmithAnswer(key, question, answer)
+    }
 
     function visibleQuestions() {
         const needle = query.trim().toLowerCase()
@@ -23,20 +96,72 @@ ColumnLayout {
             return (question.canonical + "\n" + question.spoken).toLowerCase().indexOf(needle) >= 0
         })
         rows.sort(function(a, b) {
-            return (a.approved === true ? 0 : 1) - (b.approved === true ? 0 : 1)
+            const approvalOrder = (a.approved === true ? 0 : 1) - (b.approved === true ? 0 : 1)
+            return approvalOrder || a.id - b.id
         })
         return rows
     }
 
+    function questionPairs() {
+        const questions = visibleQuestions()
+        const pairs = []
+        for (let i = 0; i < questions.length; i += 2)
+            pairs.push(questions.slice(i, i + 2))
+        return pairs
+    }
+
     function keepPlace(action) {
-        questionList.hold = true
-        questionList.savedY = questionList.contentY
+        const y = questionList.contentY
+        const index = questionList.indexAt(1, y + questionList.spacing)
+        const item = questionList.itemAtIndex(index)
+        const offset = item ? y - item.y : 0
         action()
-        const y = questionList.savedY
         Qt.callLater(function() {
-            questionList.contentY = y
+            questionList.forceLayout()
+            if (index >= 0 && index < questionList.count) {
+                questionList.positionViewAtIndex(index, ListView.Beginning)
+                const replacement = questionList.itemAtIndex(index)
+                questionList.contentY = replacement ? replacement.y + offset : y
+            } else {
+                questionList.contentY = y
+            }
             questionList.returnToBounds()
-            questionList.hold = false
+        })
+    }
+
+    function saveQuestion(id, answerId, question, answer, detailed) {
+        keepPlace(function() {
+            const saved = root.tier === "talk_track" ? backend.saveTalkTrack(id, question, answer)
+                                                     : backend.saveAnswer(answerId, answer, detailed)
+            if (saved) {
+                root.storeEdit(String(id), null)
+                if (root.draftTarget === id)
+                    root.draftTarget = -1
+            }
+        })
+    }
+
+    function saveNewQuestion(question, answer) {
+        keepPlace(function() {
+            if (backend.addTalkTrackQuestion(question, answer)) {
+                root.storeEdit("draft", null)
+                root.drafting = false
+                if (root.draftTarget === 0)
+                    root.draftTarget = -1
+            }
+        })
+    }
+
+    function deleteQuestion(id, question, savedAnswer) {
+        root.Window.window.ask("Delete talk-track question",
+                               "Delete this question? Undo stays in the status bar for a few seconds.\n\n" + question,
+                               "Delete", function() {
+            root.keepPlace(function() {
+                if (backend.deleteTalkTrackQuestion(id)) {
+                    root.cancelEdit(String(id), savedAnswer)
+                    root.storeEdit(String(id), null)
+                }
+            })
         })
     }
 
@@ -45,16 +170,9 @@ ColumnLayout {
     property string generatedText: ""
     property string draftError: ""
     property bool draftFinished: false
-    property double draftProfile: 0
-    property double draftResume: 0
-    property double draftJob: 0
-
     function draftWithChatGpt(questionId, question) {
         draftTarget = questionId
         requestedQuestion = question
-        draftProfile = backend.profileId
-        draftResume = backend.resumeId
-        draftJob = backend.jobId
         generatedText = ""
         draftError = ""
         draftFinished = false
@@ -74,13 +192,36 @@ ColumnLayout {
         })
     }
 
+    component LoadingLines: Column {
+        id: lines
+        spacing: 10
+        Repeater {
+            model: [0.94, 0.78, 0.56]
+            delegate: Rectangle {
+                required property real modelData
+                width: lines.width * modelData
+                height: 8
+                radius: 4
+                color: Theme.muted
+                opacity: 0.25
+                SequentialAnimation on opacity {
+                    running: lines.visible
+                    loops: Animation.Infinite
+                    NumberAnimation { to: 0.55; duration: 650; easing.type: Easing.InOutSine }
+                    NumberAnimation { to: 0.25; duration: 650; easing.type: Easing.InOutSine }
+                }
+            }
+        }
+    }
+
     component AnswerEditor: ScrollView {
         id: pane
         property alias text: editor.text
         property alias placeholderText: editor.placeholderText
-        property alias readOnly: editor.readOnly
+        property bool readOnly: false
+        property bool rewriting: false
         property color textColor: Theme.text
-        property color borderColor: "#5c6573"
+        property color borderColor: Theme.line
         property bool followStream: false
         Layout.fillWidth: true
         Layout.preferredHeight: Math.max(88, Math.min(editor.implicitHeight, Math.max(110, Math.min(260, root.height * 0.36))))
@@ -97,12 +238,22 @@ ColumnLayout {
             border.width: 1
             border.color: pane.borderColor
             radius: Theme.buttonRadius
+            LoadingLines {
+                objectName: "wordsmithSkeleton"
+                visible: pane.rewriting
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 14
+            }
         }
         TextArea {
             id: editor
             textFormat: TextEdit.PlainText
             wrapMode: TextArea.Wrap
             color: pane.textColor
+            readOnly: pane.readOnly || pane.rewriting
+            opacity: pane.rewriting ? 0 : 1
             font.pixelSize: Theme.fontBody
             rightPadding: 18
             selectByMouse: true
@@ -121,7 +272,6 @@ ColumnLayout {
     component InlineDraft: ColumnLayout {
         id: preview
         property alias text: output.text
-        property string acceptLabel: "Use draft"
         signal accepted
         Layout.fillWidth: true
         spacing: 6
@@ -132,28 +282,10 @@ ColumnLayout {
             color: Theme.muted
             font.pixelSize: Theme.fontSmall
         }
-        ColumnLayout {
+        LoadingLines {
             visible: backend.talkTrackDraftBusy && !root.generatedText.trim().length
             Layout.fillWidth: true
             Layout.preferredHeight: 88
-            spacing: 8
-            Repeater {
-                model: [0.94, 0.78, 0.56]
-                delegate: Rectangle {
-                    required property real modelData
-                    Layout.preferredWidth: Math.round(preview.width * modelData)
-                    Layout.preferredHeight: 8
-                    radius: 4
-                    color: Theme.muted
-                    opacity: 0.25
-                    SequentialAnimation on opacity {
-                        running: preview.visible && backend.talkTrackDraftBusy && !root.generatedText.trim().length
-                        loops: Animation.Infinite
-                        NumberAnimation { to: 0.55; duration: 650; easing.type: Easing.InOutSine }
-                        NumberAnimation { to: 0.25; duration: 650; easing.type: Easing.InOutSine }
-                    }
-                }
-            }
         }
         AnswerEditor {
             id: output
@@ -177,42 +309,31 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 8
             AppButton {
-                text: preview.acceptLabel
+                text: "Use draft"
                 visible: root.draftFinished
                 enabled: preview.text.trim().length > 0
                 onClicked: preview.accepted()
             }
             AppButton {
-                text: "Dismiss"
-                enabled: !backend.talkTrackDraftBusy
+                text: "Cancel"
                 onClicked: root.draftTarget = -1
             }
         }
     }
 
-    Label {
-        text: root.heading
-        color: Theme.text
-        font.pixelSize: Theme.fontTitle
-        font.bold: true
+    PageHeading {
+        objectName: "questionsPageHeading"
+        title: root.heading
+        description: root.tier === "library" ? "Imported backup questions. Custom Talk Track answers take priority."
+                     : backend.canGenerate ? "Questions and answers for " + backend.jobTitle + "."
+                     : "Choose a candidate, resume, and opportunity in Workspace › Preparation."
         Layout.fillWidth: true
         Layout.leftMargin: Theme.pagePad
         Layout.rightMargin: Theme.pagePad
-        Layout.topMargin: Theme.pagePad
-    }
-    Label {
-        text: root.tier === "library"
-              ? "Imported backup questions. A custom talk-track question is checked before this list."
-              : "Write the questions you want ready, such as a specific deal. Type the question and the answer, then save."
-        color: Theme.muted
-        font.pixelSize: Theme.fontBody
-        wrapMode: Text.WordWrap
-        Layout.fillWidth: true
-        Layout.leftMargin: Theme.pagePad
-        Layout.rightMargin: Theme.pagePad
+        Layout.topMargin: 12
     }
     TextField {
-        placeholderText: root.tier === "talk_track" ? "Search talk track" : "Search question library"
+        placeholderText: root.tier === "talk_track" ? "Search talk track" : "Search question bank"
         Layout.fillWidth: true
         Layout.leftMargin: Theme.pagePad
         Layout.rightMargin: Theme.pagePad
@@ -224,10 +345,16 @@ ColumnLayout {
     }
     Connections {
         target: backend
-        enabled: root.tier === "talk_track"
         function onDataChanged() {
-            if (root.draftProfile !== backend.profileId || root.draftResume !== backend.resumeId || root.draftJob !== backend.jobId)
-                root.draftTarget = -1
+            if (importDialog.visible && (importDialog.destinationProfile !== backend.profileId
+                || importDialog.destinationResume !== backend.resumeId || importDialog.destinationJob !== backend.jobId))
+                importDialog.close()
+        }
+        function onWordsmithFinished(target, answer) {
+            if (target === root.rewriteKey) {
+                root.useSuggestion(target, answer, root.rewriteOriginal, root.rewriteSavedAnswer)
+                root.rewriteKey = ""
+            }
         }
         function onTalkTrackDraftChunk(chunk) {
             if (root.draftTarget >= 0)
@@ -242,18 +369,113 @@ ColumnLayout {
             root.draftFinished = answer.length > 0
         }
     }
-    AppButton {
+    Flow {
         visible: root.tier === "talk_track"
-        text: drafting ? "Cancel new question" : "Add question"
+        Layout.fillWidth: true
         Layout.leftMargin: Theme.pagePad
-        onClicked: {
-            drafting = !drafting
-            if (drafting)
-                questionList.positionViewAtBeginning()
-            else if (root.draftTarget === 0)
-                root.draftTarget = -1
+        Layout.rightMargin: Theme.pagePad
+        spacing: 8
+        AppButton {
+            text: drafting ? "Cancel new question" : "Add question"
+            onClicked: {
+                drafting = !drafting
+                if (drafting)
+                    questionList.positionViewAtBeginning()
+                else {
+                    root.cancelEdit("draft", "")
+                    root.storeEdit("draft", null)
+                }
+            }
+        }
+        AppButton {
+            text: "Import from opportunity"
+            enabled: backend.canGenerate
+            onClicked: importDialog.open()
         }
     }
+    AppButton {
+        visible: root.tier === "library"
+        text: "Manage bank sources"
+        Layout.leftMargin: Theme.pagePad
+        onClicked: root.manageSourcesRequested()
+    }
+
+    Dialog {
+        id: importDialog
+        title: "Import talk track"
+        parent: root.Window.window ? root.Window.window.contentItem : root
+        anchors.centerIn: parent
+        width: Math.min(480, Math.max(0, parent.width - 32))
+        modal: true
+
+        property var sources: []
+        property string error: ""
+        property double destinationProfile: 0
+        property double destinationResume: 0
+        property double destinationJob: 0
+
+        onAboutToShow: {
+            destinationProfile = backend.profileId
+            destinationResume = backend.resumeId
+            destinationJob = backend.jobId
+            sources = backend.talkTrackImportSources()
+            sourcePick.currentIndex = sources.length ? 0 : -1
+            error = ""
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 12
+            Label {
+                text: "Copy questions and answers into " + backend.jobTitle + "."
+                textFormat: Text.PlainText
+                color: Theme.text
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+            ComboBox {
+                id: sourcePick
+                visible: importDialog.sources.length > 0
+                model: importDialog.sources
+                textRole: "label"
+                Accessible.name: "Source opportunity"
+                Layout.fillWidth: true
+                onActivated: importDialog.error = ""
+            }
+            Label {
+                text: sourcePick.currentIndex < 0
+                    ? "No other opportunities for this candidate have saved talk-track questions."
+                    : "Questions already in this talk track will be skipped."
+                color: Theme.muted
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+            Label {
+                visible: importDialog.error.length > 0
+                text: importDialog.error
+                textFormat: Text.PlainText
+                color: Theme.danger
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                AppButton { text: "Cancel"; onClicked: importDialog.close() }
+                AppButton {
+                    readonly property var source: importDialog.sources[sourcePick.currentIndex]
+                    text: source ? "Import " + source.questionCount : "Import"
+                    prominent: true
+                    enabled: !!source
+                    onClicked: {
+                        if (backend.importTalkTrack(source.preparationId))
+                            importDialog.close()
+                        else
+                            importDialog.error = backend.status
+                    }
+                }
+            }
+        }
+    }
+
     ListView {
         id: questionList
         Layout.fillWidth: true
@@ -268,24 +490,24 @@ ColumnLayout {
         highlightFollowsCurrentItem: false
         currentIndex: -1
         spacing: Theme.sectionGap
-        property real savedY: 0
-        property bool hold: false
-        onContentYChanged: if (!hold)
-            savedY = contentY
-        model: root.visibleQuestions()
+        readonly property real usableWidth: Math.max(0, width - listBar.width - 4)
+        model: root.questionPairs()
         header: Item {
-            width: questionList.width - listBar.width - 4
+            width: questionList.usableWidth
             height: root.tier === "talk_track" && root.drafting ? form.implicitHeight + 28 + questionList.spacing : 0
             Rectangle {
                 visible: root.tier === "talk_track" && root.drafting
                 width: parent.width
                 height: form.implicitHeight + 28
-                color: Qt.rgba(0.16, 0.17, 0.19, 0.4)
+                color: Theme.panel
                 radius: Theme.radius
                 border.width: 1
-                border.color: "#6a7280"
+                border.color: Theme.line
                 ColumnLayout {
                     id: form
+                    readonly property var edit: root.pendingEdits.draft || ({})
+                    readonly property string question: edit.question ?? ""
+                    readonly property string answer: edit.answer ?? ""
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
@@ -296,37 +518,31 @@ ColumnLayout {
                         id: draftQuestion
                         Layout.preferredHeight: 64
                         placeholderText: "Enter an interview question"
+                        text: form.question
+                        readOnly: root.rewriting("draft")
+                        onTextChanged: if (text !== form.question)
+                            root.editText("draft", "question", text, "")
                     }
                     AnswerEditor {
                         id: draftAnswer
                         placeholderText: "The answer you want to say"
-                    }
-                    Connections {
-                        target: backend
-                        function onWordsmithFinished(target, answer) {
-                            if (root.tier === "talk_track" && target === "draft")
-                                draftAnswer.text = answer
-                        }
+                        text: form.answer
+                        rewriting: root.rewriting("draft")
+                        onTextChanged: if (text !== form.answer)
+                            root.editText("draft", "answer", text, "")
                     }
                     Flow {
                         Layout.fillWidth: true
                         spacing: 8
                         AppButton {
                             text: "Save"
-                            onClicked: root.keepPlace(function() {
-                                if (backend.addTalkTrackQuestion(draftQuestion.text, draftAnswer.text)) {
-                                    draftQuestion.text = ""
-                                    draftAnswer.text = ""
-                                    root.drafting = false
-                                    if (root.draftTarget === 0)
-                                        root.draftTarget = -1
-                                }
-                            })
+                            enabled: !root.rewriting("draft")
+                            onClicked: root.saveNewQuestion(draftQuestion.text, draftAnswer.text)
                         }
                         AppButton {
-                            text: backend.wordsmithBusy && backend.wordsmithTarget === "draft" ? "Rewriting…" : "Wordsmith"
-                            enabled: !backend.wordsmithBusy
-                            onClicked: backend.wordsmithAnswer("draft", 0, 0, "talk_track", draftQuestion.text, draftAnswer.text, "")
+                            text: root.rewriting("draft") ? "Rewriting…" : "Wordsmith"
+                            enabled: !backend.wordsmithBusy && !backend.talkTrackDraftBusy && !newQuestionPreview.visible
+                            onClicked: root.wordsmith("draft", draftQuestion.text, draftAnswer.text, "")
                         }
                         AppButton {
                             text: "Draft with ChatGPT"
@@ -336,13 +552,17 @@ ColumnLayout {
                                 root.revealDraft(newQuestionPreview)
                             }
                         }
+                        AppButton {
+                            text: "Cancel"
+                            visible: !!root.pendingEdits.draft && !newQuestionPreview.visible
+                            onClicked: root.cancelEdit("draft", "")
+                        }
                     }
                     InlineDraft {
                         id: newQuestionPreview
                         visible: root.draftTarget === 0 && root.requestedQuestion === draftQuestion.text
-                        acceptLabel: "Use in editor"
                         onAccepted: {
-                            draftAnswer.text = text
+                            root.useSuggestion("draft", text, draftAnswer.text, "")
                             root.draftTarget = -1
                         }
                     }
@@ -365,133 +585,139 @@ ColumnLayout {
                 radius: 4
             }
         }
-        delegate: Rectangle {
+        delegate: GridLayout {
+            id: pair
             required property var modelData
-            readonly property bool approved: modelData.approved === true
-            width: questionList.width - listBar.implicitWidth - 4
-            height: card.implicitHeight + 28
-            color: approved ? Qt.rgba(0.12, 0.22, 0.16, 0.72) : Qt.rgba(0.16, 0.17, 0.19, 0.4)
-            radius: Theme.radius
-            border.width: 1
-            border.color: approved ? Theme.good : "#6a7280"
-            ColumnLayout {
-                id: card
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: Theme.cardPad
+            width: questionList.usableWidth
+            height: implicitHeight
+            columns: root.columnCount
+            columnSpacing: Theme.sectionGap
+            rowSpacing: Theme.sectionGap
+            Repeater {
+                model: pair.modelData
+                QuestionCard {}
+            }
+        }
+    }
+
+    component QuestionCard: Rectangle {
+        id: questionCard
+        required property var modelData
+        readonly property string editKey: String(modelData.id)
+        readonly property var edit: root.pendingEdits[editKey] || ({})
+        readonly property string question: edit.question ?? modelData.canonical
+        readonly property string answer: edit.answer ?? modelData.spoken
+        readonly property bool rewriting: root.rewriting(editKey)
+        readonly property bool approved: modelData.approved === true
+        readonly property real cardWidth: (questionList.usableWidth - (root.columnCount - 1) * Theme.sectionGap) / root.columnCount
+        Layout.minimumWidth: cardWidth
+        Layout.preferredWidth: cardWidth
+        Layout.maximumWidth: cardWidth
+        Layout.alignment: Qt.AlignTop
+        implicitHeight: card.implicitHeight + 28
+        color: approved ? "#222824" : Theme.panel
+        radius: Theme.radius
+        border.width: 1
+        border.color: approved ? Theme.good : Theme.line
+        ColumnLayout {
+            id: card
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: Theme.cardPad
+            spacing: 8
+            Label {
+                text: approved ? "Approved" : "Not approved"
+                color: approved ? Theme.good : Theme.muted
+                font.pixelSize: Theme.fontSmall
+                font.bold: true
+            }
+            Label {
+                visible: root.tier !== "talk_track"
+                text: modelData.canonical
+                color: approved ? Theme.text : Theme.muted
+                font.pixelSize: Theme.fontSection
+                font.bold: true
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            TextArea {
+                id: questionEdit
+                visible: root.tier === "talk_track"
+                text: questionCard.question
+                textFormat: TextEdit.PlainText
+                readOnly: questionCard.rewriting
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.max(56, implicitHeight)
+                wrapMode: TextArea.Wrap
+                color: approved ? Theme.text : Theme.muted
+                font.pixelSize: Theme.fontBody
+                selectByMouse: true
+                onTextChanged: if (text !== questionCard.question)
+                    root.editText(questionCard.editKey, "question", text, modelData.canonical)
+                background: Rectangle {
+                    color: approved ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, 0.03)
+                    border.width: 1
+                    border.color: approved ? Theme.good : Theme.line
+                    radius: Theme.buttonRadius
+                }
+            }
+            AnswerEditor {
+                id: spokenEdit
+                text: questionCard.answer
+                textColor: approved ? Theme.text : Theme.muted
+                borderColor: approved ? Theme.good : Theme.line
+                rewriting: questionCard.rewriting
+                onTextChanged: if (text !== questionCard.answer)
+                    root.editText(questionCard.editKey, "answer", text, modelData.spoken)
+            }
+            Flow {
+                Layout.fillWidth: true
+                width: parent.width
                 spacing: 8
-                Label {
-                    text: approved ? "Approved" : "Not approved"
-                    color: approved ? Theme.good : Theme.muted
-                    font.pixelSize: Theme.fontSmall
-                    font.bold: true
+                AppButton {
+                    text: approved ? "Approved" : "Approve"
+                    textColor: approved ? Theme.good : Theme.muted
+                    onClicked: root.keepPlace(function() { backend.approveAnswer(modelData.answerId, !approved) })
                 }
-                Label {
-                    visible: root.tier !== "talk_track"
-                    text: modelData.canonical
-                    color: approved ? Theme.text : Theme.muted
-                    font.pixelSize: Theme.fontSection
-                    font.bold: true
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
+                AppButton {
+                    text: "Save"
+                    enabled: !questionCard.rewriting
+                    onClicked: root.saveQuestion(modelData.id, modelData.answerId, questionEdit.text,
+                                                 spokenEdit.text, modelData.detailed)
                 }
-                TextArea {
-                    id: questionEdit
+                AppButton {
+                    text: questionCard.rewriting ? "Rewriting…" : "Wordsmith"
+                    enabled: !backend.wordsmithBusy && !backend.talkTrackDraftBusy && !savedQuestionPreview.visible
+                    onClicked: root.wordsmith(questionCard.editKey, questionEdit.text, spokenEdit.text, modelData.spoken)
+                }
+                AppButton {
+                    text: "Cancel"
+                    visible: !!root.pendingEdits[questionCard.editKey] && !savedQuestionPreview.visible
+                    onClicked: root.cancelEdit(questionCard.editKey, modelData.spoken)
+                }
+                AppButton {
                     visible: root.tier === "talk_track"
-                    property string loaded: modelData.canonical
-                    text: loaded
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: Math.max(56, implicitHeight)
-                    wrapMode: TextArea.Wrap
-                    color: approved ? Theme.text : Theme.muted
-                    font.pixelSize: Theme.fontBody
-                    selectByMouse: true
-                    onLoadedChanged: if (!activeFocus)
-                        text = loaded
-                    background: Rectangle {
-                        color: approved ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, 0.03)
-                        border.width: 1
-                        border.color: approved ? Theme.good : "#5c6573"
-                        radius: Theme.buttonRadius
+                    text: "Draft with ChatGPT"
+                    enabled: !backend.talkTrackDraftBusy && !backend.wordsmithBusy && questionEdit.text.trim().length > 0
+                    onClicked: {
+                        root.draftWithChatGpt(modelData.id, questionEdit.text)
+                        root.revealDraft(savedQuestionPreview)
                     }
                 }
-                AnswerEditor {
-                    id: spokenEdit
-                    property string loaded: modelData.spoken
-                    text: loaded
-                    textColor: approved ? Theme.text : Theme.muted
-                    borderColor: approved ? Theme.good : "#5c6573"
-                    onLoadedChanged: if (!activeFocus)
-                        text = loaded
+                AppButton {
+                    visible: root.tier === "talk_track"
+                    text: "Delete"
+                    onClicked: root.deleteQuestion(modelData.id, modelData.canonical, modelData.spoken)
                 }
-                Connections {
-                    target: backend
-                    function onWordsmithFinished(target, answer) {
-                        if (target === String(modelData.id))
-                            spokenEdit.text = answer
-                    }
-                }
-                Flow {
-                    Layout.fillWidth: true
-                    width: parent.width
-                    spacing: 8
-                    AppButton {
-                        text: approved ? "Approved" : "Approve"
-                        textColor: approved ? Theme.good : Theme.muted
-                        onClicked: root.keepPlace(function() { backend.approveAnswer(modelData.answerId, !approved) })
-                    }
-                    AppButton {
-                        text: "Save"
-                        onClicked: root.keepPlace(function() {
-                            if (root.tier === "talk_track")
-                                backend.saveTalkTrack(modelData.id, questionEdit.text, spokenEdit.text)
-                            else
-                                backend.saveAnswer(modelData.answerId, spokenEdit.text, modelData.detailed)
-                        })
-                    }
-                    AppButton {
-                        text: backend.wordsmithBusy && backend.wordsmithTarget === String(modelData.id) ? "Rewriting…" : "Wordsmith"
-                        enabled: !backend.wordsmithBusy
-                        onClicked: backend.wordsmithAnswer(String(modelData.id), modelData.id, modelData.answerId, root.tier,
-                                                           root.tier === "talk_track" ? questionEdit.text : modelData.canonical,
-                                                           spokenEdit.text, modelData.detailed || "")
-                    }
-                    AppButton {
-                        visible: root.tier === "talk_track"
-                        text: "Draft with ChatGPT"
-                        enabled: !backend.talkTrackDraftBusy && !backend.wordsmithBusy && questionEdit.text.trim().length > 0
-                        onClicked: {
-                            root.draftWithChatGpt(modelData.id, questionEdit.text)
-                            root.revealDraft(savedQuestionPreview)
-                        }
-                    }
-                    AppButton {
-                        visible: root.tier === "talk_track"
-                        text: "Delete"
-                        onClicked: Window.window.ask("Delete talk-track question",
-                                                     "Delete this question? Undo stays in the status bar for a few seconds.\n\n" + modelData.canonical,
-                                                     "Delete",
-                                                     function() { root.keepPlace(function() { backend.deleteTalkTrackQuestion(modelData.id) }) })
-                    }
-                }
-                InlineDraft {
-                    id: savedQuestionPreview
-                    visible: root.tier === "talk_track" && root.draftTarget === modelData.id
-                             && root.requestedQuestion === questionEdit.text
-                    acceptLabel: "Save as answer"
-                    onAccepted: {
-                        const page = root
-                        const id = modelData.id
-                        const question = page.requestedQuestion
-                        const draft = text
-                        page.keepPlace(function() {
-                            if (backend.saveTalkTrack(id, question, draft))
-                                page.draftTarget = -1
-                            else
-                                page.draftError = backend.status
-                        })
-                    }
+            }
+            InlineDraft {
+                id: savedQuestionPreview
+                visible: root.tier === "talk_track" && root.draftTarget === modelData.id
+                         && root.requestedQuestion === questionEdit.text
+                onAccepted: {
+                    root.useSuggestion(questionCard.editKey, text, spokenEdit.text, modelData.spoken)
+                    root.draftTarget = -1
                 }
             }
         }

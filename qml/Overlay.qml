@@ -1,124 +1,256 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Superday
 
 Window {
     id: overlay
-    visible: true
-    title: "Interview Copilot"
+    signal snapRequested()
+    property bool placing: false
+    property string placementError: ""
+    property string targetScreen: ""
+    title: "Superday Question Overlay"
     color: "transparent"
-    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+    visible: false
+    flags: Qt.Window | Qt.FramelessWindowHint | (backend.overlayUsesWayland ? 0 : Qt.WindowStaysOnTopHint)
     transientParent: null
     minimumWidth: 340
-    minimumHeight: barOnly ? 42 : 260
+    minimumHeight: barOnly ? 44 : 260
     palette.windowText: Theme.text
     palette.text: Theme.text
     palette.buttonText: Theme.text
-    palette.window: Theme.bg
+    palette.window: Theme.panel
+    palette.highlight: Theme.accent
 
     property bool ready: false
     property bool barOnly: false
+    property bool keepAbove: !backend.overlayUsesWayland
+    property bool keepAbovePending: false
+    property string keepAboveError: ""
     property bool settingsOpen: false
-    property bool historyOpen: false
+    property string expanded: ""
     property bool compact: false
     property bool animations: true
-    property int answerFont: 16
-    property real panelOpacity: 0.90
-    property bool manualDrag: false
+    property bool blurRequested: true
+    property bool blurActive: false
+    property int answerFont: Theme.fontBody
+    property real panelOpacity: defaultOpacity
+    property real fullHeight: 390
     property point dragAnchor
-    property real fullHeight: 410
+    property bool manualDrag: false
     property var screens: []
-    readonly property bool tight: compact || height < 330
-    readonly property bool listening: !backend.paused && backend.sessionState !== "stopped" && backend.sessionState !== "error"
-    readonly property string answer: backend.liveAnswer || backend.refinedAnswer || backend.preparedAnswer
-    readonly property string answerState: backend.refining ? "Writing" : answer.length ? "Ready"
-        : backend.liveQuestion.length ? "Unavailable" : "Waiting"
-    readonly property color stateColor: answerState === "Ready" ? "#88ddbb" :
-        answerState === "Writing" ? "#e7bc83" : Theme.muted
+    property string shownAnswer: ""
 
-    function pref(key, fallback) {
-        const value = backend.preference(key, fallback)
-        return value.length ? value : fallback
+    readonly property bool tight: compact || height < 330
+    readonly property int frameRadius: 12
+    readonly property real defaultOpacity: 0.65
+    readonly property real unblurredMinimumOpacity: 0.74
+    readonly property string currentAnswer: backend.liveAnswer || backend.refinedAnswer || backend.preparedAnswer
+    readonly property bool showingPreviousDuringRecovery: backend.recoveredQuestionIndex >= 0
+        && !currentAnswer.length && backend.previousDisplayed.length > 0
+    readonly property string answer: currentAnswer || (showingPreviousDuringRecovery ? backend.previousDisplayed : "")
+    readonly property string answerKey: backend.displayAnswerKey
+    readonly property string question: backend.liveQuestion || backend.predictedQuestion
+    readonly property string captureStatus: backend.paused ? "Paused"
+        : backend.sessionState === "error" ? "Audio error"
+        : backend.transcribing ? "Transcribing"
+        : backend.sessionState === "connecting" || backend.sessionState === "reconnecting" ? "Connecting audio"
+        : backend.sessionOpen || backend.examplePlayback === "playing" || backend.sessionState === "listening" || backend.sessionState === "speech"
+            ? "Listening" : "Practice"
+    readonly property bool captureActive: captureStatus === "Listening" || captureStatus === "Transcribing"
+    readonly property bool animateOutput: animations && backend.answerSource === "generated" && !showingPreviousDuringRecovery
+    readonly property bool typing: animateOutput && shownAnswer !== answer
+    readonly property string answerStatus: backend.recoveryStatus
+        || (showingPreviousDuringRecovery && backend.liveAnswerError ? backend.liveAnswerError : "")
+        || (backend.refining
+        ? (backend.preparedAnswer.length ? "Refining answer" : answer.length ? "Writing answer" : "Thinking")
+        : typing ? "Writing answer"
+        : answer.length ? (backend.collecting ? "Last answer" : "Answer ready")
+        : backend.liveQuestion.length ? "Answer unavailable" : "Waiting for a question")
+    readonly property string answerSourceLabel: !answer.length ? ""
+        : showingPreviousDuringRecovery ? "Previous answer"
+        : backend.answerSource === "generated" ? "AI"
+        : backend.answerSource === "edited" ? "Adapted"
+        : backend.answerSource === "talk_track" ? "Talk Track" : "Question Bank"
+    readonly property color statusColor: backend.refining || typing ? Theme.accent
+        : answer.length ? Theme.good : backend.liveAnswerError.length ? Theme.danger : Theme.muted
+    readonly property string transcriptLine: backend.transcript.replace(/\s+/g, " ").trim()
+    readonly property color frameColor: Qt.rgba(0.105, 0.098, 0.092, frameAlpha)
+    readonly property color ringColor: Qt.rgba(0.92, 0.74, 0.56, 0.46)
+    readonly property real frameAlpha: blurRequested && !blurActive
+        ? Math.max(panelOpacity, unblurredMinimumOpacity) : panelOpacity
+
+    function numericPreference(key, fallback, low, high) {
+        const value = Number(backend.preference(key, String(fallback)))
+        return Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : fallback
     }
 
     function restore() {
-        x = Number(pref("overlay.x", "16"))
-        y = Number(pref("overlay.y", "16"))
-        width = Math.max(340, Number(pref("overlay.width", "500")))
-        fullHeight = Math.max(260, Number(pref("overlay.height", "410")))
+        x = numericPreference("overlay.x", 16, -32768, 32767)
+        y = numericPreference("overlay.y", 16, -32768, 32767)
+        width = numericPreference("overlay.width", 490, minimumWidth, 3600)
+        fullHeight = numericPreference("overlay.height", 390, 260, 2160)
         height = fullHeight
-        panelOpacity = Math.min(0.95, Math.max(0.35, Number(pref("overlay.opacity", "0.90"))))
-        answerFont = Math.min(22, Math.max(13, Number(pref("overlay.font", "16"))))
-        compact = pref("overlay.compact", "0") === "1"
-        animations = pref("overlay.animations", "1") !== "0"
+        answerFont = numericPreference("overlay.font", Theme.fontBody, 13, 25)
+        panelOpacity = numericPreference("overlay.opacity", defaultOpacity, 0.52, 0.96)
+        compact = backend.preference("overlay.compact", "0") === "1"
+        animations = backend.preference("overlay.animations", "1") !== "0"
+        blurRequested = backend.preference("overlay.blur", "1") !== "0"
         ready = true
+        shownAnswer = answer
+        blurUpdate.restart()
     }
 
     function remember() {
         if (!ready || barOnly)
             return
-        backend.setPreference("overlay.x", String(Math.round(x)))
-        backend.setPreference("overlay.y", String(Math.round(y)))
         backend.setPreference("overlay.width", String(Math.round(width)))
-        backend.setPreference("overlay.height", String(Math.round(height)))
-        backend.setPreference("overlay.screen", Screen.name)
+        if (!backend.sessionOpen) {
+            backend.setPreference("overlay.x", String(Math.round(x)))
+            backend.setPreference("overlay.y", String(Math.round(y)))
+            backend.setPreference("overlay.height", String(Math.round(height)))
+        }
     }
 
-    function html(text) {
-        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;")
-    }
-
-    function beginDrag(mouse) {
-        if (startSystemMove()) {
-            manualDrag = false
+    function updateText() {
+        if (!animateOutput || !answer.length) {
+            shownAnswer = answer
             return
         }
-        manualDrag = true
-        dragAnchor = Qt.point(mouse.x, mouse.y)
+        if (!answer.startsWith(shownAnswer))
+            shownAnswer = ""
+    }
+
+    function preferredArea() {
+        const screens = backend.displayScreens()
+        const preferred = backend.preference("overlay.display", "")
+        const localName = screen ? screen.name : ""
+        let fallback = null
+        for (let i = 0; i < screens.length; ++i) {
+            const candidate = screens[i]
+            if (!candidate || candidate.availableWidth <= 0 || candidate.availableHeight <= 0)
+                continue
+            if (candidate.name === preferred)
+                return candidate
+            if (!fallback && candidate.name === localName)
+                fallback = candidate
+            if (!fallback)
+                fallback = candidate
+        }
+        return fallback
+    }
+
+    function showTopLeft() {
+        const area = preferredArea()
+        opacity = 1
+        // Wayland ignores a client position and can fail to map a toplevel whose
+        // position was set before the first show. Map first, then place.
+        visible = true
+        show()
+        raise()
+        if (!area)
+            return
+        const nextWidth = Math.min(Math.max(width, minimumWidth), area.availableWidth)
+        const top = Math.max(minimumHeight, Math.floor(area.availableHeight / 2))
+        if (!backend.overlayUsesWayland) {
+            x = area.availableX
+            y = area.availableY
+        }
+        width = nextWidth
+        height = top
+    }
+
+    function setBarOnly(value) {
+        if (value) {
+            fullHeight = height
+            barOnly = true
+            height = 44
+        } else {
+            barOnly = false
+            height = Math.max(260, fullHeight)
+        }
     }
 
     Component.onCompleted: {
-        transientParent = null
         restore()
-    }
-    onVisibleChanged: if (visible)
-        transientParent = null
-    onXChanged: memory.restart()
-    onYChanged: memory.restart()
-    onWidthChanged: memory.restart()
-    onHeightChanged: {
-        if (!barOnly)
-            fullHeight = height
-        memory.restart()
-    }
-    readonly property string answerKey: backend.displayAnswerKey
-    onAnswerKeyChanged: {
-        if (ready) {
-            historyOpen = false
-            historyPane.contentY = 0
-            answerPane.contentY = 0
-            questionPane.contentY = 0
+        if (backend.sessionOpen)
+            showTopLeft()
+        else {
+            opacity = 1
+            visible = true
         }
     }
-    onAnswerStateChanged: {
-        if (ready && animations && answerState === "Ready")
-            settleFade.restart()
+    onAnswerChanged: updateText()
+    onAnimateOutputChanged: updateText()
+    onAnswerKeyChanged: {
+        if (ready) {
+            expanded = ""
+            answerPane.contentY = 0
+            detailPane.contentY = 0
+        }
+    }
+    onVisibleChanged: if (visible && ready) blurUpdate.restart()
+    onClosing: Qt.callLater(backend.stopSession)
+    onBlurRequestedChanged: if (ready) blurUpdate.restart()
+    onSettingsOpenChanged: if (ready) blurUpdate.restart()
+    onXChanged: if (ready) memory.restart()
+    onYChanged: if (ready) memory.restart()
+    onWidthChanged: if (ready) { memory.restart(); blurUpdate.restart() }
+    onHeightChanged: if (ready) {
+        if (!barOnly && height >= 260)
+            fullHeight = height
+        memory.restart()
+        blurUpdate.restart()
     }
 
-    Timer { id: memory; interval: 400; onTriggered: overlay.remember() }
-    NumberAnimation { id: settleFade; target: answerText; property: "opacity"; from: 0.72; to: 1; duration: 180 }
+    Connections {
+        target: backend
+        function onOverlayKeepAboveFinished(window, known, enabled, error) {
+            if (window !== overlay)
+                return
+            if (known)
+                overlay.keepAbove = enabled
+            overlay.keepAbovePending = false
+            overlay.keepAboveError = error
+        }
+    }
+
+    Timer { id: memory; interval: 420; onTriggered: overlay.remember() }
+    Timer {
+        id: blurUpdate
+        interval: 100
+        onTriggered: {
+            if (answerCard.visible) {
+                const topLeft = answerCard.mapToItem(overlay.contentItem, 0, 0)
+                const area = Qt.rect(topLeft.x, topLeft.y, answerCard.width, answerCard.height)
+                overlay.blurActive = backend.setOverlayBlur(overlay, overlay.blurRequested, area, answerCard.radius)
+            } else {
+                const area = Qt.rect(0, 0, overlay.width, overlay.height)
+                overlay.blurActive = backend.setOverlayBlur(overlay, overlay.blurRequested, area, overlay.frameRadius)
+            }
+        }
+    }
+    Timer {
+        interval: 26
+        repeat: true
+        running: overlay.typing
+        onTriggered: {
+            const remaining = overlay.answer.length - overlay.shownAnswer.length
+            const step = Math.max(2, Math.ceil(remaining / 10))
+            overlay.shownAnswer = overlay.answer.slice(0, overlay.shownAnswer.length + step)
+        }
+    }
 
     component CopyableText: TextEdit {
         id: field
         readOnly: true
         selectByMouse: true
         selectByKeyboard: true
-        activeFocusOnPress: true
         persistentSelection: true
         wrapMode: TextEdit.Wrap
         textFormat: TextEdit.PlainText
-        selectionColor: "#426780"
-        selectedTextColor: "white"
+        selectionColor: Theme.accentSurface
+        selectedTextColor: Theme.text
         TapHandler {
             acceptedButtons: Qt.RightButton
             onTapped: copyMenu.popup()
@@ -141,65 +273,125 @@ Window {
         }
     }
 
-    component HeaderAction: ToolButton {
+    component HeaderAction: AppButton {
         required property string hint
         Accessible.name: hint
-        implicitWidth: 32
-        implicitHeight: 30
-        padding: 0
-        focusPolicy: Qt.NoFocus
-        hoverEnabled: true
-        ToolTip.visible: hovered
+        implicitWidth: 29
+        implicitHeight: 29
+        leftPadding: 5
+        rightPadding: 5
+        topPadding: 1
+        bottomPadding: 1
+        font.pixelSize: 15
+        quiet: true
+        ToolTip.visible: visible && hovered
         ToolTip.text: hint
-        contentItem: Text {
-            text: parent.text
-            font.pixelSize: 16
-            color: Theme.text
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
+        ToolTip.delay: 350
+    }
+
+    component ReadingPane: Flickable {
+        id: pane
+        clip: true
+        interactive: false
+        boundsBehavior: Flickable.StopAtBounds
+        contentWidth: width
+        ScrollBar.vertical: ScrollBar {
+            id: paneBar
+            interactive: true
+            policy: pane.contentHeight > pane.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+            width: 10
+            padding: 2
+            contentItem: Rectangle {
+                implicitWidth: 4
+                radius: 2
+                color: paneBar.pressed ? Theme.accent : "#937b65"
+            }
         }
-        background: Rectangle { radius: 5; color: parent.hovered ? Theme.panelAlt : "transparent" }
+        WheelHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: function(event) {
+                const bottom = Math.max(0, pane.contentHeight - pane.height)
+                const delta = event.pixelDelta.y || event.angleDelta.y * 0.38
+                const position = Math.max(0, Math.min(bottom, pane.contentY - delta))
+                if (position !== pane.contentY) {
+                    pane.contentY = position
+                    event.accepted = true
+                }
+            }
+        }
     }
 
     Rectangle {
         anchors.fill: parent
-        radius: 12
-        color: Qt.rgba(0.052, 0.068, 0.089, overlay.panelOpacity)
-        border.color: "#46505e"
+        radius: overlay.frameRadius
+        objectName: "questionFrame"
+        color: overlay.frameColor
+        border.width: 1
+        border.color: overlay.ringColor
+
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: overlay.barOnly ? 5 : 10
+            anchors.margins: overlay.tight || overlay.barOnly ? 8 : 12
             spacing: overlay.tight ? 4 : 7
 
             RowLayout {
+                objectName: "overlayTopBar"
                 Layout.fillWidth: true
-                Layout.preferredHeight: 30
-                Layout.maximumHeight: 30
-                spacing: 2
+                Layout.preferredHeight: 28
+                Layout.maximumHeight: 28
+                spacing: 3
+
                 Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Row {
-                        x: 6
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 8
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 4
+                        spacing: 7
                         Rectangle {
-                            width: 8; height: 8; radius: 4
-                            anchors.verticalCenter: parent.verticalCenter
-                            color: overlay.listening ? "#86bed1" : Theme.muted
-                            opacity: overlay.listening && backend.audioLevel > 0.02 ? 1 : 0.55
-                            Behavior on opacity { enabled: overlay.animations; NumberAnimation { duration: 150 } }
+                            implicitWidth: 6
+                            implicitHeight: 6
+                            radius: 3
+                            color: overlay.captureStatus === "Audio error" ? Theme.danger
+                                   : overlay.captureActive ? Theme.accent : Theme.muted
                         }
                         Label {
-                            text: backend.paused ? "Paused" : backend.sessionState === "error" ? "Audio error" :
-                                backend.sessionState === "stopped" ? "Stopped" : backend.transcribing ? "Transcribing" : "Listening"
-                            color: Theme.text; font.bold: true
+                            text: overlay.captureStatus
+                            color: Theme.text
+                            font.pixelSize: Theme.fontSmall
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                        ProgressBar {
+                            id: audioMeter
+                            Accessible.name: "Audio level"
+                            visible: overlay.captureActive && parent.width >= 145
+                            Layout.preferredWidth: overlay.tight ? 32 : 48
+                            value: Math.max(0, Math.min(1, backend.audioLevel * 8))
+                            background: Rectangle {
+                                implicitHeight: 3
+                                radius: 2
+                                color: Qt.rgba(1, 1, 1, 0.15)
+                            }
+                            contentItem: Item {
+                                implicitHeight: 3
+                                Rectangle {
+                                    width: parent.width * audioMeter.visualPosition
+                                    height: parent.height
+                                    radius: 2
+                                    color: Theme.accent
+                                }
+                            }
                         }
                     }
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.SizeAllCursor
-                        onPressed: function(mouse) { overlay.beginDrag(mouse) }
+                        onPressed: function(mouse) {
+                            overlay.manualDrag = !overlay.startSystemMove()
+                            overlay.dragAnchor = Qt.point(mouse.x, mouse.y)
+                        }
                         onPositionChanged: function(mouse) {
                             if (overlay.manualDrag) {
                                 overlay.x += mouse.x - overlay.dragAnchor.x
@@ -207,99 +399,168 @@ Window {
                             }
                         }
                         onReleased: overlay.manualDrag = false
+                        onCanceled: overlay.manualDrag = false
                     }
                 }
-                HeaderAction { text: backend.paused ? "▶" : "Ⅱ"; hint: backend.paused ? "Resume" : "Pause"; onClicked: backend.togglePause() }
+
                 HeaderAction {
-                    text: "Aa"; hint: "Display settings"
+                    objectName: "recoverQuestion"
+                    text: "Recover"
+                    hint: "Recover a question from the last 15 seconds"
+                    implicitWidth: 64
+                    font.pixelSize: Theme.fontSmall
+                    visible: backend.sessionOpen || backend.canRecoverQuestion || backend.recoveringQuestion
+                    enabled: backend.canRecoverQuestion
                     onClicked: {
+                        overlay.settingsOpen = false
+                        if (overlay.barOnly)
+                            overlay.setBarOnly(false)
+                        backend.recoverRecentQuestion()
+                    }
+                }
+                HeaderAction {
+                    visible: backend.sessionOpen
+                    objectName: "showNotes"
+                    text: "Notes"; hint: "Show notes overlay"
+                    implicitWidth: 45
+                    font.pixelSize: Theme.fontSmall
+                    onClicked: backend.showNotes()
+                }
+                HeaderAction { text: backend.paused ? "▸" : "Ⅱ"; hint: backend.paused ? "Resume" : "Pause"; onClicked: backend.togglePause() }
+                HeaderAction {
+                    text: "Aa"; hint: "Overlay settings"; selected: overlay.settingsOpen
+                    onClicked: {
+                        if (overlay.barOnly)
+                            overlay.setBarOnly(false)
                         overlay.settingsOpen = !overlay.settingsOpen
-                        if (overlay.settingsOpen) overlay.screens = backend.displayScreens()
+                        if (overlay.settingsOpen)
+                            overlay.screens = backend.displayScreens()
                     }
                 }
-                HeaderAction {
-                    text: overlay.barOnly ? "+" : "−"; hint: overlay.barOnly ? "Expand" : "Minimize"
-                    onClicked: {
-                        overlay.barOnly = !overlay.barOnly
-                        overlay.height = overlay.barOnly ? 42 : overlay.fullHeight
-                    }
-                }
+                HeaderAction { text: overlay.barOnly ? "+" : "−"; hint: overlay.barOnly ? "Expand" : "Minimize"; onClicked: overlay.setBarOnly(!overlay.barOnly) }
                 HeaderAction { text: "×"; hint: "Close session"; onClicked: backend.stopSession() }
             }
-            Flickable {
-                visible: overlay.settingsOpen && !overlay.barOnly
+
+            Loader {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                contentWidth: width
-                contentHeight: settings.implicitHeight
-                clip: true
-                ScrollBar.vertical: ScrollBar {}
-                ColumnLayout {
-                    id: settings
-                    width: parent.width - 12
-                    spacing: 6
-                    Label { text: "Font " + overlay.answerFont; color: Theme.muted; font.pixelSize: Theme.fontSmall }
-                    Slider {
-                        Layout.fillWidth: true
-                        from: 13
-                        to: 22
-                        stepSize: 1
-                        value: overlay.answerFont
-                        onMoved: {
-                            overlay.answerFont = Math.round(value)
-                            backend.setPreference("overlay.font", String(overlay.answerFont))
-                        }
-                    }
-                    Label { text: "Opacity"; color: Theme.muted; font.pixelSize: Theme.fontSmall }
-                    Slider {
-                        Layout.fillWidth: true
-                        from: 0.35
-                        to: 0.95
-                        value: overlay.panelOpacity
-                        onMoved: {
-                            overlay.panelOpacity = value
-                            backend.setPreference("overlay.opacity", value.toFixed(2))
-                        }
-                    }
-                    Button {
-                        text: backend.examplePlayback === "playing" ? "Pause example recording" : "Play example recording"
-                        onClicked: backend.toggleExampleWav()
-                    }
-                    ComboBox {
-                        Layout.fillWidth: true
-                        model: overlay.screens
-                        textRole: "name"
-                        onActivated: function(index) {
-                            const row = overlay.screens[index]
-                            if (!row)
-                                return
-                            overlay.x = row.x + 16
-                            overlay.y = row.y + 16
-                            backend.setPreference("overlay.screen", row.name)
-                        }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        CheckBox {
-                            text: "Compact"
-                            checked: overlay.compact
-                            onToggled: {
-                                overlay.compact = checked
-                                backend.setPreference("overlay.compact", checked ? "1" : "0")
+                visible: overlay.settingsOpen && !overlay.barOnly
+                active: visible
+                sourceComponent: Component {
+                    ScrollView {
+                        clip: true
+                        contentWidth: availableWidth
+                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                        ColumnLayout {
+                            width: parent.width
+                            spacing: 5
+                            Label { text: "Overlay settings"; color: Theme.text; font.weight: Font.DemiBold }
+                            Switch {
+                                objectName: "overlayKeepAboveSwitch"
+                                text: "Keep above other windows"
+                                checked: overlay.keepAbove
+                                enabled: !overlay.keepAbovePending
+                                onToggled: {
+                                    const requested = checked
+                                    checked = Qt.binding(function() { return overlay.keepAbove })
+                                    overlay.keepAboveError = ""
+                                    overlay.keepAbovePending = true
+                                    backend.setOverlayKeepAbove(overlay, requested)
+                                }
                             }
-                        }
-                        CheckBox {
-                            text: "Motion"
-                            checked: overlay.animations
-                            onToggled: {
-                                overlay.animations = checked
-                                backend.setPreference("overlay.animations", checked ? "1" : "0")
+                            Label {
+                                visible: overlay.keepAbovePending || overlay.keepAboveError.length > 0
+                                text: overlay.keepAbovePending ? "Applying window stacking…" : overlay.keepAboveError
+                                color: Theme.muted
+                                textFormat: Text.PlainText
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
                             }
-                        }
-                        CheckBox {
-                            text: "Refine"
-                            checked: backend.refinementEnabled
-                            onToggled: backend.setRefinementEnabled(checked)
+                            Label { text: "Text size · " + overlay.answerFont; color: Theme.muted }
+                            Slider {
+                                Layout.fillWidth: true
+                                from: 13; to: 25; stepSize: 1
+                                value: overlay.answerFont
+                                onMoved: overlay.answerFont = Math.round(value)
+                                onPressedChanged: if (!pressed) backend.setPreference("overlay.font", String(overlay.answerFont))
+                            }
+                            Label { text: "Background opacity"; color: Theme.muted }
+                            Slider {
+                                Layout.fillWidth: true
+                                from: overlay.blurRequested && !overlay.blurActive ? overlay.unblurredMinimumOpacity : 0.52
+                                to: 0.96
+                                value: overlay.panelOpacity
+                                onMoved: overlay.panelOpacity = value
+                                onPressedChanged: if (!pressed) backend.setPreference("overlay.opacity", overlay.panelOpacity.toFixed(2))
+                            }
+                            CheckBox {
+                                text: overlay.blurRequested && !overlay.blurActive ? "Background blur unavailable on this desktop" : "Frosted background"
+                                checked: overlay.blurRequested
+                                onToggled: {
+                                    overlay.blurRequested = checked
+                                    backend.setPreference("overlay.blur", checked ? "1" : "0")
+                                }
+                            }
+                            Flow {
+                                Layout.fillWidth: true
+                                CheckBox {
+                                    text: "Compact"
+                                    checked: overlay.compact
+                                    onToggled: {
+                                        overlay.compact = checked
+                                        backend.setPreference("overlay.compact", checked ? "1" : "0")
+                                    }
+                                }
+                                CheckBox {
+                                    text: "Motion"
+                                    checked: overlay.animations
+                                    onToggled: {
+                                        overlay.animations = checked
+                                        backend.setPreference("overlay.animations", checked ? "1" : "0")
+                                    }
+                                }
+                                CheckBox {
+                                    text: "Refine saved answers"
+                                    checked: backend.refinementEnabled
+                                    onToggled: backend.setRefinementEnabled(checked)
+                                }
+                            }
+                            Label { text: backend.sessionOpen ? "Overlay display" : "Display"; color: Theme.muted }
+                            ComboBox {
+                                Layout.fillWidth: true
+                                model: overlay.screens
+                                currentIndex: Math.max(0, overlay.screens.findIndex(s => s.name === (overlay.targetScreen || overlay.screen.name)))
+                                textRole: "name"
+                                onActivated: function(index) {
+                                    const screen = overlay.screens[index]
+                                    if (screen) {
+                                        backend.setPreference("overlay.display", screen.name)
+                                        if (backend.sessionOpen) overlay.snapRequested()
+                                        else {
+                                            overlay.x = screen.x + 16
+                                            overlay.y = screen.y + 16
+                                        }
+                                    }
+                                }
+                            }
+                            AppButton {
+                                objectName: "snapOverlays"
+                                visible: backend.sessionOpen
+                                enabled: !overlay.placing
+                                text: overlay.placing ? "Arranging…" : "Snap overlays to left edge"
+                                onClicked: overlay.snapRequested()
+                            }
+                            Label {
+                                visible: !!overlay.placementError
+                                text: overlay.placementError
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                color: Theme.warn
+                            }
+                            AppButton {
+                                text: backend.examplePlayback === "playing" ? "Pause example recording" : "Play example recording"
+                                onClicked: backend.toggleExampleWav()
+                            }
                         }
                     }
                 }
@@ -311,37 +572,169 @@ Window {
                 Layout.fillHeight: true
                 spacing: overlay.tight ? 4 : 7
 
-                // Fixed viewports: decoder revisions never move the reading area.
-                Rectangle {
+                Label {
+                    objectName: "transcriptLine"
+                    text: overlay.transcriptLine || "Waiting for speech…"
+                    textFormat: Text.PlainText
+                    color: Theme.muted
+                    font.pixelSize: Theme.fontSmall
+                    elide: Text.ElideLeft
+                    Layout.leftMargin: 4
+                    Layout.rightMargin: 4
                     Layout.fillWidth: true
-                    visible: !(overlay.tight && overlay.historyOpen)
-                    Layout.preferredHeight: overlay.tight ? overlay.answerFont + 16 : 64
-                    radius: 6
-                    color: "#1c2933"
-                    RowLayout {
-                        anchors.fill: parent; anchors.margins: 6
-                        Label { text: "LIVE"; color: "#97c3d0"; font.pixelSize: 10; font.bold: true; font.letterSpacing: 1 }
-                        Flickable {
-                            id: livePane
+                }
+
+                RowLayout {
+                    visible: backend.recoveredQuestionIndex >= 0 || backend.recoveredQuestions.length > 0
+                    Layout.fillWidth: true
+                    spacing: 5
+                    Label {
+                        text: backend.recoveredQuestionIndex >= 0 ? backend.recoveredQuestions[backend.recoveredQuestionIndex] || "" : "Recovered questions"
+                        textFormat: Text.PlainText
+                        color: Theme.text
+                        font.pixelSize: Theme.fontSmall
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                        ToolTip.text: text
+                        ToolTip.visible: hovered.hovered && truncated
+                        HoverHandler { id: hovered }
+                    }
+                    ComboBox {
+                        objectName: "recoveredQuestionPicker"
+                        Accessible.name: "Recovered questions"
+                        visible: count > 1 || (count > 0 && backend.recoveredQuestionIndex < 0)
+                        model: backend.recoveredQuestions
+                        currentIndex: backend.recoveredQuestionIndex
+                        displayText: currentIndex < 0 ? "Choose" : (currentIndex + 1) + " / " + count
+                        popup.width: Math.max(width, overlay.width - 35)
+                        popup.x: width - popup.width
+                        ToolTip.text: "Switch recovered question"
+                        ToolTip.visible: visible && hovered
+                        Layout.preferredWidth: 74
+                        implicitHeight: 25
+                        font.pixelSize: Theme.fontSmall
+                        onActivated: function(index) { backend.chooseRecoveredQuestion(index) }
+                    }
+                }
+
+                Rectangle {
+                    id: answerCard
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    radius: 9
+                    color: Qt.rgba(0.04, 0.035, 0.03, 0.23)
+                    border.color: Qt.rgba(1, 0.90, 0.80, 0.16)
+                    onYChanged: if (overlay.ready) blurUpdate.restart()
+                    onHeightChanged: if (overlay.ready) blurUpdate.restart()
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: overlay.tight ? 8 : 12
+                        spacing: 5
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label {
+                                objectName: "answerStatus"
+                                text: overlay.answerStatus
+                                color: overlay.statusColor
+                                font.pixelSize: Theme.fontSmall
+                                font.weight: Font.DemiBold
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                ToolTip.text: text
+                                ToolTip.visible: answerStatusHover.hovered && truncated
+                                HoverHandler { id: answerStatusHover }
+                            }
+                            Label {
+                                text: overlay.answerSourceLabel
+                                visible: text.length > 0
+                                color: Theme.muted
+                                font.pixelSize: Theme.fontSmall
+                            }
+                            AppButton {
+                                text: "Retry"
+                                visible: backend.liveAnswerError.length > 0 && backend.liveGenerationEnabled && !backend.refining
+                                enabled: !backend.collecting && !backend.paused
+                                quiet: true
+                                implicitHeight: 23
+                                font.pixelSize: Theme.fontSmall
+                                onClicked: backend.retryLiveAnswer()
+                            }
+                        }
+
+                        ProgressBar {
+                            id: processing
+                            Accessible.name: overlay.answerStatus
+                            opacity: backend.recoveringQuestion || backend.refining || overlay.typing ? 1 : 0
+                            indeterminate: true
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 2
+                            padding: 0
+                            background: Rectangle { radius: 1; color: Qt.rgba(0.94, 0.72, 0.49, 0.20) }
+                            contentItem: Item {
+                                clip: true
+                                Rectangle {
+                                    id: progressSegment
+                                    width: parent.width / 3
+                                    height: parent.height
+                                    radius: 1
+                                    color: Theme.accent
+                                    x: 0
+                                    NumberAnimation on x {
+                                        running: processing.visible && processing.opacity > 0 && overlay.animations
+                                        from: -progressSegment.width
+                                        to: processing.availableWidth
+                                        duration: 1050
+                                        loops: Animation.Infinite
+                                        onStopped: progressSegment.x = 0
+                                    }
+                                }
+                            }
+                        }
+
+                        Item {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            clip: true
-                            interactive: false
-                            contentWidth: width
-                            contentHeight: liveText.implicitHeight
-                            function follow() { contentY = Math.max(0, contentHeight - height) }
-                            onContentHeightChanged: follow()
-                            onHeightChanged: follow()
-                            CopyableText {
-                                id: liveText
-                                width: livePane.width
-                                textFormat: TextEdit.RichText
-                                wrapMode: TextEdit.Wrap
-                                font.pixelSize: overlay.answerFont - 2
-                                color: "#c9d9df"
-                                text: backend.transcriptWords.length ? backend.transcriptWords.map(w =>
-                                    w.confirmed ? overlay.html(w.text) : "<font color='#9ab0bc'><i>" + overlay.html(w.text) + "</i></font>").join(" ")
-                                    : "Waiting for speech…"
+                            ReadingPane {
+                                id: answerPane
+                                objectName: "answerPane"
+                                anchors.fill: parent
+                                contentHeight: answerText.implicitHeight
+                                CopyableText {
+                                    id: answerText
+                                    width: Math.max(0, answerPane.width - 12)
+                                    font.pixelSize: overlay.answerFont
+                                    color: overlay.shownAnswer.length ? Theme.text : Theme.muted
+                                    text: overlay.shownAnswer || (backend.refining ? "" : backend.liveAnswerError ||
+                                          (backend.liveQuestion.length ? (backend.liveGenerationEnabled ? "No answer returned." : "Choose a live answer provider in Settings.") : ""))
+                                }
+                            }
+
+                            Column {
+                                id: skeleton
+                                objectName: "answerSkeleton"
+                                visible: backend.refining && !overlay.shownAnswer.length
+                                width: parent.width
+                                spacing: 9
+                                topPadding: 6
+                                Repeater {
+                                    model: [0.92, 0.79, 0.55]
+                                    Rectangle {
+                                        required property real modelData
+                                        width: skeleton.width * modelData
+                                        height: 7
+                                        radius: 4
+                                        color: Theme.accent
+                                        opacity: 0.23
+                                        SequentialAnimation on opacity {
+                                            running: skeleton.visible && overlay.animations
+                                            loops: Animation.Infinite
+                                            NumberAnimation { to: 0.46; duration: 570; easing.type: Easing.InOutSine }
+                                            NumberAnimation { to: 0.23; duration: 570; easing.type: Easing.InOutSine }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -349,214 +742,58 @@ Window {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    Label { text: !backend.liveQuestion.length ? "Possible question" : backend.collecting ? "Last confirmed question" : "Confirmed question"; color: Theme.muted; font.pixelSize: 12 }
-                    Item { Layout.fillWidth: true }
-                    Label {
-                        text: backend.matchConfidence > 0 ? "Live match  " + Math.round(backend.matchConfidence * 100) + "/100" : ""
-                        color: Theme.muted; font.pixelSize: 11
-                    }
-                }
-                Flickable {
-                    id: questionPane
-                    objectName: "questionPane"
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: overlay.tight ? overlay.answerFont * 2.6 : Math.min(86, overlay.height * 0.16)
-                    clip: true
-                    interactive: false
-                    contentWidth: width; contentHeight: questionText.implicitHeight
-                    boundsBehavior: Flickable.StopAtBounds
-                    ScrollBar.vertical: ScrollBar {}
-                    CopyableText {
-                        id: questionText
-                        width: questionPane.width - 12
-                        textFormat: TextEdit.PlainText
-                        wrapMode: TextEdit.Wrap
-                        text: backend.confirmedQuestion.length ? backend.confirmedQuestion
-                              : backend.liveQuestion.length ? "No matching prepared question"
-                              : (backend.predictedQuestion || "Waiting for the full question…")
-                        color: backend.confirmedQuestion.length ? Theme.text : Theme.muted
-                        font.pixelSize: overlay.answerFont
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true; Layout.fillHeight: true
-                    radius: 8; color: "#202832"
-                    ColumnLayout {
-                        anchors.fill: parent; anchors.margins: overlay.tight ? 7 : 12
-                        spacing: 5
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Rectangle {
-                                id: stateMark
-                                width: 3; height: 12; radius: 1.5; color: overlay.stateColor
-                                SequentialAnimation on opacity {
-                                    running: overlay.animations && overlay.answerState === "Writing"
-                                    loops: Animation.Infinite
-                                    NumberAnimation { to: 0.4; duration: 480 }
-                                    NumberAnimation { to: 1; duration: 480 }
-                                    onStopped: stateMark.opacity = 1
-                                }
-                            }
-                            Label {
-                                text: overlay.answerState === "Ready" ? (backend.collecting ? "Previous answer" : "Answer ready") : overlay.answerState === "Writing" ? "Writing answer…" :
-                                    overlay.answerState === "Unavailable" ? "Answer unavailable" : "Answer"
-                                color: overlay.stateColor; font.bold: true; font.pixelSize: 13
-                            }
-                            Item { Layout.fillWidth: true }
-                            ToolButton {
-                                text: "Retry"
-                                visible: backend.liveAnswerError.length > 0 && backend.refinementEnabled && !backend.refining
-                                enabled: !backend.collecting && !backend.paused
-                                focusPolicy: Qt.NoFocus
-                                onClicked: backend.retryLiveAnswer()
-                            }
-                            Label {
-                                text: !overlay.answer.length ? "" : backend.answerSource === "generated" ? "AI" :
-                                    backend.answerSource === "edited" ? "Adapted" :
-                                    backend.answerSource === "talk_track" ? "Talk track" : "Answer bank"
-                                color: Theme.muted; font.pixelSize: 11
-                            }
-                        }
-                        Flickable {
-                            id: answerPane
-                            objectName: "answerPane"
-                            Layout.fillWidth: true; Layout.fillHeight: true
-                            clip: true
-                            interactive: false
-                            contentWidth: width; contentHeight: answerText.implicitHeight
-                            boundsBehavior: Flickable.StopAtBounds
-                            ScrollBar.vertical: ScrollBar {}
-                            CopyableText {
-                                id: answerText
-                                width: answerPane.width - 10
-                                textFormat: TextEdit.PlainText
-                                text: overlay.answer || (overlay.answerState === "Unavailable" ?
-                                    (backend.refinementEnabled ? backend.liveAnswerError || "No answer returned for this question."
-                                                               : "No bank match. Live refinement is off.") : "")
-                                color: overlay.answer.length ? Theme.text : Theme.muted
-                                font.pixelSize: overlay.answerFont + 1
-                                wrapMode: TextEdit.Wrap
-                            }
+                    spacing: 4
+                    AppButton {
+                        text: overlay.expanded === "details" ? "Hide details" : "Details"
+                        selected: overlay.expanded === "details"
+                        quiet: true
+                        implicitHeight: 24
+                        font.pixelSize: Theme.fontSmall
+                        onClicked: {
+                            overlay.expanded = overlay.expanded === "details" ? "" : "details"
+                            detailPane.contentY = 0
                         }
                     }
+                    AppButton {
+                        objectName: "historyToggle"
+                        text: overlay.expanded === "previous" ? "Hide previous" : "Previous answer"
+                        selected: overlay.expanded === "previous"
+                        visible: backend.previousDisplayed.length > 0 || backend.previousQuestion.length > 0
+                        quiet: true
+                        implicitHeight: 24
+                        font.pixelSize: Theme.fontSmall
+                        onClicked: {
+                            overlay.expanded = overlay.expanded === "previous" ? "" : "previous"
+                            detailPane.contentY = 0
+                        }
+                    }
+                    Item { Layout.fillWidth: true; Layout.minimumWidth: 18 }
                 }
 
-                ToolButton {
-                    id: historyToggle
-                    objectName: "historyToggle"
-                    visible: backend.previousDisplayed.length > 0 || backend.previousQuestion.length > 0
-                    text: (overlay.historyOpen ? "▾  " : "▸  ") + "Previous answer"
-                    Accessible.name: overlay.historyOpen ? "Collapse previous answer" : "Expand previous answer"
-                    focusPolicy: Qt.NoFocus
-                    Layout.preferredHeight: 24
-                    onClicked: {
-                        overlay.historyOpen = !overlay.historyOpen
-                        historyPane.contentY = 0
-                    }
-                }
-                Flickable {
-                    id: historyPane
-                    objectName: "historyPane"
-                    visible: historyToggle.visible && overlay.historyOpen
+                ReadingPane {
+                    id: detailPane
+                    objectName: "detailPane"
+                    visible: overlay.expanded.length > 0
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Math.min(Math.max(historyText.implicitHeight, 48), overlay.height * 0.42)
-                    clip: true
-                    interactive: false
-                    contentWidth: width
-                    contentHeight: historyText.implicitHeight
-                    boundsBehavior: Flickable.StopAtBounds
-                    ScrollBar.vertical: ScrollBar {}
+                    Layout.preferredHeight: Math.min(Math.max(detailText.implicitHeight, 30), overlay.height * (overlay.tight ? 0.17 : 0.26))
+                    contentHeight: detailText.implicitHeight
                     CopyableText {
-                        id: historyText
-                        width: historyPane.width - 16
-                        text: backend.previousDisplayed.length
-                              ? (backend.previousQuestion.length ? backend.previousQuestion + "\n\n" + backend.previousDisplayed : backend.previousDisplayed)
-                              : backend.previousQuestion
+                        id: detailText
+                        width: Math.max(0, detailPane.width - 14)
+                        font.pixelSize: Theme.fontSmall + 1
                         color: Theme.muted
-                        font.pixelSize: overlay.answerFont
+                        text: overlay.expanded === "previous"
+                            ? [backend.previousQuestion, backend.previousDisplayed].filter(Boolean).join("\n\n")
+                            : [overlay.question ? "Question: " + overlay.question : "Waiting for the full question…",
+                               backend.confirmedQuestion && backend.confirmedQuestion !== overlay.question
+                                   ? "Bank match: " + backend.confirmedQuestion : "",
+                               backend.matchConfidence > 0 ? "Match score " + Math.round(backend.matchConfidence * 100) + "/100" : "",
+                               backend.transcript || ""].filter(Boolean).join("\n\n")
                     }
                 }
             }
         }
     }
 
-    MouseArea {
-        id: resizeGrip
-        objectName: "resizeGrip"
-        visible: !overlay.barOnly
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        z: 3
-        width: 22
-        height: 22
-        cursorShape: Qt.SizeFDiagCursor
-        preventStealing: true
-        property point start
-        property size origin
-        Label {
-            anchors.centerIn: parent
-            text: "◢"
-            color: Theme.muted
-            font.pixelSize: 11
-        }
-        onPressed: function(mouse) {
-            start = mapToGlobal(mouse.x, mouse.y)
-            origin = Qt.size(overlay.width, overlay.height)
-        }
-        onPositionChanged: function(mouse) {
-            if (!pressed)
-                return
-            const now = mapToGlobal(mouse.x, mouse.y)
-            overlay.width = Math.max(overlay.minimumWidth, origin.width + now.x - start.x)
-            overlay.height = Math.max(overlay.minimumHeight, origin.height + now.y - start.y)
-        }
-    }
-
-    MouseArea {
-        visible: !overlay.barOnly
-        z: 2
-        anchors.top: parent.top
-        anchors.topMargin: 46
-        anchors.bottom: resizeGrip.top
-        anchors.right: parent.right
-        width: 8
-        cursorShape: Qt.SizeHorCursor
-        preventStealing: true
-        property point start
-        property real origin
-        onPressed: function(mouse) {
-            start = mapToGlobal(mouse.x, mouse.y)
-            origin = overlay.width
-        }
-        onPositionChanged: function(mouse) {
-            if (!pressed)
-                return
-            const now = mapToGlobal(mouse.x, mouse.y)
-            overlay.width = Math.max(overlay.minimumWidth, origin + now.x - start.x)
-        }
-    }
-
-    MouseArea {
-        visible: !overlay.barOnly
-        z: 2
-        anchors.left: parent.left
-        anchors.right: resizeGrip.left
-        anchors.bottom: parent.bottom
-        height: 8
-        cursorShape: Qt.SizeVerCursor
-        preventStealing: true
-        property point start
-        property real origin
-        onPressed: function(mouse) {
-            start = mapToGlobal(mouse.x, mouse.y)
-            origin = overlay.height
-        }
-        onPositionChanged: function(mouse) {
-            if (!pressed)
-                return
-            const now = mapToGlobal(mouse.x, mouse.y)
-            overlay.height = Math.max(overlay.minimumHeight, origin + now.y - start.y)
-        }
-    }
+    OverlayResize { targetWindow: overlay }
 }

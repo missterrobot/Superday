@@ -10,29 +10,19 @@ Flickable {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     contentWidth: width
-    contentHeight: column.implicitHeight + Theme.pagePad
+    contentHeight: column.implicitHeight + column.y + Theme.pagePad
     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
     ColumnLayout {
         id: column
-        width: page.width - Theme.pagePad * 2
-        x: Theme.pagePad
-        y: Theme.pagePad
-        spacing: Theme.sectionGap
+        width: Math.max(0, Math.min(1120, page.width - Theme.pagePad * 2))
+        x: (page.width - width) / 2
+        y: 12
+        spacing: 10
 
-        Label {
-            text: page.title
-            color: Theme.text
-            font.pixelSize: Theme.fontTitle
-            font.bold: true
-            Layout.fillWidth: true
-        }
-        Label {
-            visible: page.blurb.length > 0
-            text: page.blurb
-            color: Theme.muted
-            font.pixelSize: Theme.fontBody
-            wrapMode: Text.WordWrap
+        PageHeading {
+            title: page.title
+            description: page.blurb
             Layout.fillWidth: true
         }
         ColumnLayout {

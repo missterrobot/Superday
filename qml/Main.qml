@@ -1067,7 +1067,9 @@ ApplicationWindow {
                                 onActivated: function(index) { backend.setPreference("ai.refinement", model[index]) }
                             }
                             Label {
-                                text: "Writes answers for questions outside the bank and can refine saved answers."
+                                text: refineProvider.currentText === "chatgpt"
+                                      ? "ChatGPT uses speech after each pause and recent conversation to decide when to answer."
+                                      : "Writes answers for questions outside the bank and can refine saved answers."
                                 color: Theme.muted
                                 font.pixelSize: Theme.fontSmall
                                 wrapMode: Text.WordWrap

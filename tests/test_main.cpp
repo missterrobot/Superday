@@ -32,6 +32,8 @@ private slots:
     void stabilizerHysteresis();
     void transcriptRevisions();
     void conversationReference();
+    void liveSpeechKeepsSetupAndUnfinishedQuestions();
+    void liveQuestionDecisionRejectsMalformedAnswers();
     void questionEndpointPreservesSetup();
     void recoversNewestUnansweredQuestion();
     void refinementConstraints();
@@ -341,6 +343,11 @@ void CoreTests::transcriptRevisions()
     QCOMPARE(ic::TranscriptReconciler::stitch(revolver, next), revolver + QLatin1Char(' ') + next);
     QCOMPARE(ic::TranscriptReconciler::normalizeHeard(QStringLiteral("valued at 10x EBDA")),
              QStringLiteral("valued at 10x EBITDA"));
+    const QString secondaries = QStringLiteral("What's your gross multiple and IRR?");
+    QCOMPARE(ic::TranscriptReconciler::trimRepeatedTail(
+                 secondaries + QStringLiteral(" M&A, M&A, M&A, M&A, M&A, M&A,")), secondaries);
+    const QString legitimate = QStringLiteral("What is IRR? Compare M&A, buyouts, and secondaries.");
+    QCOMPARE(ic::TranscriptReconciler::trimRepeatedTail(legitimate), legitimate);
 }
 
 void CoreTests::conversationReference()
@@ -352,6 +359,53 @@ void CoreTests::conversationReference()
     QVERIFY(state.compactSummary().contains(QStringLiteral("transaction")));
     QVERIFY(ic::QuestionRecognizer::likelyQuestion(QStringLiteral("Can you walk me through the model?")));
     QVERIFY(!ic::QuestionRecognizer::likelyQuestion(QStringLiteral("Thanks.")));
+}
+
+void CoreTests::liveSpeechKeepsSetupAndUnfinishedQuestions()
+{
+    ic::ConversationState conversation;
+    const QString opener = QStringLiteral("The revolver has a $200 million capacity. ")
+                           + QString(800, QLatin1Char('x'))
+                           + QStringLiteral(" They have $60 million drawn at a 5% rate.");
+    conversation.appendLiveSpeech(opener);
+    conversation.finishLiveSpeech();
+    conversation.appendLiveSpeech(QStringLiteral("They repaid half in July."));
+    conversation.finishLiveSpeech();
+    conversation.appendLiveSpeech(QStringLiteral("Actually, assuming"));
+    conversation.appendLiveSpeech(QStringLiteral("the fee is 1%, what changes?"));
+    QCOMPARE(conversation.pendingLiveSpeech(), QStringLiteral("Actually, assuming\nthe fee is 1%, what changes?"));
+    QVERIFY(conversation.earlierLiveSpeech().contains(opener));
+    QVERIFY(conversation.earlierLiveSpeech().contains(QStringLiteral("They repaid half in July.")));
+    QVERIFY(!conversation.earlierLiveSpeech().contains(QStringLiteral("the fee is 1%")));
+    conversation.finishLiveSpeech();
+    QVERIFY(conversation.pendingLiveSpeech().isEmpty());
+    QVERIFY(conversation.earlierLiveSpeech().contains(QStringLiteral("the fee is 1%")));
+    conversation.appendLiveSpeech(QStringLiteral("What if"));
+    conversation.reset();
+    QVERIFY(conversation.pendingLiveSpeech().isEmpty());
+    QVERIFY(conversation.earlierLiveSpeech().isEmpty());
+}
+
+void CoreTests::liveQuestionDecisionRejectsMalformedAnswers()
+{
+    using Decision = ic::LiveQuestionDecision;
+    QCOMPARE(Decision::activeRequest("Old question?\nActually, skip that. What is DPI?"), QString("What is DPI?"));
+    QCOMPARE(Decision::activeRequest("Old question? Scratch that."), QString());
+    QCOMPARE(Decision::activeRequest("Debt is 70, actually 80."), QString("Debt is 70, actually 80."));
+    const auto parse = Decision::parse;
+    QVERIFY(parse(QStringLiteral(R"({"action":"wait","spokenAnswer":""})")).action == Decision::Action::Wait);
+    QVERIFY(parse(QStringLiteral(R"({"action":"context","spokenAnswer":""})")).action == Decision::Action::Context);
+    const auto answer = parse(QStringLiteral(R"({"action":"answer","spokenAnswer":" $3.8 million. "})"));
+    QVERIFY(answer.action == Decision::Action::Answer);
+    QCOMPARE(answer.spokenAnswer, QStringLiteral("$3.8 million."));
+    for (const auto &bad : {QStringLiteral(R"({"action":"answer","spokenAnswer":" "})"),
+                            QStringLiteral(R"({"action":"wait","spokenAnswer":"An early answer."})"),
+                            QStringLiteral(R"({"action":"context"})"),
+                            QStringLiteral(R"({"action":"maybe","spokenAnswer":""})"),
+                            QStringLiteral(R"({"action":"answer","spokenAnswer":123})"),
+                            QStringLiteral("Answer with $3.8 million.")}) {
+        QVERIFY(parse(bad).action == Decision::Action::Invalid);
+    }
 }
 
 void CoreTests::recoversNewestUnansweredQuestion()

@@ -12,6 +12,8 @@
 namespace ic {
 namespace {
 
+constexpr qsizetype kLiveSpeechLimit = 12000;
+
 const QStringList kQuestionCues = {
     QStringLiteral("what"), QStringLiteral("why"), QStringLiteral("how"), QStringLiteral("when"),
     QStringLiteral("where"), QStringLiteral("who"), QStringLiteral("which"), QStringLiteral("tell me"),
@@ -152,6 +154,38 @@ QString refreshCompoundGrowth(QString text, const QVector<FigureChange> &changes
 
 }  // namespace
 
+QString LiveQuestionDecision::activeRequest(const QString &speech)
+{
+    // Only trim an explicit abandonment at a clause boundary. Keep ordinary numeric corrections.
+    static const QRegularExpression abandon(
+        QStringLiteral(R"((?:^|[.!?,;—\n])\s*(?:actually[, ]+)?(?:skip that|scratch that|never mind|forget that question)(?:[\s,.!?;:—-]+|$))"),
+        QRegularExpression::CaseInsensitiveOption);
+    auto matches = abandon.globalMatch(speech);
+    qsizetype start = 0;
+    while (matches.hasNext())
+        start = matches.next().capturedEnd();
+    return speech.mid(start).trimmed();
+}
+
+LiveQuestionDecision LiveQuestionDecision::parse(const QString &json)
+{
+    const auto decision = QJsonDocument::fromJson(json.toUtf8()).object();
+    const auto action = decision.value(QStringLiteral("action")).toString();
+    const auto spoken = decision.value(QStringLiteral("spokenAnswer"));
+    if (!spoken.isString())
+        return {};
+    const QString answer = spoken.toString().trimmed();
+    if (action == QStringLiteral("answer") && !answer.isEmpty())
+        return {Action::Answer, answer};
+    if (!answer.isEmpty())
+        return {};
+    if (action == QStringLiteral("wait"))
+        return {Action::Wait, {}};
+    if (action == QStringLiteral("context"))
+        return {Action::Context, {}};
+    return {};
+}
+
 void ConversationState::noteQuestion(qint64 questionId, const QString &question, const QStringList &concepts)
 {
     snapshot_.previousQuestion = question;
@@ -170,6 +204,30 @@ void ConversationState::noteCandidateUtterance(const QString &text)
     window_.push_back(QStringLiteral("Heard: ") + text.left(240));
     while (window_.size() > 8)
         window_.removeFirst();
+}
+
+void ConversationState::appendLiveSpeech(const QString &text)
+{
+    const QString fragment = text.trimmed();
+    if (fragment.isEmpty())
+        return;
+    if (!pendingSpeech_.isEmpty())
+        pendingSpeech_ += QLatin1Char('\n');
+    pendingSpeech_ += fragment;
+    if (pendingSpeech_.size() > kLiveSpeechLimit)
+        pendingSpeech_.remove(0, pendingSpeech_.size() - kLiveSpeechLimit);
+}
+
+void ConversationState::finishLiveSpeech()
+{
+    if (pendingSpeech_.isEmpty())
+        return;
+    if (!earlierSpeech_.isEmpty())
+        earlierSpeech_ += QLatin1Char('\n');
+    earlierSpeech_ += pendingSpeech_;
+    if (earlierSpeech_.size() > kLiveSpeechLimit)
+        earlierSpeech_.remove(0, earlierSpeech_.size() - kLiveSpeechLimit);
+    pendingSpeech_.clear();
 }
 
 QString ConversationState::resolveFollowUp(const QString &utterance) const
@@ -194,6 +252,8 @@ void ConversationState::reset()
 {
     snapshot_ = {};
     window_.clear();
+    pendingSpeech_.clear();
+    earlierSpeech_.clear();
 }
 
 QString QuestionTurn::preview(const QString &segment) const

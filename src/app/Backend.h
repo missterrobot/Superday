@@ -100,6 +100,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool answerFromEarlier READ answerFromEarlier NOTIFY sessionChanged)
     Q_PROPERTY(QString answerSource READ answerSource NOTIFY sessionChanged)
     Q_PROPERTY(bool collecting READ collecting NOTIFY sessionChanged)
+    Q_PROPERTY(bool checkingQuestion READ checkingQuestion NOTIFY sessionChanged)
     Q_PROPERTY(bool transcribing READ transcribing NOTIFY sessionChanged)
     Q_PROPERTY(bool refinementEnabled READ refinementEnabled NOTIFY settingsChanged)
     Q_PROPERTY(bool liveGenerationEnabled READ liveGenerationEnabled NOTIFY settingsChanged)
@@ -221,6 +222,7 @@ public:
     bool answerFromEarlier() const { return answerFromEarlier_; }
     QString answerSource() const { return answerSource_; }
     bool collecting() const { return collecting_; }
+    bool checkingQuestion() const { return checkingQuestion_; }
     bool transcribing() const { return transcribing_; }
     bool refinementEnabled() const;
     bool liveGenerationEnabled() const;
@@ -355,7 +357,11 @@ private:
     void reloadQuestions();
     void handleUtterance(const QString &text, bool commit, qint64 endSample = -1);
     void applyUtterance(const QString &text, bool commit, const QVector<float> &queryEmbedding, bool allowModel,
-                        bool recovered = false, qint64 endSample = -1);
+                        bool recovered = false, qint64 endSample = -1, const QString &decidedAnswer = {});
+    bool usesChatGptQuestionCheck() const;
+    void speechResumed();
+    void cancelQuestionCheck();
+    void checkLiveQuestion(const QString &latestSpeech, qint64 endSample);
     void applyMatchTuning();
     void indexQuestionMeanings();
     bool wantsSemanticMatch() const;
@@ -455,6 +461,9 @@ private:
     QString answerSource_ = QStringLiteral("none");
     bool transcribing_ = false;
     bool collecting_ = false;
+    bool checkingQuestion_ = false;
+    int questionCheckSerial_ = 0;
+    qint64 latestSpeechStart_ = -1;
     qint64 stableQuestionId_ = 0;
     qint64 rewriteQuestionId_ = 0;
     QuestionTurn turn_;

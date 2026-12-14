@@ -41,13 +41,16 @@ The `linux-userspace-cuda` preset builds a separate executable for the RTX 5090 
 With the same `PATH` and `LD_LIBRARY_PATH` exports as above, run:
 
 ```bash
-cmake --preset linux-userspace-cuda -DCUDAToolkit_ROOT=/path/to/cuda-toolkit
+cmake --preset linux-userspace-cuda \
+  -DCUDAToolkit_ROOT=/usr/local/cuda-13.1 \
+  -DCMAKE_CUDA_COMPILER=/usr/local/cuda-13.1/bin/nvcc \
+  -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++-15
 cmake --build --preset linux-userspace-cuda --parallel 4
 ctest --preset linux-userspace-cuda
 ./builds/linux-userspace-cuda/src/superday
 ```
 
-You can omit `CUDAToolkit_ROOT` when `nvcc` is on `PATH`. Use `-DCMAKE_CUDA_ARCHITECTURES` to target a different NVIDIA GPU. The CUDA executable needs the toolkit's CUDA runtime and cuBLAS libraries at launch. If needed, add the directory containing those libraries to `LD_LIBRARY_PATH`. The regular `linux-userspace` preset has no CUDA dependencies.
+These paths are for Ubuntu's CUDA 13.1 and GCC 15 packages. Adjust them for a different installation. When `nvcc` is on `PATH`, you can omit `CUDAToolkit_ROOT` and `CMAKE_CUDA_COMPILER`. Use `-DCMAKE_CUDA_ARCHITECTURES` to target a different NVIDIA GPU. The CUDA executable needs the toolkit's CUDA runtime and cuBLAS libraries at launch. If needed, add the directory containing those libraries to `LD_LIBRARY_PATH`. The regular `linux-userspace` preset has no CUDA dependencies.
 
 In **Settings → Transcription**, leave **Compute** on **Automatic (CUDA when available)** and select a Whisper model. Run **Play example WAV** in **Live session** and check that the Whisper status names the CUDA device. The app falls back to the CPU if CUDA has no device or CUDA model initialization returns an error. Select **CPU** and replay with the same model for a comparison. Compute changes take effect at the next model load.
 

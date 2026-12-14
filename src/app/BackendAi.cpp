@@ -151,7 +151,15 @@ void Backend::dispatchText(const QString &purpose, const QString &modelHint, con
                                result.error = error.isEmpty() ? QStringLiteral("ChatGPT did not return a usable answer.") : error;
                            result.model = model;
                            done(result);
-                       }, mode);
+                       }, mode, [this, mode, model, check = checkingQuestion_, serial = questionCheckSerial_,
+                                 refinement = refinementSerial_] {
+                           if (mode != ChatGptAuth::InferenceMode::Live)
+                               return true;
+                           return preference(QStringLiteral("chatgpt.model")) == model
+                               && preference(QStringLiteral("ai.refinement")) == QStringLiteral("chatgpt")
+                               && (check ? checkingQuestion_ && questionCheckSerial_ == serial
+                                         : refinementSerial_ == refinement);
+                       });
         return;
     }
     Q_UNUSED(maxTokens);
@@ -938,6 +946,9 @@ void Backend::resetSpeech()
 {
     ++whisperSerial_;
     ++matchSerial_;
+    cancelQuestionCheck();
+    latestSpeechStart_ = -1;
+    conversation_.finishLiveSpeech();
     collecting_ = false;
     queuedWhisper_.clear();
     whisperSamples_.clear();
@@ -1055,6 +1066,8 @@ void Backend::chooseRecoveredQuestion(int index)
         || (index == recoveredQuestionIndex_ && liveQuestion_ == recoveredQuestions_.at(index)))
         return;
     ++matchSerial_;
+    cancelQuestionCheck();
+    conversation_.finishLiveSpeech();
     recoveredThrough_ = recoverySnapshotEnd_;
     recoveredQuestionIndex_ = index;
     recoveryStatus_.clear();
@@ -1091,6 +1104,8 @@ void Backend::appendWhisperPcm(const QByteArray &mono16)
             return;
         }
     } else {
+        if (utteranceClosed_)
+            speechResumed();
         silenceMs_ = 0;
         utteranceClosed_ = false;
     }

@@ -90,6 +90,17 @@ QString TranscriptReconciler::normalizeHeard(const QString &text)
     return out;
 }
 
+QString TranscriptReconciler::trimRepeatedTail(const QString &text)
+{
+    // Decode loops can append the same phrase dozens of times after a finished sentence.
+    static const QRegularExpression repeatedTail(
+        QStringLiteral(R"((?<=[.!?])\s+([\p{L}][\p{L}&'-]*)(?:\s*,\s*\1){4,}\s*[.!?…,]*$)"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+    const QString heard = text.trimmed();
+    const auto match = repeatedTail.match(heard);
+    return match.hasMatch() ? heard.left(match.capturedStart()).trimmed() : heard;
+}
+
 void TranscriptReconciler::reset()
 {
     partials_.clear();

@@ -39,7 +39,8 @@ public:
     void infer(const QString &model, const QString &instructions, const QString &user,
                const std::function<void(const QString &chunk)> &onChunk,
                const std::function<void(bool, QString, QString)> &done,
-               InferenceMode mode = InferenceMode::Standard);
+               InferenceMode mode = InferenceMode::Standard,
+               const std::function<bool()> &stillCurrent = {});
 
 signals:
     void accountChanged();
@@ -48,6 +49,10 @@ signals:
     void browserAuthorizationRequested(const QUrl &url);
 
 private:
+    void inferAttempt(const QString &model, const QString &instructions, const QString &user,
+                      const std::function<void(const QString &)> &onChunk,
+                      const std::function<void(bool, QString, QString)> &done, InferenceMode mode,
+                      const std::function<bool()> &stillCurrent, bool canRetry);
     void beginAuthorization(bool freshRegistration);
     void exchangeCode(const QString &code, const QString &callbackClientId);
     void acceptTokenResponse(const QJsonObject &token, const QString &nonce, const QString &clientId);

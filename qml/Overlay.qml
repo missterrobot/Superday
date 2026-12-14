@@ -58,17 +58,19 @@ Window {
         : backend.sessionOpen || backend.examplePlayback === "playing" || backend.sessionState === "listening" || backend.sessionState === "speech"
             ? "Listening" : "Practice"
     readonly property bool captureActive: captureStatus === "Listening" || captureStatus === "Transcribing"
-    readonly property bool animateOutput: animations && backend.answerSource === "generated" && !showingPreviousDuringRecovery
+    readonly property bool animateOutput: animations && backend.refining
+        && backend.answerSource === "generated" && !showingPreviousDuringRecovery
     readonly property bool typing: animateOutput && shownAnswer !== answer
     readonly property string answerStatus: backend.recoveryStatus
         || (showingPreviousDuringRecovery && backend.liveAnswerError ? backend.liveAnswerError : "")
+        || (backend.checkingQuestion ? "Checking question" : "")
         || (backend.refining
         ? (backend.preparedAnswer.length ? "Refining answer" : answer.length ? "Writing answer" : "Thinking")
         : typing ? "Writing answer"
         : answer.length ? (backend.collecting ? "Last answer" : "Answer ready")
         : backend.liveQuestion.length ? "Answer unavailable" : "Waiting for a question")
     readonly property string answerSourceLabel: !answer.length ? ""
-        : showingPreviousDuringRecovery ? "Previous answer"
+        : showingPreviousDuringRecovery || backend.checkingQuestion ? "Previous answer"
         : backend.answerSource === "generated" ? "AI"
         : backend.answerSource === "edited" ? "Adapted"
         : backend.answerSource === "talk_track" ? "Talk Track" : "Question Bank"

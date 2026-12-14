@@ -6,6 +6,16 @@
 
 namespace ic {
 
+struct LiveQuestionDecision {
+    enum class Action { Invalid, Wait, Context, Answer };
+
+    Action action = Action::Invalid;
+    QString spokenAnswer;
+
+    static QString activeRequest(const QString &speech);
+    static LiveQuestionDecision parse(const QString &json);
+};
+
 struct ConversationSnapshot {
     QString subject;
     QString previousQuestion;
@@ -20,6 +30,10 @@ class ConversationState {
 public:
     void noteQuestion(qint64 questionId, const QString &question, const QStringList &concepts);
     void noteCandidateUtterance(const QString &text);
+    void appendLiveSpeech(const QString &text);
+    void finishLiveSpeech();
+    const QString &pendingLiveSpeech() const { return pendingSpeech_; }
+    const QString &earlierLiveSpeech() const { return earlierSpeech_; }
     QString resolveFollowUp(const QString &utterance) const;
     QString compactSummary() const;
     const ConversationSnapshot &snapshot() const { return snapshot_; }
@@ -28,6 +42,8 @@ public:
 private:
     ConversationSnapshot snapshot_;
     QStringList window_;
+    QString pendingSpeech_;
+    QString earlierSpeech_;
 };
 
 // Decoder revisions replace the open segment. Only endpointed fragments are carried forward.

@@ -538,9 +538,23 @@ void ChatGptAuth::listModels(const std::function<void(QList<QPair<QString, QStri
 
 void ChatGptAuth::infer(const QString &model, const QString &instructions, const QString &user,
                         const std::function<void(const QString &chunk)> &onChunk,
-                        const std::function<void(bool, QString, QString)> &done, InferenceMode mode)
+                        const std::function<void(bool, QString, QString)> &done, InferenceMode mode,
+                        const std::function<bool()> &stillCurrent)
 {
-    ensureAccess([this, model, instructions, user, onChunk, done, mode](bool ok, const QString &error) {
+    inferAttempt(model, instructions, user, onChunk, done, mode, stillCurrent, true);
+}
+
+void ChatGptAuth::inferAttempt(const QString &model, const QString &instructions, const QString &user,
+                               const std::function<void(const QString &)> &onChunk,
+                               const std::function<void(bool, QString, QString)> &done, InferenceMode mode,
+                               const std::function<bool()> &stillCurrent, bool canRetry)
+{
+    const auto subject = account_.subject;
+    ensureAccess([=, this](bool ok, const QString &error) {
+        if (subject != account_.subject || (stillCurrent && !stillCurrent())) {
+            done(false, {}, QStringLiteral("ChatGPT request superseded."));
+            return;
+        }
         if (!ok) {
             done(false, {}, error);
             return;
@@ -630,13 +644,23 @@ void ChatGptAuth::infer(const QString &model, const QString &instructions, const
             }
         };
         connect(reply, &QNetworkReply::readyRead, this, [readStream] { readStream(false); });
-        connect(reply, &QNetworkReply::finished, this, [reply, stream, readStream, done, mode] {
+        connect(reply, &QNetworkReply::finished, this, [=, this, sentToken = accessToken_] {
             readStream(true);
             reply->deleteLater();
             if (stream->timedOut) {
                 done(false, stream->text, mode == InferenceMode::Live
                          ? QStringLiteral("ChatGPT took too long to finish the live answer.")
                          : QStringLiteral("ChatGPT took too long to finish the draft."));
+                return;
+            }
+            // Server expiry can precede the local clock. Never replay partial output.
+            if (canRetry && stream->text.isEmpty()
+                && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 401
+                && account_.signedIn && account_.subject == subject && (!stillCurrent || stillCurrent())) {
+                // Another in-flight request may already have renewed this account.
+                if (sentToken == accessToken_)
+                    accessExpires_ = QDateTime::currentDateTimeUtc().addSecs(-1);
+                inferAttempt(model, instructions, user, onChunk, done, mode, stillCurrent, false);
                 return;
             }
             if (reply->error() != QNetworkReply::NoError) {

@@ -6,10 +6,6 @@ const QVector<TalkTrackTemplate> &firstRoundQuestions()
 {
     // Category is stable across wording edits, imports and opportunity changes.
     static const QVector<TalkTrackTemplate> templates{
-        {"first_round.intro", "Introduction",
-         "Tell me about yourself.",
-         "Start with what you do now. Pick one turning point that explains why you’re here.",
-         {"Walk me through your resume.", "Give me a quick overview of your background."}},
         {"first_round.firm", "Firm fit",
          "Why do you want to work at our firm?",
          "Name something specific about the team’s work and connect it to an experience of your own.",
@@ -62,7 +58,9 @@ const TalkTrackTemplate *talkTrackTemplate(const QString &category)
 
 bool incompleteTalkTrack(const QString &category, const QString &spoken)
 {
-    return (spoken.trimmed().isEmpty() && talkTrackTemplate(category))
+    // A blank introduction saved by an earlier template load still needs an answer.
+    return (spoken.trimmed().isEmpty()
+            && (talkTrackTemplate(category) || category == QStringLiteral("first_round.intro")))
         || spoken.contains(QStringLiteral("[fill in"), Qt::CaseInsensitive);
 }
 

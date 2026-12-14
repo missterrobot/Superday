@@ -409,7 +409,7 @@ ColumnLayout {
             textColor: Theme.live
             enabled: backend.canGenerate && !backend.talkTrackDraftBusy && !backend.wordsmithBusy
             ToolTip.visible: hovered
-            ToolTip.text: "Add 10 first-round questions with blank answers. Existing questions and edits are kept."
+            ToolTip.text: "Add first-round questions with blank answers. Existing questions and edits are kept."
             onClicked: {
                 if (!backend.loadTalkTrackTemplates())
                     return

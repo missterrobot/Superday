@@ -1,6 +1,6 @@
 # Project status
 
-Updated 2026-12-13.
+Updated 2026-12-14.
 
 ## Environment
 
@@ -92,3 +92,10 @@ On the Plasma desktop, load the example interview and practice a paraphrase with
 - On the ChatGPT CUDA path, installed large-v3-turbo can compare numeric windows alongside small.en. The primary transcript is retained. A local evaluator checks supported calculations supplied with the answer. A formula using a wrong assumption can still match.
 - On KDE Wayland, separate private PipeWire servers with simulated Zoom playback kept browser audio and the real Zoom client outside the test. The full replay matched the answer key on 13/13 WAVs with no timeouts and median estimated end of speech to ready of 7.73 seconds. All nine GP answers across three sessions passed, including one session at 1.08× speed. The opener consistently flagged the $19M/$90M discrepancy. Correct answers depended on the stated $90M assumption.
 - The earlier text-only candidate passed 54/54 decision and numeric screens plus nine precision questions. Those bypassed Whisper. Linux CUDA and CPU test suites each passed 32/32 and the Python grading tests passed 3/3. Real Zoom meeting audio and Windows remain unverified.
+
+### 2026-12-14 · First-round Talk Track preparation
+
+- The user subsequently reported a successful real Zoom interview. The following changes concern preparation.
+- **Answers → Talk Track → Load template questions** adds up to ten editable first-round questions to the current preparation. Blue cards have topic labels and writing cues. Loading again preserves saved edits and skips recognized question variants.
+- **Draft with ChatGPT** includes the current answer box, even before Save. It requests a draft and then a review against the same candidate and opportunity material. Both use high reasoning effort on supported models. The review adds one request during preparation. A failed review leaves a labeled first draft. Blank templates and answers containing `[fill in` cues stay out of live matching.
+- Both Linux builds passed 34/34 core tests. An offscreen Qt run with a synthetic candidate and live ChatGPT exercised repeated loading, search, both drafting steps, **Use draft**, and **Save**. Without a failure story, the saved outline had fill-in cues and zero searchable answers. With notes on a currency error, the saved story was the only searchable answer. No personal talk tracks were edited. Windows and manual desktop interaction were untested for this feature.

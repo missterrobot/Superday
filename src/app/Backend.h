@@ -67,6 +67,7 @@ class Backend : public QObject {
     Q_PROPERTY(double matchConfirm READ matchConfirm NOTIFY settingsChanged)
     Q_PROPERTY(double matchGap READ matchGap NOTIFY settingsChanged)
     Q_PROPERTY(bool wordsmithBusy READ wordsmithBusy NOTIFY wordsmithChanged)
+    Q_PROPERTY(QString talkTrackDraftStage MEMBER talkTrackDraftStage_ NOTIFY talkTrackDraftBusyChanged)
     Q_PROPERTY(bool talkTrackDraftBusy READ talkTrackDraftBusy NOTIFY talkTrackDraftBusyChanged)
     Q_PROPERTY(QString verificationWarning MEMBER verificationWarning_ NOTIFY sessionChanged)
     Q_PROPERTY(int calculationCount MEMBER calculationCount_ NOTIFY sessionChanged)
@@ -218,7 +219,7 @@ public:
     QStringList questionBankPaths() const;
     int questionBankCount() const { return libraryQuestionCount_; }
     int workspaceQuestionCount() const { return searchableQuestionCount() - libraryQuestionCount_; }
-    int searchableQuestionCount() const { return int(activeQuestions_.size()); }
+    int searchableQuestionCount() const { return talkRetriever_.size() + retriever_.size(); }
     QString recognizedQuestion() const { return recognizedQuestion_; }
     QString predictedQuestion() const { return predictedQuestion_; }
     QString questionStatus() const { return questionStatus_; }
@@ -252,6 +253,7 @@ public:
     Q_INVOKABLE void deleteJob(qint64 id);
     Q_INVOKABLE void openJobUrl();
     Q_INVOKABLE void generatePreparation(int talkTrackCount, int libraryCount);
+    Q_INVOKABLE bool loadTalkTrackTemplates();
     Q_INVOKABLE bool addTalkTrackQuestion(const QString &canonical, const QString &spoken);
     Q_INVOKABLE QVariantList talkTrackImportSources() const;
     Q_INVOKABLE bool importTalkTrack(qint64 sourcePreparationId);
@@ -292,7 +294,7 @@ public:
     Q_INVOKABLE void approveAnswer(qint64 answerId, bool approved);
     Q_INVOKABLE bool saveAnswer(qint64 answerId, const QString &spoken, const QString &detailed);
     Q_INVOKABLE void wordsmithAnswer(const QString &target, const QString &question, const QString &answer);
-    Q_INVOKABLE void draftTalkTrackAnswer(const QString &question);
+    Q_INVOKABLE void draftTalkTrackAnswer(const QString &question, const QString &notes = {});
     Q_INVOKABLE void retryLiveAnswer();
     Q_INVOKABLE void recoverRecentQuestion();
     Q_INVOKABLE void chooseRecoveredQuestion(int index);
@@ -517,6 +519,7 @@ private:
     int matchSerial_ = 0;
     int wordsmithSerial_ = 0;
     bool wordsmithBusy_ = false;
+    QString talkTrackDraftStage_;
     bool talkTrackDraftBusy_ = false;
     QString wordsmithTarget_;
     int indexSerial_ = 0;

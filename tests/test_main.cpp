@@ -3,6 +3,7 @@
 #include "audio/AudioConvert.h"
 #include "conversation/Conversation.h"
 #include "conversation/CalculationCheck.h"
+#include "conversation/TalkTrackTemplates.h"
 #include "documents/DocumentExtractor.h"
 #include "documents/ZipArchive.h"
 #include "example/ExampleInterview.h"
@@ -50,6 +51,8 @@ private slots:
     void leftEdgeOverlayPlacement();
     void workspaceSeparatesProfilesResumesAndJobs();
     void importedTalkTracksAreIndependent();
+    void firstRoundTemplates();
+    void unfinishedDraftsStayInPreparation();
     void draftsCanBeSavedForBlankTalkTracks();
     void longRevolverQuestionMatchesItsOwnWording();
     void exampleQuestionsMatchParaphrases();
@@ -787,6 +790,95 @@ void CoreTests::workspaceSeparatesProfilesResumesAndJobs()
     QCOMPARE(again.activeResumeId(profile), resumeA);
     QCOMPARE(again.jobs().size(), 2);
     QCOMPARE(again.compatiblePreparation(profile, resumeA, QStringLiteral("aaa"), jobA), prep);
+}
+
+void CoreTests::firstRoundTemplates()
+{
+    QTemporaryDir dir;
+    const auto path = dir.filePath("templates.sqlite");
+    qint64 source = 0;
+    qint64 profile = 0;
+    qint64 resume = 0;
+    {
+        ic::Database db(path);
+        profile = db.createProfile("Test candidate");
+        resume = db.insertResume(profile, "Resume.txt", "txt", "Synthetic experience", {}, {}, "abc", "extracted");
+        const auto job = db.insertJob({}, "Firm", "Associate", {}, {}, {}, {}, {});
+        source = db.createPreparation(profile, job, 0, resume, "abc");
+        QVERIFY(source > 0);
+        QVERIFY(!db.loadTalkTrackTemplates(0).error.isEmpty());
+        const auto loaded = db.loadTalkTrackTemplates(source);
+        QVERIFY2(loaded.error.isEmpty(), qPrintable(loaded.error));
+        QCOMPARE(loaded.copied, 10);
+        const auto questions = db.questionsForPreparation(source);
+        QCOMPARE(questions.size(), 10);
+        QSet<QString> ids;
+        qint64 failure = 0;
+        for (const auto &q : questions) {
+            QVERIFY(q.answerId && !q.approved && q.spoken.isEmpty());
+            QCOMPARE(q.tier, QString("talk_track"));
+            QVERIFY(!q.variants.isEmpty());
+            ids.insert(q.category);
+            if (q.category == "first_round.failure")
+                failure = q.id;
+        }
+        QCOMPARE(ids.size(), 10);
+        QVERIFY(failure);
+        QVERIFY(db.saveTalkTrack(source, failure, "What did I learn from a missed deadline?", "My actual example."));
+    }
+    ic::Database db(path);
+    QCOMPARE(db.loadTalkTrackTemplates(source).skipped, 10);
+    auto rows = db.questionsForPreparation(source);
+    QCOMPARE(rows.size(), 10);
+    const auto saved = std::find_if(rows.cbegin(), rows.cend(), [](const auto &q) {
+        return q.category == "first_round.failure";
+    });
+    QVERIFY(saved != rows.cend());
+    QCOMPARE(saved->spoken, QString("My actual example."));
+    QCOMPARE(saved->canonical, QString("What did I learn from a missed deadline?"));
+    QVERIFY(db.deleteQuestion(saved->id));
+    QCOMPARE(db.loadTalkTrackTemplates(source).copied, 1);
+
+    const auto otherJob = db.insertJob({}, "Other", "Analyst", {}, {}, {}, {}, {});
+    const auto dest = db.createPreparation(profile, otherJob, 0, resume, "abc");
+    ic::QuestionRecord custom;
+    custom.preparationId = dest;
+    custom.canonical = "Tell ME about a time you failed!";
+    custom.tier = "talk_track";
+    custom.spoken = "Do not overwrite this.";
+    custom.approved = true;
+    QVERIFY(db.upsertQuestion(custom));
+    QCOMPARE(db.loadTalkTrackTemplates(dest).copied, 9);
+    const auto after = db.questionsForPreparation(dest);
+    QCOMPARE(after.size(), 10);
+    QCOMPARE(after.first().spoken, custom.spoken);
+    QVERIFY(after.first().approved);
+    QCOMPARE(db.loadTalkTrackTemplates(dest).copied, 0);
+    QCOMPARE(db.questionsForPreparation(source).size(), 10);
+}
+
+void CoreTests::unfinishedDraftsStayInPreparation()
+{
+    QTemporaryDir dir;
+    ic::Database db(dir.filePath("draft.sqlite"));
+    const auto profile = db.createProfile("Test candidate");
+    const auto job = db.insertJob({}, "Firm", "Associate", {}, {}, {}, {}, {});
+    const auto prep = db.createPreparation(profile, job, 0);
+    QCOMPARE(db.loadTalkTrackTemplates(prep).copied, 10);
+    const auto row = db.questionsForPreparation(prep).first();
+    QVERIFY(ic::incompleteTalkTrack(row.category, row.spoken));
+    QVERIFY(!ic::incompleteTalkTrack("custom", {}));
+    const QString example = "I missed an error. I now check every currency before comparing figures.";
+    QVERIFY(!ic::incompleteTalkTrack(row.category, example));
+    QVERIFY(db.saveTalkTrack(prep, row.id, row.canonical, example));
+    QVERIFY(db.setAnswerApproval(row.answerId, true));
+    const QString draft = "I missed [Fill in what went wrong].";
+    QVERIFY(ic::incompleteTalkTrack(row.category, draft));
+    QVERIFY(ic::incompleteTalkTrack("custom", draft));
+    QVERIFY(db.saveTalkTrack(prep, row.id, row.canonical, draft));
+    const auto saved = db.questionsForPreparation(prep).first();
+    QCOMPARE(saved.spoken, draft);
+    QVERIFY(!saved.approved);
 }
 
 void CoreTests::importedTalkTracksAreIndependent()

@@ -103,6 +103,7 @@ public:
 
     qint64 upsertQuestion(const QuestionRecord &question);
     QVariantList talkTrackImportSources(qint64 profileId, qint64 resumeId, qint64 destinationJobId) const;
+    TalkTrackImportResult loadTalkTrackTemplates(qint64 preparationId);
     TalkTrackImportResult importTalkTrack(qint64 sourcePreparationId, qint64 profileId, qint64 resumeId,
                                          qint64 destinationJobId);
     bool saveTalkTrack(qint64 preparationId, qint64 questionId, const QString &canonical, const QString &spoken);

@@ -52,12 +52,13 @@ Window {
     readonly property string answerKey: backend.displayAnswerKey
     readonly property string question: backend.liveQuestion || backend.predictedQuestion
     readonly property string captureStatus: backend.paused ? "Paused"
+        : backend.waitingForZoom ? "Waiting for Zoom"
         : backend.sessionState === "error" ? "Audio error"
         : backend.transcribing ? "Transcribing"
         : backend.sessionState === "connecting" || backend.sessionState === "reconnecting" ? "Connecting audio"
         : backend.sessionOpen || backend.examplePlayback === "playing" || backend.sessionState === "listening" || backend.sessionState === "speech"
-            ? "Listening" : "Practice"
-    readonly property bool captureActive: captureStatus === "Listening" || captureStatus === "Transcribing"
+            ? (backend.audioDevice === "Zoom only" ? "Zoom only" : "Listening") : "Practice"
+    readonly property bool captureActive: captureStatus === "Listening" || captureStatus === "Zoom only" || captureStatus === "Transcribing"
     readonly property bool animateOutput: animations && backend.refining
         && backend.answerSource === "generated" && !showingPreviousDuringRecovery
     readonly property bool typing: animateOutput && shownAnswer !== answer
@@ -75,7 +76,7 @@ Window {
         : backend.answerSource === "edited" ? "Adapted"
         : backend.answerSource === "talk_track" ? "Talk Track" : "Question Bank"
     readonly property color statusColor: backend.refining || typing ? Theme.accent
-        : answer.length ? Theme.good : backend.liveAnswerError.length ? Theme.danger : Theme.muted
+        : backend.verificationWarning ? Theme.warn : answer.length ? Theme.good : backend.liveAnswerError.length ? Theme.danger : Theme.muted
     readonly property string transcriptLine: backend.transcript.replace(/\s+/g, " ").trim()
     readonly property color frameColor: Qt.rgba(0.105, 0.098, 0.092, frameAlpha)
     readonly property color ringColor: Qt.rgba(0.92, 0.74, 0.56, 0.46)
@@ -663,6 +664,17 @@ Window {
                                 font.pixelSize: Theme.fontSmall
                                 onClicked: backend.retryLiveAnswer()
                             }
+                        }
+
+                        Label {
+                            Layout.fillWidth: true
+                            visible: text.length > 0
+                            text: overlay.showingPreviousDuringRecovery ? "" : backend.verificationWarning
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Theme.warn
+                            font.pixelSize: Theme.fontSmall
+                            font.weight: Font.DemiBold
                         }
 
                         ProgressBar {

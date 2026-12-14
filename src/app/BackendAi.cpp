@@ -707,6 +707,16 @@ bool Backend::prepareWhisperModel()
     const bool loaded = whisper_.load(path, &error, preferCuda);
     whisperStatus_ = loaded ? QStringLiteral("%1 loaded · %2").arg(QFileInfo(path).fileName(), whisper_.computeDescription())
                            : error;
+    verifyNumbers_ = false;
+    const auto alternate = QFileInfo(path).dir().filePath(QStringLiteral("ggml-large-v3-turbo.bin"));
+    if (loaded && !whisperBusy_ && whisper_.computeDescription().startsWith(QStringLiteral("CUDA ("))
+        && QFileInfo(path).fileName() != QStringLiteral("ggml-large-v3-turbo.bin") && QFileInfo::exists(alternate)) {
+        QString alternateError;
+        verifyNumbers_ = numberVerifier_.load(alternate, &alternateError, true)
+            && numberVerifier_.computeDescription().startsWith(QStringLiteral("CUDA ("));
+        whisperStatus_ += verifyNumbers_ ? QStringLiteral(" · turbo number check")
+                                         : QStringLiteral(" · number check unavailable");
+    }
     return loaded;
 }
 
@@ -953,6 +963,7 @@ void Backend::resetSpeech()
     queuedWhisper_.clear();
     whisperSamples_.clear();
     accumulatedTranscript_.clear();
+    pendingFigures_.clear();
     utteranceClosed_ = true;
     silenceMs_ = 0;
     inSpeech_ = false;
@@ -1112,7 +1123,9 @@ void Backend::appendWhisperPcm(const QByteArray &mono16)
     const auto *samples = reinterpret_cast<const qint16 *>(mono16.constData());
     for (int i = 0; i < sampleCount; ++i)
         whisperSamples_.push_back(samples[i] / 32768.f);
-    if (whisperSamples_.size() >= 16000 * 12)
+    // Preserve clauses that cross the old 12 s cut. Leave room for endpoint
+    // silence inside Whisper's 30 s context. Prefer an actual pause to a split.
+    if (whisperSamples_.size() >= 16000 * 24 && (!silent || whisperSamples_.size() >= 16000 * 27))
         queueWhisperWindow(false);
 }
 
@@ -1134,12 +1147,13 @@ void Backend::transcribeWindow()
     transcribing_ = true;
     emit sessionChanged();
     const int serial = whisperSerial_;
-    auto *watcher = new QFutureWatcher<QString>(this);
-    connect(watcher, &QFutureWatcher<QString>::finished, this,
+    auto *watcher = new QFutureWatcher<WindowResult>(this);
+    connect(watcher, &QFutureWatcher<WindowResult>::finished, this,
             [this, watcher, serial, frozen, endpoint = window.endpoint, endSample = window.endSample] {
         whisperBusy_ = false;
         transcribing_ = false;
-        const QString text = watcher->result().trimmed();
+        const auto result = watcher->result();
+        const QString text = result.text.trimmed();
         watcher->deleteLater();
         if (serial == whisperSerial_ && !paused_ && (frozen || queuedWhisper_.isEmpty())) {
             if (text.isEmpty() || text.startsWith(QStringLiteral("Whisper")) || text.startsWith(QStringLiteral("Not enough speech"))
@@ -1153,10 +1167,17 @@ void Backend::transcribeWindow()
                 const bool canBeEcho = endpoint && recoveredThrough_ >= 0 && endSample - recoveredThrough_ <= kRecoveryEchoSamples;
                 const bool sameQuestion = canBeEcho && !QuestionRecognizer::recoveryQuestions({joined}).isEmpty()
                     && QuestionRecognizer::recoveryQuestions({joined}, recoveredQuestions_).isEmpty();
-                if (!sameQuestion)
+                if (!sameQuestion) {
+                    if (!result.conflict.isEmpty() && !pendingFigures_.contains(result.conflict)) {
+                        if (!pendingFigures_.isEmpty())
+                            pendingFigures_ += QStringLiteral(", ");
+                        pendingFigures_ += result.conflict;
+                        pendingFigures_.truncate(160);
+                    }
                     handleUtterance(joined, endpoint, endSample);
-                else
+                } else {
                     turn_.reset();
+                }
                 if (frozen)
                     accumulatedTranscript_ = joined;
             }
@@ -1168,10 +1189,18 @@ void Backend::transcribeWindow()
             transcribeWindow();
     });
     const QString prompt = whisperPrompt_;
-    whisperFuture_ = QtConcurrent::run([this, samples = window.samples, prompt] {
+    const bool verify = frozen && verifyNumbers_ && usesChatGptQuestionCheck();
+    whisperFuture_ = QtConcurrent::run([this, samples = window.samples, prompt, verify] {
         QString error;
         const QString text = whisper_.transcribe(samples, prompt, &error);
-        return error.isEmpty() ? text : error;
+        WindowResult result{error.isEmpty() ? text : error, {}};
+        static const QRegularExpression digits(QStringLiteral(R"(\d)"));
+        if (verify && error.isEmpty() && text.contains(digits)) {
+            const auto second = numberVerifier_.transcribe(samples, prompt, &error);
+            if (error.isEmpty())
+                result.conflict = TranscriptReconciler::figureConflict(text, second);
+        }
+        return result;
     });
     watcher->setFuture(whisperFuture_);
 }

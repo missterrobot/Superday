@@ -2,6 +2,7 @@
 #include "ai/OllamaClient.h"
 #include "audio/AudioConvert.h"
 #include "conversation/Conversation.h"
+#include "conversation/CalculationCheck.h"
 #include "documents/DocumentExtractor.h"
 #include "documents/ZipArchive.h"
 #include "example/ExampleInterview.h"
@@ -33,6 +34,9 @@ private slots:
     void transcriptRevisions();
     void conversationReference();
     void liveSpeechKeepsSetupAndUnfinishedQuestions();
+    void independentFinancialArithmetic();
+    void rejectInvalidCalculations();
+    void numericDisagreementPreservesSpeech();
     void liveQuestionDecisionRejectsMalformedAnswers();
     void questionEndpointPreservesSetup();
     void recoversNewestUnansweredQuestion();
@@ -346,6 +350,8 @@ void CoreTests::transcriptRevisions()
     const QString secondaries = QStringLiteral("What's your gross multiple and IRR?");
     QCOMPARE(ic::TranscriptReconciler::trimRepeatedTail(
                  secondaries + QStringLiteral(" M&A, M&A, M&A, M&A, M&A, M&A,")), secondaries);
+    const QString cut = "They pay 15% carry";
+    QCOMPARE(ic::TranscriptReconciler::trimRepeatedTail(cut + " M&A, M&A, M&A, M&A, M&A, M&A"), cut);
     const QString legitimate = QStringLiteral("What is IRR? Compare M&A, buyouts, and secondaries.");
     QCOMPARE(ic::TranscriptReconciler::trimRepeatedTail(legitimate), legitimate);
 }
@@ -359,6 +365,59 @@ void CoreTests::conversationReference()
     QVERIFY(state.compactSummary().contains(QStringLiteral("transaction")));
     QVERIFY(ic::QuestionRecognizer::likelyQuestion(QStringLiteral("Can you walk me through the model?")));
     QVERIFY(!ic::QuestionRecognizer::likelyQuestion(QStringLiteral("Thanks.")));
+}
+
+void CoreTests::independentFinancialArithmetic()
+{
+    using Check = ic::CalculationCheck;
+    const auto eval = [](const QString &formula) { return Check::evaluate(formula).value_or(-9999); };
+    QCOMPARE(eval("1+2*3"), 7.);
+    QCOMPARE(eval("(1+2)*3"), 9.);
+    QCOMPARE(eval("-2^2"), -4.);
+    QCOMPARE(eval("2^3^2"), 512.);
+    QCOMPARE(eval("0.07*115 + 0.006*135"), 8.86);
+    QCOMPARE(eval("min(240, 210) + max(0, 15-20)"), 210.);
+    QCOMPARE(eval("max(0, (280-200*1.08)*0.2)"), 12.8);
+    QCOMPARE(eval("100*(1-95/125)"), 24.);
+    QCOMPARE(eval("irr(-72, 12, 84)"), 100./6.);
+    QCOMPARE(eval("irr(-100, 0, 81)"), -10.);
+    QCOMPARE(eval("irr(-50,50)"), 0.);
+    QCOMPARE(eval("irr(-100,0,135)"), 100*(std::sqrt(1.35)-1));
+    const QJsonArray checks{QJsonObject{{"value", 16.7}, {"calc","irr(-72,12,84)"}},
+                            QJsonObject{{"value", 1.33}, {"calc","(12+84)/72"}}};
+    const auto ok = Check::inspect("The IRR is 16.7%, or 1.33x money.", checks);
+    QCOMPARE(ok.matched, 2);
+    QVERIFY(ok.warning.isEmpty());
+    const auto bad = Check::inspect("The price is $1,100 million.",
+        {QJsonObject{{"value", 1100}, {"calc","1200-125"}}});
+    QVERIFY(bad.warning.contains("1075"));
+    const auto unrelated = Check::inspect("We receive 116.7 million.", checks);
+    QCOMPARE(unrelated.matched, 0);
+    QCOMPARE(unrelated.skipped, 2);
+    QVERIFY(unrelated.warning.isEmpty());
+}
+
+void CoreTests::rejectInvalidCalculations()
+{
+    using Check = ic::CalculationCheck;
+    for (const QString &formula : QStringList{"", "1/0", "100/(4-4)", "2+", "nan", "1 2", "(3+1",
+            "2%3", "sqrt(4)", "min(2)", "irr(-5)", "irr(-1,0)", "irr(-100,210,-108)",
+            "irr(100,200)", "2^99999", "1^()", "0^0", "1..5", "alert(1)", QString(35,'-')+"1",
+            QString(258, '1')})
+        QVERIFY2(!Check::evaluate(formula), qPrintable(formula));
+}
+
+void CoreTests::numericDisagreementPreservesSpeech()
+{
+    const auto compare = ic::TranscriptReconciler::figureConflict;
+    const QString raw = "First $7.5 million, then 16 million at 2%.";
+    QCOMPARE(compare(raw, "$7.50M then $60 million at 2 percent."), QString("16 or 60 million"));
+    QCOMPARE(raw, QString("First $7.5 million, then 16 million at 2%."));
+    QVERIFY(compare("10 million at 2%", "10 million at two percent").isEmpty());
+    QVERIFY(compare("12 million", "12 billion").isEmpty());
+    QVERIFY(compare("$4,500 million", "4500m").isEmpty());
+    QCOMPARE(compare("Rates of 15 bps", "Rates of 50 basis points"), QString("15 or 50 bps"));
+    QCOMPARE(compare("8 times", "10x"), QString("8 or 10 x"));
 }
 
 void CoreTests::liveSpeechKeepsSetupAndUnfinishedQuestions()

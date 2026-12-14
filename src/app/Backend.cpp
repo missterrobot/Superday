@@ -1,4 +1,5 @@
 #include "app/Backend.h"
+#include "conversation/CalculationCheck.h"
 
 #include "ai/Pricing.h"
 #include "audio/AudioConvert.h"
@@ -143,6 +144,16 @@ QJsonObject liveQuestionDecisionSchema()
         {QStringLiteral("type"), QStringLiteral("object")},
         {QStringLiteral("additionalProperties"), false},
         {QStringLiteral("properties"), QJsonObject{
+            {QStringLiteral("checks"), QJsonObject{
+                {QStringLiteral("type"), QStringLiteral("array")},
+                {QStringLiteral("items"), QJsonObject{
+                    {QStringLiteral("type"), QStringLiteral("object")},
+                    {QStringLiteral("properties"), QJsonObject{
+                        {QStringLiteral("value"), QJsonObject{{QStringLiteral("type"), QStringLiteral("number")}}},
+                        {QStringLiteral("calc"), QJsonObject{{QStringLiteral("type"), QStringLiteral("string")}}},
+                    }},
+                }},
+            }},
             {QStringLiteral("action"), QJsonObject{
                 {QStringLiteral("type"), QStringLiteral("string")},
                 {QStringLiteral("enum"), QJsonArray{QStringLiteral("wait"), QStringLiteral("context"),
@@ -184,7 +195,7 @@ Backend::Backend(QObject *parent)
     });
     connect(audio_, &AudioCaptureService::devicesChanged, this, [this] {
         const QStringList devices = audio_->devices();
-        if (!devices.isEmpty() && !devices.contains(audioDevice_))
+        if (!devices.isEmpty() && !devices.contains(audioDevice_) && !sessionOpen() && !practiceListening_ && !audioTestOnly_)
             audioDevice_ = devices.first();
         emit audioDevicesChanged();
     });
@@ -193,11 +204,22 @@ Backend::Backend(QObject *parent)
         emit audioLevelChanged();
     });
     connect(audio_, &AudioCaptureService::captureError, this, [this](const QString &message) {
+        waitingForZoom_ = false;
         setStatus(message);
         sessionState_ = QStringLiteral("error");
         emit sessionChanged();
     });
     connect(audio_, &AudioCaptureService::captureState, this, [this](const QString &state) {
+        waitingForZoom_ = state == QStringLiteral("waiting-zoom");
+        if (waitingForZoom_) {
+            audioLevel_ = 0;
+            speechDetected_ = false;
+            emit audioLevelChanged();
+            sessionState_ = state;
+            setStatus(QStringLiteral("Waiting for one active Zoom speaker stream. Other apps are excluded."));
+            emit sessionChanged();
+            return;
+        }
         if (state != QStringLiteral("listening"))
             return;
         if (sessionId_ == 0 && !audioTestOnly_ && !practiceListening_)
@@ -206,11 +228,11 @@ Backend::Backend(QObject *parent)
         if (sessionId_ != 0) {
             const bool localWhisper = preference(QStringLiteral("ai.transcription"), QStringLiteral("whisper")) != QStringLiteral("openai");
             if (localWhisper && !whisper_.loaded())
-                setStatus(QStringLiteral("Microphone is open, but no Whisper model is loaded. Choose a ggml file in Settings."));
+                setStatus(QStringLiteral("Audio is open, but no Whisper model is loaded. Choose a ggml file in Settings."));
             else
-                setStatus(QStringLiteral("Session started. The microphone is open."));
+                setStatus(QStringLiteral("Listening to %1.").arg(audioDevice_));
         } else if (audioTestOnly_) {
-            setStatus(QStringLiteral("Audio test is receiving the microphone."));
+            setStatus(QStringLiteral("Audio test is receiving the selected source."));
         }
         emit sessionChanged();
     });
@@ -1838,6 +1860,8 @@ void Backend::applyUtterance(const QString &text, bool commit, const QVector<flo
     activeQuestionToken_.clear();
     ollama_.cancel();
     refining_ = false;
+    verificationWarning_.clear();
+    calculationCount_ = 0;
     liveAnswer_.clear();
     liveAnswerError_.clear();
     refinedAnswer_.clear();
@@ -1918,6 +1942,9 @@ void Backend::checkLiveQuestion(const QString &latestSpeech, qint64 endSample)
     const QString speech = conversation_.pendingLiveSpeech();
     if (speech.isEmpty())
         return;
+    const auto figureNote = pendingFigures_.isEmpty() ? QString()
+        : QStringLiteral("Independent decodes disagree: %1. Treat these as alternatives, not corrections. "
+                         "Flag any material uncertainty and state assumptions.").arg(pendingFigures_);
     const QString model = preference(QStringLiteral("chatgpt.model"));
     const int serial = ++questionCheckSerial_;
     checkingQuestion_ = true;
@@ -1927,6 +1954,12 @@ void Backend::checkLiveQuestion(const QString &latestSpeech, qint64 endSample)
     const QString instructions = QStringLiteral(
         "Decide whether the latest speech requires an interview answer now, and write it in the same response if it does. "
         "Return JSON with action set to wait, context, or answer and spokenAnswer set to a string. "
+        "For calculated numeric answers include checks, an array of up to 6 objects. Each has value (a JSON number "
+        "exactly as displayed in spokenAnswer) and calc (an arithmetic string derived from the inputs, using "
+        "decimal literals, parentheses, + - * / ^ and optionally min(a,b), max(a,b), irr(initial negative outlay, "
+        "year 1 receipts, ..., final year receipts) returning annual percentage points). "
+        "Use identical units on both sides. For example 12% means value 12 and calc 100*3/25. "
+        "No variables, separators, units or labels inside calc. Use [] when no math is needed. "
         "Use wait for unfinished clauses or a clear promise of more details. A complete standalone premise is context. "
         "An explicit cancellation retires the abandoned request. Answer only a replacement if present, otherwise use context. "
         "A new independent scenario resets assumptions. Check units, timing, denominators and arithmetic before replying. "
@@ -1948,7 +1981,7 @@ void Backend::checkLiveQuestion(const QString &latestSpeech, qint64 endSample)
         QStringLiteral("Earlier speech (reference only):\n%1\n\nSpeech before the latest pause in this exchange:\n%2\n\n"
                        "Latest speech (may continue the exchange):\n%3\n\n%4")
             .arg(conversation_.earlierLiveSpeech(), precedingSpeech, latestSpeech,
-                 liveContext(conversation_.resolveFollowUp(speech))));
+                 figureNote + QLatin1Char('\n') + liveContext(conversation_.resolveFollowUp(speech))));
     const auto finish = [this, serial, endSample, model](const CompletionResult &result) {
         if (serial != questionCheckSerial_ || !checkingQuestion_)
             return;
@@ -1967,6 +2000,9 @@ void Backend::checkLiveQuestion(const QString &latestSpeech, qint64 endSample)
         }
 
         const QString heard = conversation_.pendingLiveSpeech();
+        const QString conflict = std::exchange(pendingFigures_, QString());
+        if (!conflict.isEmpty())
+            conversation_.appendLiveSpeech(QStringLiteral("[Uncertain audio: %1]").arg(conflict));
         conversation_.finishLiveSpeech();
         turn_.reset();
         const QString active = LiveQuestionDecision::activeRequest(heard);
@@ -1979,7 +2015,19 @@ void Backend::checkLiveQuestion(const QString &latestSpeech, qint64 endSample)
             return;
         }
         if (decision.action == LiveQuestionDecision::Action::Answer) {
+            const auto checks = QJsonDocument::fromJson(result.text.toUtf8()).object().value(QStringLiteral("checks")).toArray();
+            const auto audit = CalculationCheck::inspect(decision.spokenAnswer, checks);
             applyUtterance(active, true, {}, false, false, endSample, decision.spokenAnswer);
+            if (liveAnswer_ == decision.spokenAnswer) {
+                calculationCount_ = audit.matched;
+                verificationWarning_ = audit.warning;
+                if (!conflict.isEmpty()) {
+                    if (!verificationWarning_.isEmpty())
+                        verificationWarning_ += QLatin1Char('\n');
+                    verificationWarning_ += QStringLiteral("Check audio: %1").arg(conflict);
+                }
+                emit sessionChanged();
+            }
             return;
         }
 
@@ -2096,6 +2144,8 @@ void Backend::requestGenerated(const QString &utterance)
         return;
     }
     liveAnswerError_.clear();
+    verificationWarning_.clear();
+    calculationCount_ = 0;
     liveAnswer_.clear();
     refinedAnswer_.clear();
     answerSource_ = QStringLiteral("generated");
@@ -2127,6 +2177,8 @@ void Backend::requestGenerated(const QString &utterance)
         const QString spoken = !result.ok ? QString() : chatgpt ? result.text.trimmed()
             : QJsonDocument::fromJson(result.text.toUtf8()).object().value(QStringLiteral("spokenAnswer")).toString().trimmed();
         if (spoken.isEmpty()) {
+            verificationWarning_.clear();
+            calculationCount_ = 0;
             liveAnswer_.clear();
             refinedAnswer_.clear();
             liveAnswerError_ = Redaction::scrub(result.error.isEmpty()
@@ -2173,6 +2225,8 @@ void Backend::watchLiveAnswer(const QString &token)
         activeQuestionToken_.clear();
         refining_ = false;
         if (stableQuestionId_ == 0) {
+            verificationWarning_.clear();
+            calculationCount_ = 0;
             liveAnswer_.clear();
             refinedAnswer_.clear();
             liveAnswerError_ = QStringLiteral("The live answer timed out.");
@@ -2298,6 +2352,8 @@ void Backend::startSession(bool acknowledge)
     rewriteQuestionId_ = 0;
     lastUtterance_.clear();
     generatedFor_.clear();
+    verificationWarning_.clear();
+    calculationCount_ = 0;
     liveAnswer_.clear();
     liveAnswerError_.clear();
     interpretedQuestion_.clear();
@@ -2325,7 +2381,7 @@ void Backend::startSession(bool acknowledge)
     if (!whisperBlock.isEmpty())
         setStatus(whisperBlock);
     else
-        setStatus(QStringLiteral("Opening the microphone."));
+        setStatus(QStringLiteral("Opening the selected audio source."));
     emit sessionChanged();
     emit settingsChanged();
 }
@@ -2409,6 +2465,8 @@ void Backend::clearQuestionState(const QString &previous)
     questionStatus_ = QStringLiteral("identifying");
     answerFromEarlier_ = false;
     answerSource_ = QStringLiteral("none");
+    verificationWarning_.clear();
+    calculationCount_ = 0;
     liveAnswer_.clear();
     liveAnswerError_.clear();
     interpretedQuestion_.clear();
@@ -2480,7 +2538,13 @@ void Backend::refreshAudioDevices()
 
 void Backend::selectAudioDevice(const QString &device)
 {
+    if (sessionOpen() || practiceListening_ || audioTestOnly_) {
+        setStatus(QStringLiteral("Stop capture before switching audio sources."));
+        emit audioDevicesChanged();
+        return;
+    }
     audioDevice_ = device;
+    emit audioDevicesChanged();
     setStatus(QStringLiteral("Audio output selected: %1").arg(device));
 }
 

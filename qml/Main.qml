@@ -52,7 +52,7 @@ ApplicationWindow {
         const s = (text || "").toLowerCase()
         if (!s.length)
             return Theme.muted
-        if (s.includes("not loaded yet") || s.includes("opening the microphone") || s.includes("can take a moment"))
+        if (s.includes("not loaded yet") || s.includes("opening the selected audio source") || s.includes("can take a moment"))
             return Theme.warn
         if (s.includes("fail") || s.includes("error") || s.includes("could not") || s.includes("not ") || s.includes("no ")
                 || s.includes("unable") || s.includes("unavailable") || s.includes("blocked") || s.includes("required")
@@ -945,6 +945,7 @@ ApplicationWindow {
                             }
                             ComboBox {
                                 id: outputPick
+                                enabled: !backend.sessionOpen
                                 Layout.fillWidth: true
                                 implicitHeight: Theme.controlHeight
                                 font.pixelSize: Theme.fontBody
@@ -965,7 +966,8 @@ ApplicationWindow {
                                 }
                             }
                             Label {
-                                text: backend.speechDetected ? "Speech detected" : backend.sessionOpen ? "Listening" : "Ready to test audio"
+                                text: backend.waitingForZoom ? "Waiting for Zoom audio"
+                                    : backend.speechDetected ? "Speech detected" : backend.sessionOpen ? "Listening" : "Ready to test audio"
                                 color: backend.speechDetected ? Theme.good : Theme.muted
                                 font.pixelSize: Theme.fontBody
                             }
@@ -1007,6 +1009,15 @@ ApplicationWindow {
                         GlassCard {
                             title: "Current answer"
                             Layout.fillWidth: true
+                            Label {
+                                Layout.fillWidth: true
+                                visible: text.length > 0
+                                text: backend.verificationWarning
+                                color: Theme.warn
+                                textFormat: Text.PlainText
+                                wrapMode: Text.WordWrap
+                                font.pixelSize: Theme.fontSmall
+                            }
                             Label {
                                 text: backend.liveAnswer || backend.refinedAnswer || backend.preparedAnswer || "Waiting for a question…"
                                 color: Theme.text

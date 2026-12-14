@@ -68,6 +68,8 @@ class Backend : public QObject {
     Q_PROPERTY(double matchGap READ matchGap NOTIFY settingsChanged)
     Q_PROPERTY(bool wordsmithBusy READ wordsmithBusy NOTIFY wordsmithChanged)
     Q_PROPERTY(bool talkTrackDraftBusy READ talkTrackDraftBusy NOTIFY talkTrackDraftBusyChanged)
+    Q_PROPERTY(QString verificationWarning MEMBER verificationWarning_ NOTIFY sessionChanged)
+    Q_PROPERTY(int calculationCount MEMBER calculationCount_ NOTIFY sessionChanged)
     Q_PROPERTY(QString liveAnswerError READ liveAnswerError NOTIFY sessionChanged)
     Q_PROPERTY(QString wordsmithTarget READ wordsmithTarget NOTIFY wordsmithChanged)
     Q_PROPERTY(QString matchReason READ matchReason NOTIFY sessionChanged)
@@ -81,6 +83,7 @@ class Backend : public QObject {
     Q_PROPERTY(QStringList activeModelDownloads READ activeModelDownloads NOTIFY modelDownloadsChanged)
     Q_PROPERTY(QVariantMap modelDownload READ modelDownload NOTIFY modelDownloadsChanged)
     Q_PROPERTY(QVariantList chatgptModels READ chatgptModels NOTIFY settingsChanged)
+    Q_PROPERTY(bool waitingForZoom MEMBER waitingForZoom_ NOTIFY sessionChanged)
     Q_PROPERTY(QString sessionState READ sessionState NOTIFY sessionChanged)
     Q_PROPERTY(QString displayAnswerKey READ displayAnswerKey NOTIFY sessionChanged)
     Q_PROPERTY(QString previousQuestion READ previousQuestion NOTIFY sessionChanged)
@@ -471,6 +474,9 @@ private:
     QString lastUtterance_;
     QString generatedFor_;
     QString liveAnswer_;
+    QString verificationWarning_;
+    int calculationCount_ = 0;
+    QString pendingFigures_;
     QString liveAnswerError_;
     QString interpretedQuestion_;
     QString editedForUtterance_;
@@ -518,9 +524,14 @@ private:
     QString generationStatus_;
     int audioFrameCount_ = 0;
     bool speechDetected_ = false;
+    bool waitingForZoom_ = false;
     bool audioTestOnly_ = false;
     bool practiceListening_ = false;
-    QFuture<QString> whisperFuture_;
+    struct WindowResult {
+        QString text;
+        QString conflict;
+    };
+    QFuture<WindowResult> whisperFuture_;
     bool whisperBusy_ = false;
     int whisperSerial_ = 0;
     int silenceMs_ = 0;
@@ -559,6 +570,8 @@ private:
     OllamaClient ollama_;
     ChatGptAuth chatgpt_;
     WhisperEngine whisper_;
+    WhisperEngine numberVerifier_;
+    bool verifyNumbers_ = false;
     QByteArray speechBuffer_;
     bool inSpeech_ = false;
 };

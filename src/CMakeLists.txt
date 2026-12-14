@@ -6,6 +6,7 @@ add_library(superday_core STATIC
     jobs/JobText.cpp
     retrieval/Retriever.cpp
     conversation/Conversation.cpp
+    conversation/CalculationCheck.cpp
     transcription/TranscriptReconciler.cpp
     audio/AudioConvert.cpp
     ai/OpenAiClient.cpp

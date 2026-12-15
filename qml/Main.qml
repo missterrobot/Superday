@@ -11,7 +11,17 @@ ApplicationWindow {
     minimumWidth: 760
     minimumHeight: 540
     visible: true
-    onClosing: {
+    onClosing: function(event) {
+        if (backend.history.active || backend.history.finishing) {
+            event.accepted=false
+            window.ask("Quit before the transcript is finished?",
+                       "Already saved text will stay on this device. Any unprocessed speech will be lost. To finish, stop the session and keep Superday open.",
+                       "Quit and discard unsaved speech", function() {
+                           if (backend.sessionOpen) backend.stopSession()
+                           Qt.quit()
+                       })
+            return
+        }
         if (backend.sessionOpen) backend.stopSession()
         Qt.quit()
     }
@@ -324,7 +334,14 @@ ApplicationWindow {
                 sourceComponent: backend.profileId && backend.jobs.length ? trackedDashboard : setupDashboard
                 Component {
                     id: trackedDashboard
-                    OpportunityDashboard { onAddRole: jobDialog.open() }
+                    OpportunityDashboard {
+                        onAddRole: jobDialog.open()
+                        onDeleteRequested: function(id, roundName, sessionCount) {
+                            window.ask("Delete interview", "Delete " + roundName + " and its " + sessionCount
+                                       + " linked session(s), including transcripts, corrections, notes, contacts, drafts and reminders? Backups and exported files will remain.",
+                                       "Delete interview", function() { backend.tracker.deleteMeeting(id) })
+                        }
+                    }
                 }
                 Component {
                     id: setupDashboard
@@ -464,7 +481,7 @@ ApplicationWindow {
                                 AppButton {
                                     text: "Delete"
                                     enabled: backend.profileId > 0
-                                    onClicked: window.ask("Delete profile", "Delete " + (backend.profileName || "this profile") + " and all associated resumes, applications, interviews, notes, reminders and drafts? Job opportunities stay in the library.", "Delete", function() { backend.deleteProfile() })
+                                    onClicked: window.ask("Delete profile", "Delete " + (backend.profileName || "this profile") + " and all associated resumes, applications, interviews, transcripts, notes, reminders and drafts? Job opportunities stay in the library.", "Delete", function() { backend.deleteProfile() })
                                 }
                             }
                         }
@@ -742,7 +759,7 @@ ApplicationWindow {
                                 AppButton {
                                     text: "Delete"
                                     enabled: backend.jobId > 0
-                                    onClicked: window.ask("Delete job", "Delete the selected role, all application cycles, interviews, notes, reminders and drafts for all candidates?", "Delete", function() { backend.deleteJob(backend.jobId) })
+                                    onClicked: window.ask("Delete job", "Delete the selected role, all application cycles, interviews, transcripts, notes, reminders and drafts for all candidates?", "Delete", function() { backend.deleteJob(backend.jobId) })
                                 }
                             }
                         }
@@ -1026,11 +1043,13 @@ ApplicationWindow {
                                 text: "Use a new interview instead"
                                 onClicked: backend.tracker.prepareSession(0)
                             }
+                            TranscriptCapture { id: recording }
                             Flow {
                                 Layout.fillWidth: true
                                 width: parent.width
                                 spacing: 8
                                 AppButton {
+                                    visible: !backend.history.active
                                     mark: backend.examplePlayback === "playing" ? "pause" : "play"
                                     text: backend.examplePlayback === "playing" ? "Pause example WAV" : "Play example WAV"
                                     onClicked: backend.toggleExampleWav()
@@ -1038,7 +1057,8 @@ ApplicationWindow {
                                 AppButton {
                                     text: backend.sessionOpen ? "Stop session" : "Start session"
                                     prominent: !backend.sessionOpen
-                                    onClicked: backend.sessionOpen ? backend.stopSession() : backend.startSession(true)
+                                    enabled: backend.sessionOpen || recording.ready
+                                    onClicked: backend.sessionOpen ? backend.stopSession() : recording.start()
                                 }
                                 AppButton { visible: backend.sessionOpen; text: "Show notes"; onClicked: backend.showNotes() }
                             }
@@ -1604,11 +1624,12 @@ ApplicationWindow {
                                 text: backend.preference("style", "Concise, specific, and spoken naturally.")
                                 onEditingFinished: backend.setPreference("style", text)
                             }
-                            CheckBox {
-                                text: "Retain transcripts after the session (off by default)"
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                color: Theme.muted
                                 font.pixelSize: Theme.fontBody
-                                checked: backend.preference("retainTranscript", "0") === "1"
-                                onToggled: backend.setPreference("retainTranscript", checked ? "1" : "0")
+                                text: "Each session starts with Notes only. Choose transcript retention and confirm permission in Live session. Manage saved text in Workspace → Overview → Interviews."
                             }
                         }
                     }

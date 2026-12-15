@@ -22,9 +22,10 @@ void pickLocalFiles(QObject *owner, const FilePickerOptions &options, FilePicker
     if (useKde) {
         if (options.multiple)
             args << QStringLiteral("--multiple") << QStringLiteral("--separate-output");
-        args << QStringLiteral("--getopenfilename") << options.directory
+        args << (options.save ? QStringLiteral("--getsavefilename") : QStringLiteral("--getopenfilename")) << options.directory
              << QStringLiteral("%1 (%2);;All files (*)").arg(options.fileType, patterns);
     } else {
+        if (options.save) args << QStringLiteral("--save") << QStringLiteral("--confirm-overwrite");
         args << QStringLiteral("--file-selection")
              << QStringLiteral("--filename=") + QDir(options.directory).absolutePath() + QLatin1Char('/')
              << QStringLiteral("--file-filter=%1 | %2").arg(options.fileType, patterns)

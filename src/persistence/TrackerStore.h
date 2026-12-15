@@ -28,6 +28,7 @@ class TrackerStore
     QVariantList meetings(qint64 profile, qint64 app) const;
     QVariantList tasks(qint64 profile) const;
     qint64 saveMeeting(qint64 profile, qint64 app, const QVariantMap &meeting);
+    void deleteMeeting(qint64 profile, qint64 app, qint64 meeting);
     void changeTask(qint64 profile, qint64 id, const QString &state, qint64 due = 0);
     void changeDraft(qint64 profile, qint64 id, const QString &subject, const QString &body);
     void attach(qint64 profile, qint64 app, qint64 meeting, qint64 session);

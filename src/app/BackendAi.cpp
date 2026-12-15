@@ -948,6 +948,10 @@ bool Backend::beginWavReplay(const QString &path)
 
 void Backend::toggleExampleWav()
 {
+    if (history_->active()) {
+        setStatus("Finish the interview before playing an example.");
+        return;
+    }
     if (development_.playing() || development_.listening()) {
         setStatus(QStringLiteral("Stop the development test first."));
         return;
@@ -984,6 +988,8 @@ void Backend::noteAudio(const QByteArray &pcm24k)
     const bool couldRecover = canRecoverQuestion();
     recentAudio_.append(mono);
     audioSamplesSeen_ += mono.size() / 2;
+    if (history_->active())
+        history_->zoomAudio(mono, audioSamplesSeen_);
     if (!couldRecover && canRecoverQuestion())
         emit sessionChanged();
     if (preference(QStringLiteral("ai.transcription"), QStringLiteral("whisper")) != QStringLiteral("whisper"))
@@ -1129,11 +1135,14 @@ void Backend::chooseRecoveredQuestion(int index)
     applyUtterance(recoveredQuestions_.at(index), true, {}, true, true);
 }
 
-void Backend::queueWhisperWindow(bool endpoint)
+void Backend::queueWhisperWindow(bool endpoint, int omittedSamples)
 {
     if (whisperSamples_.isEmpty())
         return;
-    queuedWhisper_.enqueue({whisperSamples_, endpoint, audioSamplesSeen_});
+    // Silence detection can close the window before its last frame is added to whisperSamples_.
+    // Preserve the existing live endpoint and describe the actual first sample separately.
+    queuedWhisper_.enqueue({whisperSamples_, endpoint, audioSamplesSeen_,
+                            audioSamplesSeen_ - omittedSamples - whisperSamples_.size()});
     if (endpoint) {
         zoomEndpointTimer_.stop();
         utteranceClosed_ = true;
@@ -1156,7 +1165,7 @@ void Backend::appendWhisperPcm(const QByteArray &mono16)
     if (silent) {
         silenceMs_ += qMax(1, sampleCount * 1000 / 16000);
         if (silenceMs_ >= endpointSilenceMs) {
-            queueWhisperWindow(true);
+            queueWhisperWindow(true, sampleCount);
             return;
         }
     } else {
@@ -1196,12 +1205,15 @@ void Backend::transcribeWindow()
     const int serial = whisperSerial_;
     auto *watcher = new QFutureWatcher<WindowResult>(this);
     connect(watcher, &QFutureWatcher<WindowResult>::finished, this,
-            [this, watcher, serial, frozen, endpoint = window.endpoint, endSample = window.endSample] {
+            [this, watcher, serial, frozen, endpoint = window.endpoint, endSample = window.endSample,
+             session = sessionId_, firstSample = window.firstSample] {
         whisperBusy_ = false;
         transcribing_ = false;
         const auto result = watcher->result();
         const QString text = result.text.trimmed();
         watcher->deleteLater();
+        if (frozen && serial == whisperSerial_ && history_->active() && !result.failed)
+            history_->zoomFinal(session, firstSample, endSample, text, endpoint);
         if (serial == whisperSerial_ && !paused_ && (frozen || queuedWhisper_.isEmpty())) {
             if (text.isEmpty() || text.startsWith(QStringLiteral("Whisper")) || text.startsWith(QStringLiteral("Not enough speech"))
                 || text.startsWith(QStringLiteral("Load a Whisper model"))) {
@@ -1240,7 +1252,7 @@ void Backend::transcribeWindow()
     whisperFuture_ = QtConcurrent::run([this, samples = window.samples, prompt, verify] {
         QString error;
         const QString text = whisper_.transcribe(samples, prompt, &error);
-        WindowResult result{error.isEmpty() ? text : error, {}};
+        WindowResult result{error.isEmpty() ? text : error, {}, !error.isEmpty()};
         static const QRegularExpression digits(QStringLiteral(R"(\d)"));
         if (verify && error.isEmpty() && text.contains(digits)) {
             const auto second = numberVerifier_.transcribe(samples, prompt, &error);

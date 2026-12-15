@@ -28,6 +28,7 @@ Flickable {
     property int previousApp: -1
     property double now: Date.now()/1000
     signal addRole()
+    signal deleteRequested(double id, string roundName, int sessionCount)
     contentWidth: width
     contentHeight: body.implicitHeight + 60
     clip: true
@@ -133,6 +134,11 @@ Flickable {
             Action { text: "Privacy"; quiet: true; onClicked: dialogs.privacy() }
             Action { text: "Question Bank"; quiet: true; onClicked: backend.page = "library" }
             Action { text: "+ Add role"; enabled: !backend.sessionOpen; onClicked: root.addRole() }
+        }
+        Caption {
+            visible: !!text
+            color: backend.history.warning ? Theme.warn : Theme.accent
+            text: backend.history.warning || (backend.history.finishing ? backend.history.status : "")
         }
         RowLayout {
             visible: root.pending.length > 0 || root.upcoming.length > 0
@@ -412,7 +418,16 @@ Flickable {
                                 ColumnLayout {
                                     required property var modelData
                                     Layout.fillWidth: true
-                                    Caption { text: "Session  ·  "+Qt.formatDateTime(new Date(modelData.started_at),"MMM d, h:mm ap") }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Caption { text: "Session  ·  "+Qt.formatDateTime(new Date(modelData.started_at),"MMM d, h:mm ap") }
+                                        Action {
+                                            visible: !!modelData.transcriptState
+                                            enabled: !backend.sessionOpen
+                                            text: "Transcript   ·   "+(backend.history.finishing && modelData.transcriptState==="Interrupted"?"Finishing":modelData.transcriptState||"")+"   ›"
+                                            onClicked: transcript.show(modelData.id)
+                                        }
+                                    }
                                     TextEdit {
                                         visible: !!text
                                         readOnly: true
@@ -435,6 +450,14 @@ Flickable {
                                 Action { text: "No-show"; visible: !meetingCard.past; onClicked: root.tracker.meetingState(meetingCard.m.id,"No-show",0) }
                                 Action { text: "Cancel meeting"; visible: !meetingCard.past; onClicked: root.tracker.meetingState(meetingCard.m.id,"Canceled",0) }
                                 Action { text: "Link earlier call"; visible: meetingCard.past && (root.dataView.unassigned||[]).length>0; onClicked: dialogs.link(meetingCard.m) }
+                            }
+                            Action {
+                                visible: !backend.sessionOpen
+                                enabled: !backend.history.finishing
+                                text: "Delete interview"
+                                quiet: true
+                                textColor: Theme.danger
+                                onClicked: root.deleteRequested(meetingCard.m.id,meetingCard.m.round,meetingCard.m.sessions.length)
                             }
                         }
                     }
@@ -467,5 +490,6 @@ Flickable {
             }
         }
     }
+    TranscriptDialog { id: transcript }
     TrackerDialogs { id: dialogs; dashboard: root }
 }

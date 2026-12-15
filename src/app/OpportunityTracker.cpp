@@ -433,6 +433,19 @@ void OpportunityTracker::prepareSession(qint64 id)
     b->setPage("live");
 }
 
+bool OpportunityTracker::deleteMeeting(qint64 id)
+{
+    return run([&] {
+        ensure(!b->sessionOpen() && !b->pendingNoteSession_ && !b->history()->finishing(),
+               "Finish saving the interview before deleting it.");
+        store_.deleteMeeting(b->profileId_, app_, id);
+        if (nextMeeting_ == id)
+            nextMeeting_ = 0;
+        emit b->callHistoryChanged();
+        b->setStatus("Interview deleted.");
+    }, false);
+}
+
 bool OpportunityTracker::updateTask(qint64 id, const QString &state, qint64 due)
 {
     return run([&] { store_.changeTask(b->profileId_, id, state, due); });
@@ -454,14 +467,14 @@ bool OpportunityTracker::prepareStart(bool development)
 {
     linkedSession_ = 0;
     cancelSuggestions();
-    if (!app_ || !linkSession_ || development || view_["current"].toMap()["archived"].toBool())
+    if (development || !canLink())
         return true;
     return run([&] { requirePrivate(); }, false);
 }
 
 bool OpportunityTracker::begin(qint64 session, bool development)
 {
-    if (!app_ || !linkSession_ || development || view_["current"].toMap()["archived"].toBool())
+    if (development || !canLink())
         return true;
     return run(
         [&] {

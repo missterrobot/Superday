@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QObject>
+#include <atomic>
+#include <QMutex>
 #include <QString>
 #include <QVector>
 #include <functional>
@@ -25,10 +27,11 @@ public:
     QString loadedPath() const { return path_; }
     QString computeDescription() const { return computeDescription_; }
     QString transcribe(const QVector<float> &samples16k, const QString &prompt, QString *error,
-                       QStringList *decodedSegments = nullptr);
+                       QStringList *decodedSegments = nullptr, const std::atomic_bool *interrupt = nullptr);
     void unload();
 
 private:
+    QMutex mutex_;
     QString path_;
     QString computeDescription_;
     bool preferCuda_ = true;

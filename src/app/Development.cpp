@@ -113,6 +113,10 @@ void Development::resetResults()
 
 void Development::startZoom()
 {
+    if (backend_->history()->active()) {
+        backend_->setStatus("Finish the recorded interview before starting a Zoom test.");
+        return;
+    }
     if (playing() || listening_ || backend_->audioTestOnly_ || backend_->practiceListening_
         || backend_->examplePlayback_ != "stopped") {
         backend_->setStatus("Stop the other audio test first.");

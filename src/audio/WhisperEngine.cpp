@@ -15,9 +15,6 @@
 #endif
 
 namespace ic {
-namespace {
-QMutex gWhisperMutex;
-}
 
 WhisperEngine::WhisperEngine(QObject *parent)
     : QObject(parent)
@@ -67,7 +64,7 @@ bool WhisperEngine::load(const QString &modelPath, QString *error, bool preferCu
         *error = QStringLiteral("whisper.cpp was not linked into this build.");
     return false;
 #else
-    QMutexLocker lock(&gWhisperMutex);
+    QMutexLocker lock(&mutex_);
     if (context_ && path_ == modelPath && preferCuda_ == preferCuda)
         return true;
     unload();
@@ -135,7 +132,7 @@ void WhisperEngine::unload()
 }
 
 QString WhisperEngine::transcribe(const QVector<float> &samples16k, const QString &prompt, QString *error,
-                                  QStringList *decodedSegments)
+                                  QStringList *decodedSegments, const std::atomic_bool *interrupt)
 {
     if (decodedSegments)
         decodedSegments->clear();
@@ -146,7 +143,7 @@ QString WhisperEngine::transcribe(const QVector<float> &samples16k, const QStrin
         *error = QStringLiteral("whisper.cpp was not linked into this build.");
     return {};
 #else
-    QMutexLocker lock(&gWhisperMutex);
+    QMutexLocker lock(&mutex_);
     if (!context_) {
         if (error)
             *error = QStringLiteral("Load a Whisper model before transcribing.");
@@ -169,6 +166,11 @@ QString WhisperEngine::transcribe(const QVector<float> &samples16k, const QStrin
     const QByteArray promptBytes = (prompt.trimmed().isEmpty() ? TranscriptReconciler::promptFromText({}) : prompt).toUtf8();
     params.initial_prompt = promptBytes.constData();
     params.n_threads = qBound(2, QThread::idealThreadCount() / 2, 8);
+    if (interrupt) {
+        params.n_threads = 2;
+        params.abort_callback_user_data = const_cast<std::atomic_bool *>(interrupt);
+        params.abort_callback = [](void *flag) { return static_cast<std::atomic_bool *>(flag)->load(); };
+    }
     if (whisper_full(context_, params, samples16k.constData(), samples16k.size()) != 0) {
         if (error)
             *error = QStringLiteral("Whisper inference failed.");

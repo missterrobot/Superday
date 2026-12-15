@@ -359,7 +359,7 @@ Window {
                                    : overlay.captureActive ? Theme.accent : Theme.muted
                         }
                         Label {
-                            text: overlay.captureStatus
+                            text: overlay.barOnly && backend.history.active ? backend.history.status : overlay.captureStatus
                             color: Theme.text
                             font.pixelSize: Theme.fontSmall
                             font.weight: Font.DemiBold
@@ -442,6 +442,36 @@ Window {
                 }
                 HeaderAction { text: overlay.barOnly ? "+" : "−"; hint: overlay.barOnly ? "Expand" : "Minimize"; onClicked: overlay.setBarOnly(!overlay.barOnly) }
                 HeaderAction { text: "×"; hint: "Close session"; onClicked: backend.stopSession() }
+            }
+
+            RowLayout {
+                visible: backend.history.active && !overlay.barOnly
+                Layout.fillWidth: true
+                spacing: 4
+                Label {
+                    Layout.fillWidth: true
+                    text: backend.history.warning || backend.history.status
+                    color: backend.history.warning ? Theme.warn : Theme.accent
+                    elide: Text.ElideRight
+                    font.pixelSize: 11
+                }
+                HeaderAction {
+                    visible: backend.history.both
+                    enabled: !backend.history.paused
+                    implicitWidth: 72
+                    text: backend.history.muted ? "Unmute mic" : "Mute mic"
+                    hint: "Control your transcript microphone independently of Zoom"
+                    font.pixelSize: 11
+                    onClicked: backend.history.toggleMute()
+                }
+                HeaderAction {
+                    enabled: !backend.paused
+                    implicitWidth: 92
+                    text: backend.history.paused ? "Resume saving" : "Pause saving"
+                    hint: "Keep live answers running while saving is paused"
+                    font.pixelSize: 11
+                    onClicked: backend.history.toggleSaving()
+                }
             }
 
             Loader {

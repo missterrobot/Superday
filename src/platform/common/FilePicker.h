@@ -14,6 +14,7 @@ struct FilePickerOptions {
     QString fileType;
     QStringList patterns;
     bool multiple = false;
+    bool save = false;
 };
 
 // An empty selection with no error means the user cancelled.

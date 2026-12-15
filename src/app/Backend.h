@@ -11,6 +11,7 @@
 #include "ai/OpenAiClient.h"
 #include "app/Development.h"
 #include "app/OpportunityTracker.h"
+#include "app/SpeechHistory.h"
 #include "audio/AudioConvert.h"
 #include "audio/WhisperEngine.h"
 #include "conversation/Conversation.h"
@@ -34,6 +35,7 @@ class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(ic::Development *development READ development CONSTANT)
     Q_PROPERTY(ic::OpportunityTracker *tracker READ tracker CONSTANT)
+    Q_PROPERTY(ic::SpeechHistory *history READ history CONSTANT)
     Q_PROPERTY(QString page READ page WRITE setPage NOTIFY pageChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(QString statusLevel READ statusLevel NOTIFY statusChanged)
@@ -140,6 +142,7 @@ class Backend : public QObject {
 
 public:
     Development *development() { return &development_; }
+    SpeechHistory *history() { return history_.get(); }
     OpportunityTracker *tracker() { return &tracker_; }
     explicit Backend(QObject *parent = nullptr);
     ~Backend() override;
@@ -324,6 +327,7 @@ public:
     Q_INVOKABLE void deleteCallNotes(qint64 id);
     Q_INVOKABLE void showNotes() { emit notesRequested(); }
     Q_INVOKABLE void startSession(bool acknowledge);
+    Q_INVOKABLE void startWithTranscript(int mode, const QString &mic, int days, bool confirmed);
     Q_INVOKABLE void stopSession();
     Q_INVOKABLE void togglePause();
     Q_INVOKABLE void setRefinementEnabled(bool enabled);
@@ -368,8 +372,9 @@ signals:
 private:
     friend class Development;
     friend class OpportunityTracker;
+    friend class SpeechHistory;
     bool canChangeWorkspace();
-    void startSessionImpl(bool acknowledge, bool development);
+    void startSessionImpl(bool acknowledge, bool development, int mode = 0, const QString &mic = {}, int days = 90, bool confirmed = false);
     Development development_{this};
     bool beginWavReplay(const QString &path);
     void setStatus(const QString &status);
@@ -390,7 +395,7 @@ private:
     bool wantsSemanticMatch() const;
     void clearQuestionState(const QString &previous = {});
     void resetSpeech();
-    void queueWhisperWindow(bool endpoint);
+    void queueWhisperWindow(bool endpoint, int omittedSamples = 0);
     void requestLiveEdit(const RetrievalHit &hit, const QString &utterance);
     qint64 ensureLibraryPreparation();
     void importQuestionBank(const QStringList &paths);
@@ -428,6 +433,7 @@ private:
 
     std::unique_ptr<Database> db_;
     OpportunityTracker tracker_{this, *db_};
+    std::unique_ptr<SpeechHistory> history_;
     OpenAiClient ai_;
     AudioCaptureService *audio_ = nullptr;
     Retriever retriever_;
@@ -551,6 +557,7 @@ private:
     struct WindowResult {
         QString text;
         QString conflict;
+        bool failed = false;
     };
     QFuture<WindowResult> whisperFuture_;
     bool whisperBusy_ = false;
@@ -559,7 +566,7 @@ private:
     QTimer zoomEndpointTimer_;
     int silenceMs_ = 0;
     bool utteranceClosed_ = false;
-    struct WhisperWindow { QVector<float> samples; bool endpoint; qint64 endSample; };
+    struct WhisperWindow { QVector<float> samples; bool endpoint; qint64 endSample; qint64 firstSample = 0; };
     QQueue<WhisperWindow> queuedWhisper_;
     AudioBuffer recentAudio_{15 * 16000 * 2};
     qint64 audioSamplesSeen_ = 0;

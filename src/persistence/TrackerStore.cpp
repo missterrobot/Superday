@@ -214,8 +214,9 @@ QVariantList TrackerStore::meetings(qint64 profile, qint64 app) const
         if (row["secured"].toBool() && vault.unlocked())
             row.insert(privateData(id));
         row["sessions"] =
-            rows("SELECT s.id,s.started_at,s.stopped_at,n.body FROM interview_sessions l "
+            rows("SELECT s.id,s.started_at,s.stopped_at,n.body,r.state AS transcriptState,r.expires FROM interview_sessions l "
                  "JOIN conversation_sessions s ON s.id=l.session_id LEFT JOIN call_notes n ON n.session_id=s.id "
+                 "LEFT JOIN transcript_runs r ON r.session_id=s.id AND (r.expires IS NULL OR r.expires>unixepoch()) "
                  "WHERE l.interview_id=? ORDER BY s.id",
                  {id});
         item = row;
@@ -322,6 +323,21 @@ qint64 TrackerStore::saveMeeting(qint64 profile, qint64 app, const QVariantMap &
         // Logging historical meetings must never backfill reminders.
     });
     return id;
+}
+
+void TrackerStore::deleteMeeting(qint64 profile, qint64 app, qint64 meeting)
+{
+    transaction([&] {
+        application(profile, app);
+        one("SELECT id FROM interviews WHERE app_id=? AND id=?", {app, meeting});
+        // Clean up legacy tables without foreign keys before removing the session links.
+        const QString linked = "(SELECT session_id FROM interview_sessions WHERE interview_id=?)";
+        query("DELETE FROM transcript_segments WHERE session_id IN " + linked, {meeting});
+        query("DELETE FROM question_matches WHERE session_id IN " + linked, {meeting});
+        query("DELETE FROM refinement_results WHERE session_id IN " + linked, {meeting});
+        query("DELETE FROM conversation_sessions WHERE id IN " + linked, {meeting});
+        query("DELETE FROM interviews WHERE id=?", {meeting});
+    });
 }
 
 void TrackerStore::changeTask(qint64 profile, qint64 id, const QString &state, qint64 due)

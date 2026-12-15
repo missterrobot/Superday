@@ -21,6 +21,8 @@ class OpportunityTracker : public QObject
   public:
     OpportunityTracker(Backend *owner, Database &db);
     void initialize();
+    InterviewVault &vault() { return store_.vault; }
+    bool canLink() const { return app_ && linkSession_ && !view_["current"].toMap()["archived"].toBool(); }
     QVariantMap view() const { return view_; }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool track();
@@ -35,6 +37,7 @@ class OpportunityTracker : public QObject
     Q_INVOKABLE bool meetingState(qint64 id, const QString &state, qint64 end);
     Q_INVOKABLE bool linkExisting(qint64 meeting, qint64 session);
     Q_INVOKABLE void prepareSession(qint64 id);
+    Q_INVOKABLE bool deleteMeeting(qint64 meeting);
     Q_INVOKABLE bool updateTask(qint64 id, const QString &state, qint64 due);
     Q_INVOKABLE bool saveDraft(qint64 id, const QString &subject, const QString &body, bool copy);
     bool prepareStart(bool development);

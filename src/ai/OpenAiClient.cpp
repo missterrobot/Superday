@@ -44,6 +44,8 @@ OpenAiClient::OpenAiClient(QObject *parent)
         if (type == QStringLiteral("session.updated")) {
             sessionReady_ = true;
             emit transcriptionStatus(QStringLiteral("listening"));
+        } else if (type == QStringLiteral("input_audio_buffer.committed")) {
+            emit audioCommitted(obj.value(QStringLiteral("item_id")).toString());
         } else if (type == QStringLiteral("conversation.item.input_audio_transcription.delta")) {
             emit transcriptionDelta(obj.value(QStringLiteral("item_id")).toString(),
                                     obj.value(QStringLiteral("delta")).toString());
@@ -240,7 +242,7 @@ void OpenAiClient::stopTranscription()
 {
     sessionReady_ = false;
     if (socket_.state() != QAbstractSocket::UnconnectedState)
-        socket_.close();
+        socket_.abort();
 }
 
 }  // namespace ic

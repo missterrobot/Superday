@@ -28,10 +28,10 @@ void pickLocalFiles(QObject *, const FilePickerOptions &options, FilePickerResul
     dialog.lpstrFilter = reinterpret_cast<LPCWSTR>(filters.utf16());
     dialog.lpstrFile = buffer.data();
     dialog.nMaxFile = static_cast<DWORD>(buffer.size());
-    dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    dialog.Flags = OFN_EXPLORER | (options.save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST) | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     if (options.multiple)
         dialog.Flags |= OFN_ALLOWMULTISELECT;
-    if (!GetOpenFileNameW(&dialog)) {
+    if (!(options.save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog))) {
         const auto error = CommDlgExtendedError();
         done({}, error ? QStringLiteral("The Windows file picker failed (%1).").arg(error) : QString());
         return;

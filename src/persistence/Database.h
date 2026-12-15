@@ -127,8 +127,6 @@ public:
     bool saveCallNotes(qint64 sessionId, qint64 profileId, qint64 jobId, const QString &text);
     QVariantList callNotes(qint64 profileId, qint64 jobId) const;
     bool deleteCallNotes(qint64 sessionId);
-    bool insertTranscriptSegment(qint64 sessionId, const QString &itemId, const QString &source,
-                                 const QString &text, bool interim);
     void recordUsage(const QString &scope, const QString &model, int inputTokens, int outputTokens, double usd);
     QVariantMap usageSummary() const;
     bool deleteProfile(qint64 profileId);

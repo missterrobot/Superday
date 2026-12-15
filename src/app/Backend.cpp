@@ -182,6 +182,7 @@ Backend::Backend(QObject *parent)
     QString credError;
     ai_.setApiKey(CredentialStore::load(&credError));
     audio_ = createAudioCapture(this);
+    history_ = std::make_unique<SpeechHistory>(this, tracker_.vault());
     // Zoom can suspend its stream without delivering two seconds of silent PCM.
     // Keep the normal sample-based endpoint and close a stalled window just once.
     zoomEndpointTimer_.setSingleShot(true);
@@ -220,6 +221,7 @@ Backend::Backend(QObject *parent)
         emit audioLevelChanged();
     });
     connect(audio_, &AudioCaptureService::captureError, this, [this](const QString &message) {
+        history_->sourceState(false, false);
         waitingForZoom_ = false;
         setStatus(message);
         sessionState_ = QStringLiteral("error");
@@ -228,6 +230,7 @@ Backend::Backend(QObject *parent)
     connect(audio_, &AudioCaptureService::captureState, this, [this](const QString &state) {
         waitingForZoom_ = state == QStringLiteral("waiting-zoom");
         if (waitingForZoom_) {
+            history_->sourceState(false, false);
             audioLevel_ = 0;
             speechDetected_ = false;
             emit audioLevelChanged();
@@ -284,6 +287,7 @@ Backend::Backend(QObject *parent)
             }
             inSpeech_ = false;
             ai_.appendAudioPcm16(speechBuffer_);
+            history_->remoteCommit(audioSamplesSeen_);
             ai_.commitAudio();
             speechBuffer_.clear();
         }
@@ -300,13 +304,13 @@ Backend::Backend(QObject *parent)
         handleUtterance(transcript_, false);
         emit sessionChanged();
     });
+    connect(&ai_, &OpenAiClient::audioCommitted, history_.get(), &SpeechHistory::remoteId);
     connect(&ai_, &OpenAiClient::transcriptionCompleted, this, [this](const QString &itemId, const QString &text) {
         if (!sessionId_ || paused_)
             return;
         transcripts_.applyCompleted(itemId, text, QStringLiteral("remote"));
         publishHeard(text);
-        if (db_ && sessionId_)
-            db_->insertTranscriptSegment(sessionId_, itemId, QStringLiteral("remote"), text, false);
+        history_->remoteFinal(itemId, text);
         handleUtterance(text, true);
         emit sessionChanged();
     });
@@ -397,6 +401,9 @@ Backend::Backend(QObject *parent)
 
 Backend::~Backend()
 {
+    if (sessionOpen())
+        stopSession();
+    history_->shutdown();
     flushCallNotes();
     if (whisperBusy_)
         whisperFuture_.waitForFinished();
@@ -2414,7 +2421,12 @@ void Backend::startSession(bool acknowledge)
     startSessionImpl(acknowledge, false);
 }
 
-void Backend::startSessionImpl(bool acknowledge, bool development)
+void Backend::startWithTranscript(int mode, const QString &mic, int days, bool confirmed)
+{
+    startSessionImpl(true, false, mode, mic, days, confirmed);
+}
+
+void Backend::startSessionImpl(bool acknowledge, bool development, int mode, const QString &mic, int days, bool confirmed)
 {
     if (development_.playing()) {
         setStatus(QStringLiteral("Stop the recording test before starting a live session."));
@@ -2440,7 +2452,9 @@ void Backend::startSessionImpl(bool acknowledge, bool development)
                       : who + QStringLiteral(": ") + preparationNotice_);
         return;
     }
-    const bool retain = preference(QStringLiteral("retainTranscript"), QStringLiteral("0")) == QStringLiteral("1");
+    if (!history_->validate(mode, mic, confirmed))
+        return;
+    const bool retain = mode > 0 && !development;
     if (!tracker_.prepareStart(development))
         return;
     sessionId_ = db_->startSession(sessionPrep, retain, development, profileId_, jobId_);
@@ -2453,6 +2467,7 @@ void Backend::startSessionImpl(bool acknowledge, bool development)
         sessionId_ = 0;
         return;
     }
+    history_->prioritizeLive(true);
     // A bank-only session can have a preparation belonging to a different profile.
     callProfile_ = profileId_;
     callJob_ = jobId_;
@@ -2506,6 +2521,7 @@ void Backend::startSessionImpl(bool acknowledge, bool development)
         else
             whisperBlock = whisperStatus_;
     }
+    history_->begin(sessionId_, retain ? mode : 0, mic, days);
     audio_->start(audioDevice_);
     if (sessionState_ == QStringLiteral("error")) {
         emit sessionChanged();
@@ -2526,6 +2542,7 @@ void Backend::stopSession()
         development_.stop();
         return;
     }
+    history_->stop();
     development_.sessionEnded();
     audioTestOnly_ = false;
     practiceListening_ = false;
@@ -2542,6 +2559,7 @@ void Backend::stopSession()
     if (sessionId_)
         db_->finishSession(sessionId_);
     const bool meetingSaved = tracker_.end(sessionId_);
+    history_->prioritizeLive(false);
     sessionId_ = 0;
     if (!pendingNoteSession_)
         callText_.clear();
@@ -2565,6 +2583,7 @@ void Backend::stopSession()
 void Backend::togglePause()
 {
     paused_ = !paused_;
+    history_->livePause(paused_);
     if (paused_)
         resetSpeech();
     sessionState_ = paused_ ? QStringLiteral("paused") : QStringLiteral("listening");

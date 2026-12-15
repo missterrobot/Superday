@@ -22,8 +22,8 @@ namespace {
 
 class PulseAudioCapture final : public AudioCaptureService {
 public:
-    explicit PulseAudioCapture(QObject *parent = nullptr)
-        : AudioCaptureService(parent)
+    explicit PulseAudioCapture(QObject *parent = nullptr, bool microphone=false)
+        : AudioCaptureService(parent), microphone_(microphone)
     {
         loop_ = pa_threaded_mainloop_new();
         pa_threaded_mainloop_start(loop_);
@@ -53,9 +53,19 @@ public:
 
     QString backendName() const override { return QStringLiteral("PipeWire PulseAudio"); }
 
+    AudioCaptureService *createMicrophone(QObject *parent) override {
+        return new PulseAudioCapture(parent,true);
+    }
+
     void refreshDevices() override
     {
         ensureContext();
+        if (microphone_) {
+            pa_threaded_mainloop_lock(loop_);
+            if (context_ && pa_context_get_state(context_) == PA_CONTEXT_READY && !stream_)
+                listSourcesUnlocked();
+            pa_threaded_mainloop_unlock(loop_);
+        }
     }
 
     QStringList devices() const override
@@ -63,7 +73,8 @@ public:
         pa_threaded_mainloop_lock(loop_);
         auto result = devices_;
         pa_threaded_mainloop_unlock(loop_);
-        result.append(zoomLabel());
+        if (!microphone_)
+            result.append(zoomLabel());
         return result;
     }
 
@@ -73,7 +84,7 @@ public:
         if (!loop_)
             return;
         pa_threaded_mainloop_lock(loop_);
-        zoomOnly_ = source == zoomLabel();
+        zoomOnly_ = !microphone_ && source == zoomLabel();
         if (zoomOnly_) {
             zoomPoll_.start();
             postState(QStringLiteral("waiting-zoom"));
@@ -179,7 +190,7 @@ private:
     QString resolveSource(const QString &label) const
     {
         const QString mapped = sourceForLabel_.value(label);
-        if (!mapped.isEmpty())
+        if (microphone_ || !mapped.isEmpty())
             return mapped;
         if (label.isEmpty() || label == QStringLiteral("default"))
             return defaultMonitor_;
@@ -380,10 +391,10 @@ private:
         if (!zoomOnly_ && resolved.isEmpty()) {
             pa_stream_unref(stream_);
             stream_ = nullptr;
-            if (!devices_.isEmpty() || !defaultMonitor_.isEmpty()) {
+            if (microphone_ || !devices_.isEmpty() || !defaultMonitor_.isEmpty()) {
                 pendingStart_ = false;
                 QMetaObject::invokeMethod(this, [this] {
-                    emit captureError(QStringLiteral("Choose a PC output. Microphone inputs are not used."));
+                    emit captureError(microphone_ ? QStringLiteral("The selected microphone is unavailable.") : QStringLiteral("Choose a PC output."));
                 }, Qt::QueuedConnection);
             }
             return;
@@ -393,6 +404,7 @@ private:
         const bool failed = zoomOnly_
             ? pa_stream_set_monitor_stream(stream_, zoomIndex_) < 0
                 || pa_stream_connect_record(stream_, nullptr, &zoomBuffer, PA_STREAM_DONT_MOVE) < 0
+            : microphone_ ? pa_stream_connect_record(stream_, name.constData(), &zoomBuffer, PA_STREAM_DONT_MOVE) < 0
             : pa_stream_connect_record(stream_, name.constData(), nullptr, PA_STREAM_ADJUST_LATENCY) < 0;
         if (failed) {
             pa_stream_unref(stream_);
@@ -411,15 +423,32 @@ private:
         devices_.clear();
         sourceForLabel_.clear();
         defaultMonitor_.clear();
-        pa_operation *op = pa_context_get_server_info(context_, &PulseAudioCapture::serverInfo, this);
+        pa_operation *op = microphone_ ? pa_context_get_source_info_list(context_, &PulseAudioCapture::micInfo, this)
+                                      : pa_context_get_server_info(context_, &PulseAudioCapture::serverInfo, this);
         if (op)
             pa_operation_unref(op);
+    }
+
+    static void micInfo(pa_context *, const pa_source_info *info, int eol, void *userdata) {
+        auto *self = static_cast<PulseAudioCapture *>(userdata);
+        if (eol) {
+            QMetaObject::invokeMethod(self, [self] {emit self->devicesChanged();}, Qt::QueuedConnection);
+            return;
+        }
+        if (!info || !info->name || info->monitor_of_sink != PA_INVALID_INDEX) return;
+        const auto name=QString::fromUtf8(info->name);
+        if (name.endsWith(".monitor")) return;
+        auto label=info->description ? QString::fromUtf8(info->description) : name;
+        if (self->sourceForLabel_.contains(label)) label+=" · "+name;
+        self->sourceForLabel_.insert(label, name);
+        self->devices_.append(label);
     }
 
     static void serverInfo(pa_context *context, const pa_server_info *info, void *userdata)
     {
         auto *self = static_cast<PulseAudioCapture *>(userdata);
-        self->defaultSinkName_ = info && info->default_sink_name ? QString::fromUtf8(info->default_sink_name) : QString();
+        self->defaultSinkName_ =
+            info && info->default_sink_name ? QString::fromUtf8(info->default_sink_name) : QString();
         pa_operation *op = pa_context_get_sink_info_list(context, &PulseAudioCapture::sinkInfo, self);
         if (op)
             pa_operation_unref(op);
@@ -490,16 +519,46 @@ private:
             }, Qt::QueuedConnection);
             return;
         }
+        auto stamp = clockMs();
+        pa_usec_t latency = 0;
+        int negative = 0;
+        if (pa_stream_get_latency(stream, &latency, &negative) == 0 && !negative)
+            stamp -= qMin<qint64>(latency / 1000, 2000);
+        if (self->microphone_ && self->queued_.load() >= 64) {
+            if (!self->overrun_) {
+                self->overrun_ = true;
+                QMetaObject::invokeMethod(
+                    self,
+                    [self, id = self->captureId_.load()] {
+                        if (id == self->captureId_)
+                            emit self->captureOverrun();
+                    },
+                    Qt::QueuedConnection);
+            }
+            return;
+        }
+        self->overrun_ = false;
+        if (self->microphone_)
+            ++self->queued_;
         const QByteArray converted = AudioConvert::toPcm16Mono(pcm, format, 24000);
         const float level = AudioConvert::rmsLevel(converted);
-        QMetaObject::invokeMethod(self, [self, converted, level, id = self->captureId_.load()] {
-            if (id != self->captureId_)
-                return;
-            emit self->levelChanged(level);
-            emit self->pcmReady(converted);
-        }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(
+            self,
+            [self, converted, level, stamp, id = self->captureId_.load()] {
+                if (self->microphone_)
+                    --self->queued_;
+                if (id != self->captureId_)
+                    return;
+                emit self->levelChanged(level);
+                self->packetTime_ = stamp;
+                emit self->pcmReady(converted);
+            },
+            Qt::QueuedConnection);
     }
 
+    const bool microphone_;
+    bool overrun_ = false;
+    std::atomic_int queued_{0};
     QTimer zoomPoll_;
     bool zoomOnly_ = false;
     bool scanning_ = false;

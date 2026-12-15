@@ -12,10 +12,12 @@
 #include "jobs/UrlGuard.h"
 #include "persistence/Database.h"
 #include "persistence/TrackerStore.h"
+#include "persistence/TranscriptStore.h"
 #include "platform/common/OverlayLayout.h"
 #include "retrieval/Retriever.h"
 #include "security/Redaction.h"
 #include "transcription/TranscriptReconciler.h"
+#include "transcription/TranscriptWriter.h"
 
 #include <QSqlQuery>
 #include <QTcpSocket>
@@ -37,6 +39,8 @@ private slots:
     void jobText();
     void retrievalAndApproval();
     void stabilizerHysteresis();
+    void transcriptStorage();
+    void transcriptWriter();
     void transcriptRevisions();
     void conversationReference();
     void liveSpeechKeepsSetupAndUnfinishedQuestions();
@@ -800,7 +804,9 @@ void CoreTests::secretsRedactedAndTranscriptDefault()
     QVERIFY2(profile > 0, qPrintable(db.errorString()));
     const qint64 prep = db.createPreparation(profile, 0, 20);
     const qint64 session = db.startSession(prep, false);
-    QVERIFY(db.insertTranscriptSegment(session, QStringLiteral("item"), QStringLiteral("remote"), QStringLiteral("secret words"), false));
+    ic::InterviewVault vault(db);
+    ic::TranscriptStore transcripts(db.sql(), vault);
+    QVERIFY(!transcripts.begin(session, false, 90, QDateTime::currentSecsSinceEpoch()));
     QVERIFY(db.finishSession(session));
     QSqlQuery query(db.sql());
     query.prepare(QStringLiteral("SELECT COUNT(*) FROM transcript_segments WHERE session_id=?"));
@@ -1442,6 +1448,161 @@ void CoreTests::interviewsAndFollowUps()
     for (const auto &v : calls)
         sessions += v.toMap()["sessions"].toList().size();
     QCOMPARE(sessions, 4);
+    auto meetingId = tasks.at(1).toMap()["interview_id"].toLongLong();
+    QVERIFY_EXCEPTION_THROWN(store.deleteMeeting(0, app, meetingId), ic::TrackerError);
+    store.deleteMeeting(profile, app, meetingId);
+    QCOMPARE(store.meetings(profile, app).size(), 3);
+    QCOMPARE(store.tasks(profile).size(), 1);
+}
+
+void CoreTests::transcriptStorage()
+{
+    QTemporaryDir dir;
+    auto path = dir.filePath("storage.sqlite");
+    auto now = QDateTime::currentSecsSinceEpoch();
+    qint64 id = 0, profile = 0, other = 0;
+    {
+        ic::Database db(path);
+        ic::TrackerStore tracker(db);
+        ic::TranscriptStore store(db.sql(), tracker.vault);
+        profile = db.createProfile("Sample");
+        other = db.createProfile("Other");
+        const auto job = db.insertJob({}, "Company", "Role", {}, {}, {}, "Sample role", {});
+        auto app = tracker.track(profile, job);
+        id = db.startSession(0, true, false, profile, job);
+        tracker.attach(profile, app, 0, id);
+        QVERIFY(!store.begin(id, true, 90, now));
+        QVERIFY(tracker.vault.usePassphrase("Example recovery phrase"));
+        QVERIFY(store.begin(id, true, 90, now));
+        QVERIFY(store.append(id, 0, 800, 1470, "Original private sentence"));
+        QVERIFY(store.append(id, 0, 800, 1470, "Corrected private sentence"));
+        QVERIFY(store.append(id, 1, 700, 1530, "A private overlapping reply"));
+        QVERIFY(store.append(id, 1, 1800, 3200, "Mic muted", true));
+        auto record = store.read(profile, id);
+        QCOMPARE(record["state"], "Interrupted");
+        QCOMPARE(record["expires"].toLongLong(), now + 90 * 86400LL);
+        QVERIFY(store.read(other, id).isEmpty());
+        QVERIFY(!store.remove(other, id));
+        QVERIFY(!store.retain(other, id, 0));
+        auto entries = record["lines"].toList();
+        QCOMPARE(entries.size(), 3);
+        QCOMPARE(entries.first().toMap()["source"], "You");
+        QCOMPARE(entries.at(1).toMap()["text"], "Corrected private sentence");
+        auto item = entries.at(1).toMap()["id"].toLongLong();
+        QVERIFY(!store.correct(other, id, item, "Wrong scope", {}));
+        QVERIFY(!store.correct(profile, id, entries.last().toMap()["id"].toLongLong(), "Made up", {}));
+        QVERIFY(store.finish(id, true, 3500));
+        QVERIFY(!store.append(id, 0, 0, 200, "Late duplicate"));
+        QVERIFY(store.correct(profile, id, item, "Reviewed speech", "Sample interviewer"));
+        QVERIFY(store.retain(profile, id, 0));
+        QVERIFY(ic::TranscriptStore::expire(db.sql(), now + 365 * 86400LL));
+        QVERIFY(!store.read(profile, id).isEmpty());
+    }
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const auto raw = file.readAll();
+    for (const auto &needle : {"private sentence", "private overlapping", "Reviewed speech", "Sample interviewer"})
+        QVERIFY(!raw.contains(needle));
+    file.close();
+    ic::Database restored(path);
+    ic::TrackerStore tracker(restored);
+    ic::TranscriptStore store(restored.sql(), tracker.vault);
+    QCOMPARE(store.read(profile, id)["state"], "Locked");
+    QVERIFY(tracker.vault.usePassphrase("Example recovery phrase"));
+    auto revised = store.read(profile, id)["lines"].toList().at(1).toMap();
+    QCOMPARE(revised["speaker"], "Sample interviewer");
+    QCOMPARE(revised["text"], "Reviewed speech");
+    QCOMPARE(revised["revision"].toInt(), 1);
+    QVERIFY(store.retain(profile, id, 1));
+    QVERIFY(ic::TranscriptStore::expire(restored.sql(), now + 2 * 86400));
+    QVERIFY(store.read(profile, id).isEmpty());
+    QSqlQuery q(restored.sql());
+    QVERIFY(q.exec("SELECT count(*) FROM interview_speech"));
+    QVERIFY(q.next());
+    QCOMPARE(q.value(0).toInt(), 0);
+    QVERIFY(q.exec("SELECT count(*) FROM interviews"));
+    QVERIFY(q.next());
+    QCOMPARE(q.value(0).toInt(), 1);
+}
+
+void CoreTests::transcriptWriter()
+{
+    QTemporaryDir dir;
+    auto path = dir.filePath("writer.sqlite");
+    ic::Database db(path);
+    ic::TrackerStore tracker(db);
+    ic::TranscriptStore store(db.sql(), tracker.vault);
+    auto profile = db.createProfile("Sample");
+    auto job = db.insertJob({}, "Company", "Role", {}, {}, {}, "Example role", {});
+    auto app = tracker.track(profile, job);
+    QVERIFY(tracker.vault.usePassphrase("Private recovery test"));
+    auto makeSession = [&](bool enabled, bool both) {
+        auto id = db.startSession(0, enabled, false, profile, job);
+        tracker.attach(profile, app, 0, id);
+        if (!store.begin(id, both, 90, QDateTime::currentSecsSinceEpoch()))
+            return qint64(0);
+        return id;
+    };
+    QCOMPARE(makeSession(false, false), 0);
+    auto first = makeSession(true, true);
+    auto second = makeSession(true, false);
+    QVERIFY(first && second);
+    ic::TranscriptWriter writer(path, tracker.vault);
+    QSignalSpy done(&writer, &ic::TranscriptWriter::completed);
+    writer.live(true);
+    writer.begin(first, true, {});
+    const QByteArray audio(1600, 'A');
+    QVERIFY(writer.audio(0, audio, 800, 50));
+    QVERIFY(writer.audio(1, audio, 0, 50));
+    QVERIFY(writer.finalText(0, 800, "Welcome to the team.", false));
+    QVERIFY(writer.finalText(0, 800, "Duplicate endpoint", false));
+    QVERIFY(writer.audio(0, audio, 1600, 100));
+    QVERIFY(writer.finalText(0, 1600, "the team. Let's begin.", true));
+    QTRY_COMPARE(store.read(profile, first)["lines"].toList().size(), 2);
+    writer.end(150);
+    writer.begin(second, false, {});
+    QVERIFY(!writer.audio(1, audio, 0, 50));
+    QVERIFY(writer.audio(0, audio, 2400, 50));
+    QVERIFY(writer.audio(0, audio, 3200, 100));
+    QVERIFY(writer.finalText(2400, 3200, "Second statement", true));
+    QVERIFY(writer.finalText(1600, 2400, "First statement", true));
+    writer.end(120);
+    QTRY_COMPARE(done.count(), 1);
+    QCOMPARE(store.read(profile, first)["state"], "Interrupted");
+    QCOMPARE(store.read(profile, second)["state"], "Saved");
+    auto lines = store.read(profile, second)["lines"].toList();
+    QCOMPARE(lines.size(), 2);
+    QCOMPARE(lines.first().toMap()["text"], "First statement");
+    writer.live(false);
+    QTRY_COMPARE(done.count(), 2);
+    QCOMPARE(store.read(profile, first)["state"], "Partial");
+    const auto words = store.read(profile, first)["lines"].toList();
+    QCOMPARE(words.size(), 3);
+    QCOMPARE(words.last().toMap()["text"], "Let's begin.");
+    QVERIFY(words[1].toMap()["gap"].toBool());
+    QVERIFY(store.remove(profile, second));
+    QVERIFY(store.read(profile, second).isEmpty());
+    auto last = makeSession(true, true);
+    writer.live(true);
+    writer.begin(last, true, {});
+    QVERIFY(writer.audio(0, audio, 800, 50));
+    QVERIFY(writer.finalText(0, 800, "Saved before exit", true));
+    QVERIFY(writer.audio(1, audio, 0, 50));
+    writer.end(80);
+    writer.shutdown();
+    QCOMPARE(store.read(profile, last)["state"], "Partial");
+    QCOMPARE(store.read(profile, last)["lines"].toList().first().toMap()["text"], "Saved before exit");
+    auto capped = makeSession(true, false);
+    ic::TranscriptWriter limited(path, tracker.vault, nullptr, 32);
+    QSignalSpy warning(&limited, &ic::TranscriptWriter::warning);
+    QSignalSpy finished(&limited, &ic::TranscriptWriter::completed);
+    limited.begin(capped, false, {});
+    QVERIFY(limited.audio(0, audio, 800, 50));
+    limited.end(90);
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(warning.count(), 1);
+    QCOMPARE(store.read(profile, capped)["state"], "Partial");
+    QVERIFY(store.read(profile, capped)["lines"].toList().first().toMap()["gap"].toBool());
 }
 
 QTEST_GUILESS_MAIN(CoreTests)

@@ -1,5 +1,6 @@
 #include "persistence/Database.h"
 #include "persistence/TrackerStore.h"
+#include "persistence/TranscriptStore.h"
 #include "conversation/TalkTrackTemplates.h"
 
 #include <algorithm>
@@ -250,6 +251,7 @@ Database::Database(const QString &filePath, const QString &connectionName)
     }
     QSqlQuery q(db);
     q.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
+    q.exec(QStringLiteral("PRAGMA secure_delete = ON"));
     if (!migrate())
         db.close();
 }
@@ -442,6 +444,9 @@ bool Database::migrate()
     }
     if (before < 4 && !TrackerStore::migrate(sql(), error_))
         return false;
+    if (before < 5 && !TranscriptStore::migrate(sql(), error_))
+        return false;
+    TranscriptStore::expire(sql(), QDateTime::currentSecsSinceEpoch());
     return true;
 }
 
@@ -1838,28 +1843,6 @@ bool Database::finishSession(qint64 sessionId)
     q.prepare(QStringLiteral("UPDATE conversation_sessions SET stopped_at=?, state='stopped' WHERE id=?"));
     q.addBindValue(nowIso());
     q.addBindValue(sessionId);
-    return q.exec();
-}
-
-bool Database::insertTranscriptSegment(qint64 sessionId, const QString &itemId, const QString &source,
-                                       const QString &text, bool interim)
-{
-    QSqlQuery retain(sql());
-    retain.prepare(QStringLiteral("SELECT retain_transcript FROM conversation_sessions WHERE id=?"));
-    retain.addBindValue(sessionId);
-    retain.exec();
-    if (!retain.next() || retain.value(0).toInt() == 0)
-        return true;
-    QSqlQuery q(sql());
-    q.prepare(QStringLiteral(
-        "INSERT INTO transcript_segments(session_id, item_id, source, text, interim, created_at)"
-        " VALUES(?, ?, ?, ?, ?, ?)"));
-    q.addBindValue(sessionId);
-    q.addBindValue(itemId);
-    q.addBindValue(source);
-    q.addBindValue(text);
-    q.addBindValue(interim ? 1 : 0);
-    q.addBindValue(nowIso());
     return q.exec();
 }
 

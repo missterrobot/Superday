@@ -11,6 +11,7 @@
 #include "jobs/JobText.h"
 #include "jobs/UrlGuard.h"
 #include "persistence/Database.h"
+#include "persistence/TrackerStore.h"
 #include "platform/common/OverlayLayout.h"
 #include "retrieval/Retriever.h"
 #include "security/Redaction.h"
@@ -26,6 +27,9 @@
 class CoreTests : public QObject {
     Q_OBJECT
 private slots:
+    void applicationCyclesAndQuestions();
+    void interviewVaultRecovery();
+    void interviewsAndFollowUps();
     void documentRoundTrip();
     void pdfText();
     void emptyAndInvalidDocuments();
@@ -1237,6 +1241,207 @@ void CoreTests::exampleInterviewLoadsOnce()
                 .contains(QStringLiteral("how much debt")));
     QVERIFY(storedMatch(QStringLiteral("Why would two companies with the same earnings be valued differently?"))
                 .contains(QStringLiteral("identical EBITDA")));
+}
+
+void CoreTests::applicationCyclesAndQuestions()
+{
+    QTemporaryDir dir;
+    ic::Database db(dir.filePath("tracker.sqlite"));
+    ic::TrackerStore store(db);
+    const auto profile = db.createProfile("Sample"), other = db.createProfile("Other");
+    const auto resume =
+        db.insertResume(profile, "synthetic.txt", "txt", "Sample resume", {}, {}, "checksum", "extracted");
+    const auto job = db.insertJob({}, "Example", "Analyst", {}, {}, {}, "Sample role", {});
+    const auto prep = db.createPreparation(profile, job, 0, resume, "checksum");
+    const auto first = store.track(profile, job);
+    QCOMPARE(db.compatiblePreparation(profile, resume, "checksum", job), prep);
+    QCOMPARE(store.applications(other).size(), 0);
+    QVERIFY_EXCEPTION_THROWN(store.select(other, first), ic::TrackerError);
+    const auto second = store.track(profile, job);
+    QVERIFY(second != first);
+    QCOMPARE(db.compatiblePreparation(profile, resume, "checksum", job), 0);
+    const auto newPrep = db.createPreparation(profile, job, 0, resume, "checksum");
+    QCOMPARE(db.compatiblePreparation(profile, resume, "checksum", job), newPrep);
+    store.select(profile, first);
+    QCOMPARE(db.compatiblePreparation(profile, resume, "checksum", job), prep);
+    const QVariantMap item{{"question", "Which covenant would you recommend?"},
+                           {"reason", "Underwriting responsibilities"}};
+    QVERIFY(ic::TrackerStore::normalized("What happens at +2.5%?") !=
+            ic::TrackerStore::normalized("What happens at −2.5%?"));
+    auto similar = item;
+    similar["question"] = "Which   COVENANT would you recommend";
+    store.suggest(profile, first, "Round 1", {item, similar}, "v1");
+    const auto rows = store.suggestions(profile, first, "Round 1");
+    QCOMPARE(rows.size(), 1);
+    QVERIFY_EXCEPTION_THROWN(store.review(profile, first, newPrep, rows, false), ic::TrackerError);
+    store.review(profile, first, prep, rows, false);
+    QVERIFY(store.suggestions(profile, first, "Round 1").isEmpty());
+    const auto qs = db.questionsForPreparation(prep);
+    QCOMPARE(qs.size(), 1);
+    const auto row = qs.first();
+    QCOMPARE(row.category, "opportunity");
+    QVERIFY(ic::incompleteTalkTrack(row.category, row.spoken));
+    QVERIFY(db.saveTalkTrack(prep, row.id, row.canonical, "My edited answer"));
+    QVERIFY(db.setAnswerApproval(row.answerId, true));
+    store.update(profile, first, "Interviewing", "Credit case", false);
+    store.suggest(profile, first, "Credit case", {similar}, "v2");
+    store.review(profile, first, prep, store.suggestions(profile, first, "Credit case"), false);
+    const auto linked = db.questionsForPreparation(prep);
+    QCOMPARE(linked.size(), 1);
+    QCOMPARE(linked.first().spoken, "My edited answer");
+    QVERIFY(linked.first().approved);
+    QVERIFY(db.saveTalkTrack(prep, row.id, row.canonical, "A different answer"));
+    QVERIFY(!db.questionsForPreparation(prep).first().approved);
+    QVERIFY(db.questionsForPreparation(newPrep).isEmpty());
+    QVERIFY(db.deleteQuestion(row.id));
+    QVERIFY(db.deleteJob(job));
+    QCOMPARE(store.applications(profile).size(), 0);
+}
+
+void CoreTests::interviewVaultRecovery()
+{
+    QTemporaryDir dir;
+    auto file = dir.filePath("local.sqlite");
+    const QString password = "An example recovery passphrase";
+    QByteArray sealed;
+    {
+        ic::Database db(file);
+        ic::TrackerStore store(db);
+        QVERIFY(!store.vault.unlocked());
+        QVERIFY(store.vault.seal("Test", "session").isEmpty());
+        QVERIFY(!store.vault.usePassphrase("short"));
+        QVERIFY(store.vault.usePassphrase(password));
+        sealed = store.vault.seal("Test", "session");
+        QVERIFY(!sealed.isEmpty());
+        QVERIFY(sealed != store.vault.seal("Test", "session"));
+        QVERIFY(store.vault.read(sealed, "other").isEmpty());
+    }
+    ic::Database db(file);
+    ic::TrackerStore store(db);
+    QVERIFY(!store.vault.usePassphrase("An incorrect passphrase"));
+    QVERIFY(store.vault.usePassphrase(password));
+    QCOMPARE(store.vault.read(sealed, "session"), QByteArray("Test"));
+    sealed[12] = char(sealed[12] ^ 1);
+    QVERIFY(store.vault.read(sealed, "session").isEmpty());
+    QFile f(file);
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    QVERIFY(!f.readAll().contains(password.toUtf8()));
+}
+
+void CoreTests::interviewsAndFollowUps()
+{
+    QTemporaryDir dir;
+    const auto path = dir.filePath("meetings.sqlite");
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    const auto password = QString("A test recovery passphrase");
+    qint64 profile = 0, app = 0;
+    {
+        ic::Database db(path);
+        ic::TrackerStore store(db);
+        profile = db.createProfile("Sample");
+        const auto other = db.createProfile("Other");
+        const auto job = db.insertJob({}, "Example", "Associate", {}, {}, {}, "Sample role", {});
+        app = store.track(profile, job);
+        QVariantList people{QVariantMap{{"name", "Example A"}, {"email", "one@example.com"}},
+                            QVariantMap{{"name", "Example B"}, {"email", "two@example.com"}}};
+        QVariantMap data{{"people", people},
+                         {"notes", "private test notes"},
+                         {"round", "Case"},
+                         {"status", "Scheduled"},
+                         {"when", now + 3600}};
+        QVERIFY_EXCEPTION_THROWN(store.saveMeeting(profile, app, data), ic::TrackerError);
+        QCOMPARE(store.meetings(profile, app).size(), 0);
+        QVERIFY(store.vault.usePassphrase(password));
+        const auto canceled = store.saveMeeting(profile, app, data);
+        store.setMeetingState(profile, app, canceled, "Canceled");
+        const auto id = store.saveMeeting(profile, app, data);
+        QVERIFY_EXCEPTION_THROWN(store.meetings(other, app), ic::TrackerError);
+        const auto session = db.startSession(0, false);
+        store.attach(profile, app, id, session);
+        QVERIFY(db.finishSession(session));
+        store.finish(session);
+        store.finish(session);
+        auto tasks = store.tasks(profile);
+        QCOMPARE(tasks.size(), 2);
+        QVERIFY(store.tasks(other).isEmpty());
+        const auto due = tasks.first().toMap()["due"].toLongLong();
+        QVERIFY(due >= now + 10800 && due <= QDateTime::currentSecsSinceEpoch() + 10800);
+        auto tid = tasks.first().toMap()["id"].toLongLong();
+        store.changeDraft(profile, tid, "Thank you", "private draft text");
+        QVERIFY_EXCEPTION_THROWN(store.changeTask(other, tid, "Skipped"), ic::TrackerError);
+        store.changeTask(profile, tid, "Sent elsewhere");
+        const auto second = db.startSession(0, false);
+        store.attach(profile, app, id, second);
+        QVERIFY(store.tasks(profile).isEmpty());
+        QVERIFY(db.finishSession(second));
+        store.finish(second);
+        QCOMPARE(store.tasks(profile).size(), 2);
+        store.changeTask(profile, tasks.last().toMap()["id"].toLongLong(), "Pending", now + 7200);
+        const auto noNotes = db.startSession(0, false, false, profile, job);
+        store.attach(profile, app, 0, noNotes);
+        QVERIFY(db.finishSession(noNotes));
+        store.finish(noNotes);
+        QVariantMap emptyMeeting;
+        for (const auto &v : store.meetings(profile, app))
+            if (v.toMap()["sessions"].toList().size() == 1)
+                emptyMeeting = v.toMap();
+        auto emptyId = emptyMeeting["id"].toLongLong();
+        QCOMPARE(emptyMeeting["sessions"].toList().size(), 1);
+        QVERIFY(emptyMeeting["sessions"].toList().first().toMap()["body"].isNull());
+        QCOMPARE(store.tasks(profile).size(), 3);
+        auto details = QVariantMap{{"id", emptyId},
+                                   {"round", "Phone screen"},
+                                   {"when", emptyMeeting["ended"]},
+                                   {"status", "Completed"},
+                                   {"people", QVariantList{QVariantMap{{"name", "Example A"}}}}};
+        store.saveMeeting(profile, app, details);
+        details["people"] = QVariantList{people.first()};
+        store.saveMeeting(profile, app, details);
+        for (const auto &v : store.meetings(profile, app))
+            if (v.toMap()["id"].toLongLong() == emptyId)
+                QCOMPARE(v.toMap()["people"].toList().first().toMap()["email"], "one@example.com");
+        for (const auto &v : store.tasks(profile))
+            if (v.toMap()["interview_id"].toLongLong() == emptyId)
+                store.changeTask(profile, v.toMap()["id"].toLongLong(), "Skipped");
+        data["status"] = "Completed";
+        data["when"] = now - 1000;
+        auto past = store.saveMeeting(profile, app, data);
+        auto legacy = db.startSession(0, false);
+        QVERIFY(db.saveCallNotes(legacy, profile, job, "Older notes"));
+        QVERIFY(db.finishSession(legacy));
+        auto qa = db.startSession(0, false, true);
+        QVERIFY_EXCEPTION_THROWN(store.attach(profile, app, id, qa), ic::TrackerError);
+        const auto wrongOwner = db.startSession(0, false, false, other, job);
+        QVERIFY_EXCEPTION_THROWN(store.attach(profile, app, id, wrongOwner), ic::TrackerError);
+        QVERIFY(db.finishSession(wrongOwner));
+        QVERIFY(db.saveCallNotes(qa, profile, job, "Practice notes"));
+        QVERIFY(db.finishSession(qa));
+        QCOMPARE(store.unassigned(profile, job).size(), 1);
+        store.linkExisting(profile, app, past, legacy);
+        QVERIFY(store.unassigned(profile, job).isEmpty());
+        QVERIFY_EXCEPTION_THROWN(store.linkExisting(profile, app, past, qa), ic::TrackerError);
+        QCOMPARE(store.tasks(profile).size(), 3);
+    }
+    QFile bytes(path);
+    QVERIFY(bytes.open(QIODevice::ReadOnly));
+    auto raw = bytes.readAll();
+    QVERIFY(!raw.contains("private test notes") && !raw.contains("one@example.com") &&
+            !raw.contains("private draft text"));
+    ic::Database db(path);
+    ic::TrackerStore store(db);
+    QCOMPARE(store.tasks(profile).size(), 3);
+    QVERIFY(store.vault.usePassphrase(password));
+    const auto tasks = store.tasks(profile);
+    QCOMPARE(tasks.first().toMap()["due"].toLongLong(), now + 7200);
+    QCOMPARE(tasks.at(1).toMap()["state"], "Sent elsewhere");
+    QCOMPARE(tasks.at(1).toMap()["body"], "private draft text");
+    QCOMPARE(tasks.last().toMap()["state"], "Skipped");
+    const auto calls = store.meetings(profile, app);
+    QCOMPARE(calls.size(), 4);
+    int sessions = 0;
+    for (const auto &v : calls)
+        sessions += v.toMap()["sessions"].toList().size();
+    QCOMPARE(sessions, 4);
 }
 
 QTEST_GUILESS_MAIN(CoreTests)

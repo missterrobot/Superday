@@ -131,7 +131,7 @@ void Development::startZoom()
     if (startedSession_) {
         previousDevice_ = backend_->audioDevice_;
         backend_->selectAudioDevice(zoomOnly);
-        backend_->startSession(true);
+        backend_->startSessionImpl(true,true);
         if (!backend_->sessionOpen()) {
             backend_->audioDevice_ = previousDevice_;
             emit backend_->audioDevicesChanged();

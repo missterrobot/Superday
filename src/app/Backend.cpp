@@ -40,7 +40,9 @@ namespace {
 
 bool unfinishedTalkTrack(const QuestionRecord &row)
 {
-    return row.tier == QStringLiteral("talk_track") && incompleteTalkTrack(row.category, row.spoken);
+    return row.tier == QStringLiteral("talk_track")
+           && (incompleteTalkTrack(row.category, row.spoken)
+               || (row.category == QStringLiteral("opportunity") && !row.approved));
 }
 
 const QString spokenAnswerStyle = QStringLiteral(
@@ -326,6 +328,7 @@ Backend::Backend(QObject *parent)
         setStatus(QStringLiteral("Create a candidate profile to begin."));
     else
         restoreWorkspace();
+    tracker_.initialize();
     audio_->refreshDevices();
     connect(&chatgpt_, &ChatGptAuth::browserAuthorizationRequested, this, [](const QUrl &url) {
         QDesktopServices::openUrl(url);
@@ -490,7 +493,7 @@ QVariantList Backend::questions() const
         out.push_back(QVariantMap{
             {QStringLiteral("templateTopic"), entry ? entry->topic : QString()},
             {QStringLiteral("templateHint"), entry ? entry->hint : QString()},
-            {QStringLiteral("unfinished"), unfinishedTalkTrack(question)},
+            {QStringLiteral("unfinished"), incompleteTalkTrack(question.category, question.spoken)},
             {QStringLiteral("id"), question.id},
             {QStringLiteral("answerId"), question.answerId},
             {QStringLiteral("canonical"), question.canonical},
@@ -506,8 +509,18 @@ QVariantList Backend::questions() const
     return out;
 }
 
+bool Backend::canChangeWorkspace()
+{
+    if (!sessionOpen())
+        return true;
+    setStatus(QStringLiteral("Finish the current session before changing the candidate, resume or role."));
+    return false;
+}
+
 void Backend::setProfileId(qint64 id)
 {
+    if (!canChangeWorkspace())
+        return;
     if (!db_ || (id != 0 && !db_->profileExists(id)))
         id = 0;
     if (profileId_ != id)
@@ -522,6 +535,8 @@ void Backend::setProfileId(qint64 id)
 
 void Backend::setJobId(qint64 id)
 {
+    if (!canChangeWorkspace())
+        return;
     if (db_ && id != 0 && db_->job(id).isEmpty())
         id = 0;
     if (jobId_ != id)
@@ -753,6 +768,8 @@ double Backend::estimatedSpend() const
 
 bool Backend::createProfile(const QString &name)
 {
+    if (!canChangeWorkspace())
+        return false;
     const qint64 id = db_->createProfile(name);
     if (id == 0) {
         setStatus(db_->errorString());
@@ -801,6 +818,8 @@ void Backend::deleteProfile()
 
 void Backend::importResume(const QString &path)
 {
+    if (!canChangeWorkspace())
+        return;
     if (profileId_ == 0) {
         setStatus(QStringLiteral("Create a candidate profile before uploading a resume."));
         return;
@@ -859,6 +878,8 @@ void Backend::importResume(const QString &path)
 
 void Backend::setActiveResume(qint64 id)
 {
+    if (!canChangeWorkspace())
+        return;
     if (profileId_ == 0 || id <= 0)
         return;
     const auto record = db_->resume(id);
@@ -885,6 +906,8 @@ void Backend::renameResume(qint64 id, const QString &label)
 
 void Backend::deleteResume(qint64 id)
 {
+    if (!canChangeWorkspace())
+        return;
     const auto record = db_->resume(id);
     if (record.isEmpty() || record.value(QStringLiteral("profileId")).toLongLong() != profileId_)
         return;
@@ -904,6 +927,8 @@ void Backend::deleteResume(qint64 id)
 
 void Backend::reparseResume()
 {
+    if (!canChangeWorkspace())
+        return;
     if (profileId_ == 0 || resumeId_ <= 0) {
         setStatus(QStringLiteral("Select a resume first."));
         return;
@@ -985,6 +1010,8 @@ void Backend::updateFact(qint64 id, const QString &content, const QString &statu
 bool Backend::saveJob(const QString &url, const QString &company, const QString &title, const QString &location,
                       const QString &notes, const QString &description)
 {
+    if (!canChangeWorkspace())
+        return false;
     const QString normalized = normalizeUrl(url);
     const QString body = description.trimmed();
     if (normalized.isEmpty() && body.isEmpty()) {
@@ -2384,6 +2411,11 @@ void Backend::injectTranscript(const QString &text, bool finalSegment)
 
 void Backend::startSession(bool acknowledge)
 {
+    startSessionImpl(acknowledge, false);
+}
+
+void Backend::startSessionImpl(bool acknowledge, bool development)
+{
     if (development_.playing()) {
         setStatus(QStringLiteral("Stop the recording test before starting a live session."));
         return;
@@ -2409,9 +2441,16 @@ void Backend::startSession(bool acknowledge)
         return;
     }
     const bool retain = preference(QStringLiteral("retainTranscript"), QStringLiteral("0")) == QStringLiteral("1");
-    sessionId_ = db_->startSession(sessionPrep, retain);
+    if (!tracker_.prepareStart(development))
+        return;
+    sessionId_ = db_->startSession(sessionPrep, retain, development, profileId_, jobId_);
     if (!sessionId_) {
         setStatus(QStringLiteral("Could not create a live session."));
+        return;
+    }
+    if (!tracker_.begin(sessionId_, development)) {
+        db_->finishSession(sessionId_);
+        sessionId_ = 0;
         return;
     }
     // A bank-only session can have a preparation belonging to a different profile.
@@ -2502,6 +2541,7 @@ void Backend::stopSession()
     flushCallNotes();
     if (sessionId_)
         db_->finishSession(sessionId_);
+    const bool meetingSaved = tracker_.end(sessionId_);
     sessionId_ = 0;
     if (!pendingNoteSession_)
         callText_.clear();
@@ -2516,7 +2556,8 @@ void Backend::stopSession()
     sessionState_ = QStringLiteral("stopped");
     audioLevel_ = 0;
     speechBuffer_.clear();
-    setStatus(pendingNoteSession_ ? QStringLiteral("Session stopped. Notes could not be saved. Retrying…")
+    if (meetingSaved)
+        setStatus(pendingNoteSession_ ? QStringLiteral("Session stopped. Notes could not be saved. Retrying…")
                                   : QStringLiteral("Session stopped. Audio capture and transcription are closed."));
     emit sessionChanged();
 }

@@ -10,6 +10,7 @@ class QWindow;
 namespace ic {
 QString appDataDirectory();
 QString platformSummary();
+void notifyInterviewReminder();
 bool layerShellLikely();
 bool usesWayland();
 using KeepAboveResult = std::function<void(std::optional<bool>, const QString &)>;

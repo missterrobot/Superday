@@ -154,7 +154,7 @@ void takeOllamaContent(QByteArray *buffer, QString *text, QString *thinking, boo
 
 }  // namespace
 
-void OllamaClient::chat(const QString &model, const QString &instructions, const QString &user, bool jsonObject,
+QNetworkReply *OllamaClient::chat(const QString &model, const QString &instructions, const QString &user, bool jsonObject,
                         const std::function<void(const QString &chunk)> &onChunk,
                         const std::function<void(bool, QString, QString)> &done,
                         const QJsonObject &schema, int numPredict, double temperature)
@@ -192,9 +192,11 @@ void OllamaClient::chat(const QString &model, const QString &instructions, const
     connect(reply, &QNetworkReply::finished, this, [this, reply, buffer, text, thinking, onChunk, done] {
         if (active_ == reply)
             active_ = nullptr;
-        buffer->append(reply->readAll());
-        takeOllamaContent(buffer, text, thinking, true, onChunk);
         const bool aborted = reply->error() == QNetworkReply::OperationCanceledError;
+        if (!aborted) {
+            buffer->append(reply->readAll());
+            takeOllamaContent(buffer, text, thinking, true, onChunk);
+        }
         const bool failed = reply->error() != QNetworkReply::NoError && !aborted;
         const QString error = failed ? reply->errorString() : QString();
         reply->deleteLater();
@@ -212,6 +214,7 @@ void OllamaClient::chat(const QString &model, const QString &instructions, const
         else
             done(true, output, {});
     });
+    return reply;
 }
 
 void OllamaClient::embed(const QString &model, const QString &text, const std::function<void(QVector<float>, QString)> &done)

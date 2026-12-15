@@ -1,4 +1,5 @@
 #include "persistence/Database.h"
+#include "persistence/TrackerStore.h"
 #include "conversation/TalkTrackTemplates.h"
 
 #include <algorithm>
@@ -439,6 +440,8 @@ bool Database::migrate()
         error_ = version.lastError().text();
         return false;
     }
+    if (before < 4 && !TrackerStore::migrate(sql(), error_))
+        return false;
     return true;
 }
 
@@ -975,7 +978,8 @@ qint64 Database::createPreparation(qint64 profileId, qint64 jobId, int targetLib
     QSqlQuery q(sql());
     q.prepare(QStringLiteral(
         "INSERT INTO interview_preparations(profile_id, job_id, resume_id, resume_checksum, job_revision, status,"
-        " target_library_size, created_at, updated_at) VALUES(?, ?, ?, ?, ?, 'in_progress', ?, ?, ?)"));
+        " target_library_size, created_at, updated_at,application_id) VALUES(?, ?, ?, ?, ?, 'in_progress', ?, ?, ?,"
+        "(SELECT id FROM applications WHERE profile_id=? AND job_id=? AND selected=1))"));
     const auto ts = nowIso();
     q.addBindValue(profileId);
     q.addBindValue(jobId > 0 ? QVariant(jobId) : QVariant());
@@ -985,6 +989,8 @@ qint64 Database::createPreparation(qint64 profileId, qint64 jobId, int targetLib
     q.addBindValue(targetLibrarySize);
     q.addBindValue(ts);
     q.addBindValue(ts);
+    q.addBindValue(profileId);
+    q.addBindValue(jobId);
     if (!q.exec()) {
         error_ = q.lastError().text();
         return 0;
@@ -1000,10 +1006,13 @@ qint64 Database::compatiblePreparation(qint64 profileId, qint64 resumeId, const 
     QSqlQuery q(sql());
     q.prepare(QStringLiteral(
         "SELECT id FROM interview_preparations WHERE profile_id=? AND resume_id=? AND resume_checksum=?"
-        " AND job_id=? ORDER BY id DESC LIMIT 1"));
+        " AND job_id=? AND application_id IS (SELECT id FROM applications WHERE profile_id=? AND job_id=? AND selected=1)"
+        " ORDER BY id DESC LIMIT 1"));
     q.addBindValue(profileId);
     q.addBindValue(resumeId);
     q.addBindValue(resumeChecksum);
+    q.addBindValue(jobId);
+    q.addBindValue(profileId);
     q.addBindValue(jobId);
     if (!q.exec() || !q.next())
         return 0;
@@ -1399,7 +1408,7 @@ bool Database::saveTalkTrack(qint64 preparationId, qint64 questionId, const QStr
     auto database = sql();
     QSqlQuery owner(database);
     owner.prepare(QStringLiteral(
-        "SELECT a.id, q.canonical, q.category FROM questions q LEFT JOIN prepared_answers a ON a.question_id=q.id"
+        "SELECT a.id, q.canonical, q.category,a.spoken FROM questions q LEFT JOIN prepared_answers a ON a.question_id=q.id"
         " WHERE q.id=? AND q.preparation_id=? AND q.tier='talk_track'"));
     owner.addBindValue(questionId);
     owner.addBindValue(preparationId);
@@ -1411,6 +1420,7 @@ bool Database::saveTalkTrack(qint64 preparationId, qint64 questionId, const QStr
     const qint64 answerId = owner.value(0).toLongLong();
     const bool wordingChanged = owner.value(1).toString() != text;
     const QString category = owner.value(2).toString();
+    const bool changedSuggestion = category == "opportunity" && (wordingChanged || owner.value(3).toString() != spoken.trimmed());
     owner.finish();
     QSqlQuery clash(database);
     clash.prepare(QStringLiteral("SELECT id FROM questions WHERE preparation_id=? AND canonical=? AND id<>?"));
@@ -1452,7 +1462,7 @@ bool Database::saveTalkTrack(qint64 preparationId, qint64 questionId, const QStr
     const QString answer = textOrEmpty(spoken.trimmed());
     if (answerId > 0) {
         if (!updateAnswerText(answerId, answer, answer)
-            || (incompleteTalkTrack(category, answer) && !setAnswerApproval(answerId, false))) {
+            || ((changedSuggestion || incompleteTalkTrack(category, answer)) && !setAnswerApproval(answerId, false))) {
             error_ = QStringLiteral("The answer could not be saved.");
             database.rollback();
             return false;
@@ -1745,15 +1755,18 @@ QString Database::preference(const QString &key, const QString &fallback) const
     return fallback;
 }
 
-qint64 Database::startSession(qint64 preparationId, bool retainTranscript)
+qint64 Database::startSession(qint64 preparationId, bool retainTranscript, bool development, qint64 ownerProfile, qint64 ownerJob)
 {
     QSqlQuery q(sql());
     q.prepare(QStringLiteral(
-        "INSERT INTO conversation_sessions(preparation_id, started_at, state, retain_transcript)"
-        " VALUES(?, ?, 'listening', ?)"));
+        "INSERT INTO conversation_sessions(preparation_id, started_at, state, retain_transcript,kind,owner_profile,owner_job)"
+        " VALUES(?, ?, 'listening', ?,?,?,?)"));
     q.addBindValue(preparationId > 0 ? QVariant(preparationId) : QVariant());
     q.addBindValue(nowIso());
     q.addBindValue(retainTranscript ? 1 : 0);
+    q.addBindValue(development ? "development" : "live");
+    q.addBindValue(ownerProfile ? QVariant(ownerProfile) : QVariant());
+    q.addBindValue(ownerJob ? QVariant(ownerJob) : QVariant());
     if (!q.exec())
         return 0;
     return q.lastInsertId().toLongLong();

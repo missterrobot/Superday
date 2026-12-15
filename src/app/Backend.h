@@ -10,6 +10,7 @@
 #include "ai/OllamaClient.h"
 #include "ai/OpenAiClient.h"
 #include "app/Development.h"
+#include "app/OpportunityTracker.h"
 #include "audio/AudioConvert.h"
 #include "audio/WhisperEngine.h"
 #include "conversation/Conversation.h"
@@ -32,6 +33,7 @@ namespace ic {
 class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(ic::Development *development READ development CONSTANT)
+    Q_PROPERTY(ic::OpportunityTracker *tracker READ tracker CONSTANT)
     Q_PROPERTY(QString page READ page WRITE setPage NOTIFY pageChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(QString statusLevel READ statusLevel NOTIFY statusChanged)
@@ -138,6 +140,7 @@ class Backend : public QObject {
 
 public:
     Development *development() { return &development_; }
+    OpportunityTracker *tracker() { return &tracker_; }
     explicit Backend(QObject *parent = nullptr);
     ~Backend() override;
 
@@ -364,6 +367,9 @@ signals:
 
 private:
     friend class Development;
+    friend class OpportunityTracker;
+    bool canChangeWorkspace();
+    void startSessionImpl(bool acknowledge, bool development);
     Development development_{this};
     bool beginWavReplay(const QString &path);
     void setStatus(const QString &status);
@@ -394,7 +400,7 @@ private:
     void dispatchText(const QString &purpose, const QString &modelHint, const QString &instructions, const QString &input,
                       const QJsonObject &schema, int maxTokens, const std::function<void(CompletionResult)> &done,
                       const std::function<void(const QString &)> &onChunk = {}, int numPredict = 0,
-                      double temperature = -1);
+                      double temperature = -1, QPointer<QNetworkReply> *localRequest = nullptr);
     bool providerReady(const QString &purpose, QString *message) const;
     void noteAudio(const QByteArray &pcm24k);
     void appendWhisperPcm(const QByteArray &mono16);
@@ -421,6 +427,7 @@ private:
     QVariantMap currentJob() const;
 
     std::unique_ptr<Database> db_;
+    OpportunityTracker tracker_{this, *db_};
     OpenAiClient ai_;
     AudioCaptureService *audio_ = nullptr;
     Retriever retriever_;

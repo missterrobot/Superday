@@ -15,13 +15,18 @@ ColumnLayout {
     property string rewriteKey: ""
     property string rewriteOriginal: ""
     property string rewriteSavedAnswer: ""
-    readonly property string workspaceKey: [backend.profileId, backend.resumeId, backend.jobId].join("/")
+    readonly property string workspaceKey: [backend.profileId, backend.resumeId, backend.jobId,backend.tracker.view.current?.id || 0].join("/")
+    property string formerWorkspace: ""
+    property var localEdits: ({})
+    readonly property int focusQuestion: tier==="talk_track" ? backend.tracker.focusId : 0
     readonly property int columnCount: questionList.usableWidth >= 1000 ? 2 : 1
     signal manageSourcesRequested
     spacing: Theme.sectionGap
 
     onWorkspaceKeyChanged: {
-        pendingEdits = ({})
+        if (formerWorkspace) localEdits[formerWorkspace]=pendingEdits
+        formerWorkspace=workspaceKey
+        pendingEdits = localEdits[workspaceKey] || ({})
         rewriteKey = ""
         draftTarget = -1
         drafting = false
@@ -91,6 +96,7 @@ ColumnLayout {
         const rows = backend.questions.filter(function(question) {
             if (question.tier !== root.tier)
                 return false
+            if (root.focusQuestion) return question.id===root.focusQuestion
             if (!needle.length)
                 return true
             return (question.canonical + "\n" + question.spoken + "\n" + question.templateTopic).toLowerCase().indexOf(needle) >= 0
@@ -342,14 +348,21 @@ ColumnLayout {
         title: root.heading
         description: root.tier === "library" ? "Imported backup questions. Custom Talk Track answers take priority."
                      : backend.canGenerate ? "Questions and answers for " + backend.jobTitle + "."
-                     : "Choose a candidate, resume, and opportunity in Workspace › Preparation."
+                     : "Choose a candidate, resume, and opportunity in Workspace › Notes & setup."
         Layout.fillWidth: true
         Layout.leftMargin: Theme.pagePad
         Layout.rightMargin: Theme.pagePad
         Layout.topMargin: 12
     }
+    RowLayout {
+        visible: !!root.focusQuestion
+        Layout.leftMargin: Theme.pagePad
+        AppButton { text: "All Talk Track questions"; onClicked: backend.tracker.openTalk(0) }
+        AppButton { text: "Back to dashboard"; onClicked: backend.page="dashboard" }
+    }
     TextField {
         id: searchBox
+        visible: !root.focusQuestion
         placeholderText: root.tier === "talk_track" ? "Search talk track" : "Search question bank"
         Layout.fillWidth: true
         Layout.leftMargin: Theme.pagePad
@@ -359,6 +372,15 @@ ColumnLayout {
         color: Theme.text
         selectByMouse: true
         onTextChanged: root.query = text
+    }
+    Connections {
+        target: backend.tracker
+        function onFocusChanged() {
+            if (root.tier==="talk_track") {
+                searchBox.clear()
+                questionList.positionViewAtBeginning()
+            }
+        }
     }
     Connections {
         target: backend
@@ -727,7 +749,7 @@ ColumnLayout {
                 spacing: 8
                 AppButton {
                     text: approved ? "Approved" : "Approve"
-                    enabled: !modelData.unfinished
+                    enabled: !modelData.unfinished && questionCard.edit.answer===undefined && questionCard.edit.question===undefined
                     textColor: approved ? Theme.good : Theme.muted
                     onClicked: root.keepPlace(function() { backend.approveAnswer(modelData.answerId, !approved) })
                 }

@@ -129,7 +129,9 @@ void Backend::flushCallNotes()
     if (!pendingNoteSession_)
         return;
     noteTimer_.stop();
-    if (db_->saveCallNotes(pendingNoteSession_, callProfile_, callJob_, callText_)) {
+    const auto encoded = tracker_.encodeNote(pendingNoteSession_, callText_);
+    if ((callText_.trimmed().isEmpty() || !encoded.isEmpty()) &&
+        db_->saveCallNotes(pendingNoteSession_, callProfile_, callJob_, encoded)) {
         pendingNoteSession_ = 0;
         noteSaveStatus_ = callText_.trimmed().isEmpty() ? QString() : QStringLiteral("Saved locally");
         if (!sessionId_) {
@@ -154,7 +156,8 @@ QVariantList Backend::callHistory(const QString &scope) const
     });
     for (auto &row : rows) {
         auto entry = row.toMap();
-        const QString text = entry.value(QStringLiteral("text")).toString();
+        const QString text = tracker_.decodeNote(entry["id"].toLongLong(), entry.value(QStringLiteral("text")).toString());
+        entry["text"] = text;
         // Existing plain notes can contain literal angle brackets and ampersands.
         const QString html = text.startsWith(formattedNote) ? text.mid(formattedNote.size())
                                                            : Qt::convertFromPlainText(text);

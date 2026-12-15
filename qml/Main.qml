@@ -11,6 +11,35 @@ ApplicationWindow {
     minimumWidth: 760
     minimumHeight: 540
     visible: true
+    onClosing: {
+        if (backend.sessionOpen) backend.stopSession()
+        Qt.quit()
+    }
+    Connections {
+        target: backend.tracker
+        function onReminder() { followUpReminder.open() }
+    }
+    Popup {
+        id: followUpReminder
+        parent: Overlay.overlay
+        x: parent.width - width - 20
+        y: 66
+        padding: 15
+        background: Rectangle { color: Theme.panel; radius: 10; border.color: Theme.accent }
+        RowLayout {
+            Label { text: "Interview follow-up due"; color: Theme.text }
+            AppButton {
+                text: "Review"
+                prominent: true
+                onClicked: {
+                    followUpReminder.close()
+                    backend.page="dashboard"
+                    Qt.callLater(function(){ if (dashboardHost.item) dashboardHost.item.reviewDue() })
+                }
+            }
+            AppButton { text: "Later"; onClicked: followUpReminder.close() }
+        }
+    }
     title: "Superday"
     color: Theme.bg
 
@@ -85,7 +114,7 @@ ApplicationWindow {
         { label: "Overview", page: "dashboard" },
         { label: "Candidate & resume", page: "profile" },
         { label: "Opportunities", page: "jobs" },
-        { label: "Preparation", page: "preparation" }
+        { label: "Notes & setup", page: "preparation" }
     ]
     readonly property var answerTabs: [
         { label: "Talk Track", page: "talk" },
@@ -291,7 +320,14 @@ ApplicationWindow {
             currentIndex: Math.max(0, window.pages.indexOf(window.visiblePage))
 
             PageHost {
-                sourceComponent: Component {
+                id: dashboardHost
+                sourceComponent: backend.profileId && backend.jobs.length ? trackedDashboard : setupDashboard
+                Component {
+                    id: trackedDashboard
+                    OpportunityDashboard { onAddRole: jobDialog.open() }
+                }
+                Component {
+                    id: setupDashboard
                     PageFrame {
                         title: "Workspace overview"
 
@@ -390,6 +426,7 @@ ApplicationWindow {
             }
 
             PageHost {
+                enabled: !backend.sessionOpen
                 sourceComponent: Component {
                     PageFrame {
                         title: "Candidate profile"
@@ -427,7 +464,7 @@ ApplicationWindow {
                                 AppButton {
                                     text: "Delete"
                                     enabled: backend.profileId > 0
-                                    onClicked: window.ask("Delete profile", "Delete " + (backend.profileName || "this profile") + " and its resumes, interview materials and call notes? Job opportunities stay in the library.", "Delete", function() { backend.deleteProfile() })
+                                    onClicked: window.ask("Delete profile", "Delete " + (backend.profileName || "this profile") + " and all associated resumes, applications, interviews, notes, reminders and drafts? Job opportunities stay in the library.", "Delete", function() { backend.deleteProfile() })
                                 }
                             }
                         }
@@ -683,6 +720,7 @@ ApplicationWindow {
             }
 
             PageHost {
+                enabled: !backend.sessionOpen
                 sourceComponent: Component {
                     PageFrame {
                         title: "Job opportunities"
@@ -695,11 +733,16 @@ ApplicationWindow {
                                 width: parent.width
                                 spacing: 8
                                 AppButton { text: "Add job opportunity"; onClicked: jobDialog.open() }
+                                AppButton {
+                                    text: backend.tracker.view.current?.id ? "View application" : "Track application"
+                                    enabled: backend.jobId > 0 && backend.profileId > 0 && !backend.sessionOpen
+                                    onClicked: backend.tracker.view.current?.id ? backend.page="dashboard" : backend.tracker.track()
+                                }
                                 AppButton { text: "Open posting"; enabled: backend.jobId > 0; onClicked: backend.openJobUrl() }
                                 AppButton {
                                     text: "Delete"
                                     enabled: backend.jobId > 0
-                                    onClicked: window.ask("Delete job", "Delete the selected opportunity and its interview materials and call notes for all candidates?", "Delete", function() { backend.deleteJob(backend.jobId) })
+                                    onClicked: window.ask("Delete job", "Delete the selected role, all application cycles, interviews, notes, reminders and drafts for all candidates?", "Delete", function() { backend.deleteJob(backend.jobId) })
                                 }
                             }
                         }
@@ -796,6 +839,7 @@ ApplicationWindow {
                         }
                         GlassCard {
                             visible: prepNotes.section === "workspace"
+                            enabled: !backend.sessionOpen
                             title: "Workspace"
                             Layout.fillWidth: true
                             Label { text: "Candidate"; color: Theme.muted; font.pixelSize: Theme.fontSmall }
@@ -860,6 +904,7 @@ ApplicationWindow {
                         }
                         GlassCard {
                             visible: prepNotes.section === "workspace"
+                            enabled: !backend.sessionOpen
                             title: "Questions"
                             Layout.fillWidth: true
                             Label {
@@ -969,6 +1014,17 @@ ApplicationWindow {
                                     : backend.speechDetected ? "Speech detected" : backend.sessionOpen ? "Listening" : "Ready to test audio"
                                 color: backend.speechDetected ? Theme.good : Theme.muted
                                 font.pixelSize: Theme.fontBody
+                            }
+                            CheckBox {
+                                visible: !!backend.tracker.view.current?.id && !backend.tracker.view.current?.archived && !backend.sessionOpen
+                                checked: backend.tracker.linkSession
+                                text: "Link to "+backend.jobTitle+" · "+(backend.tracker.nextMeeting ? "Selected interview #"+backend.tracker.nextMeeting : "New interview")
+                                onToggled: backend.tracker.linkSession=checked
+                            }
+                            AppButton {
+                                visible: !!backend.tracker.nextMeeting && !backend.sessionOpen
+                                text: "Use a new interview instead"
+                                onClicked: backend.tracker.prepareSession(0)
                             }
                             Flow {
                                 Layout.fillWidth: true

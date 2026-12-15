@@ -98,7 +98,7 @@ void Backend::dispatchText(const QString &purpose, const QString &modelHint, con
                            const QString &input, const QJsonObject &schema, int maxTokens,
                            const std::function<void(CompletionResult)> &done,
                            const std::function<void(const QString &)> &onChunk, int numPredict,
-                           double temperature)
+                           double temperature, QPointer<QNetworkReply> *localRequest)
 {
     const QString key = purpose == QStringLiteral("refinement") ? QStringLiteral("ai.refinement")
                                                                : QStringLiteral("ai.preparation");
@@ -109,7 +109,7 @@ void Backend::dispatchText(const QString &purpose, const QString &modelHint, con
         QJsonObject ollamaSchema = schema.value(QStringLiteral("schema")).toObject();
         if (ollamaSchema.isEmpty())
             ollamaSchema = schema;
-        ollama_.chat(model, instructions + QStringLiteral("\nReturn one JSON object and no other text."), input, true,
+        auto *reply = ollama_.chat(model, instructions + QStringLiteral("\nReturn one JSON object and no other text."), input, true,
                      onChunk, [done, model](bool ok, const QString &text, const QString &error) {
                          CompletionResult result;
                          result.ok = ok && extractJsonObject(text).isEmpty() == false;
@@ -125,6 +125,8 @@ void Backend::dispatchText(const QString &purpose, const QString &modelHint, con
                              result.error = QStringLiteral("Ollama returned %1 characters that were not a JSON object.").arg(text.size());
                          done(result);
                      }, ollamaSchema, numPredict > 0 ? numPredict : 4096, temperature);
+        if (localRequest)
+            *localRequest = reply;
         return;
     }
     if (provider == QStringLiteral("chatgpt")) {
@@ -167,6 +169,8 @@ void Backend::dispatchText(const QString &purpose, const QString &modelHint, con
 
 void Backend::loadExampleInterview()
 {
+    if (!canChangeWorkspace())
+        return;
     const QString dir = appDataDirectory() + QStringLiteral("/examples");
     const auto loaded = ic::loadExampleInterview(*db_, dir);
     if (!loaded.ok) {

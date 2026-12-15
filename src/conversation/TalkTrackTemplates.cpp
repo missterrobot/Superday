@@ -60,7 +60,7 @@ bool incompleteTalkTrack(const QString &category, const QString &spoken)
 {
     // A blank introduction saved by an earlier template load still needs an answer.
     return (spoken.trimmed().isEmpty()
-            && (talkTrackTemplate(category) || category == QStringLiteral("first_round.intro")))
+            && (talkTrackTemplate(category) || category == "opportunity" || category == QStringLiteral("first_round.intro")))
         || spoken.contains(QStringLiteral("[fill in"), Qt::CaseInsensitive);
 }
 

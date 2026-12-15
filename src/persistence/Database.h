@@ -121,7 +121,8 @@ public:
     bool setPreference(const QString &key, const QString &value);
     QString preference(const QString &key, const QString &fallback = {}) const;
 
-    qint64 startSession(qint64 preparationId, bool retainTranscript);
+    qint64 startSession(qint64 preparationId, bool retainTranscript, bool development = false,
+                        qint64 ownerProfile = 0, qint64 ownerJob = 0);
     bool finishSession(qint64 sessionId);
     bool saveCallNotes(qint64 sessionId, qint64 profileId, qint64 jobId, const QString &text);
     QVariantList callNotes(qint64 profileId, qint64 jobId) const;

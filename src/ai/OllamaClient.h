@@ -40,7 +40,7 @@ public:
 
     void probe(const std::function<void(OllamaProbe)> &done);
     void listModels(const std::function<void(QVector<OllamaModel>, QString)> &done);
-    void chat(const QString &model, const QString &instructions, const QString &user, bool jsonObject,
+    QNetworkReply *chat(const QString &model, const QString &instructions, const QString &user, bool jsonObject,
               const std::function<void(const QString &chunk)> &onChunk,
               const std::function<void(bool, QString, QString)> &done,
               const QJsonObject &schema = {}, int numPredict = 4096, double temperature = -1);

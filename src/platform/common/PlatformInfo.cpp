@@ -153,3 +153,20 @@ bool requestWindowBlur(QWindow *window, bool enabled, const QRect &area, int cor
 }
 
 }  // namespace ic
+
+#if defined(IC_HAVE_KWIN_DBUS)
+#include <QDBusConnection>
+#include <QDBusPendingCall>
+#include <QDBusMessage>
+#endif
+
+void ic::notifyInterviewReminder()
+{
+#if defined(IC_HAVE_KWIN_DBUS)
+    auto msg=QDBusMessage::createMethodCall("org.freedesktop.Notifications","/org/freedesktop/Notifications",
+                                            "org.freedesktop.Notifications","Notify");
+    msg << QString("Superday") << uint(0) << QString() << QString("Interview follow-up due")
+        << QString("Open your dashboard to review your thank-you.") << QStringList() << QVariantMap() << 8000;
+    QDBusConnection::sessionBus().asyncCall(msg);
+#endif
+}

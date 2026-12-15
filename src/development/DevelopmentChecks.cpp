@@ -118,7 +118,7 @@ QVector<DevelopmentCase> developmentScript(const QVector<QuestionRecord> &rows)
         index.insert(Retriever::spokenKey(row.canonical));
         for (const auto &variant : row.variants)
             index.insert(Retriever::spokenKey(variant));
-        if (talk && incompleteTalkTrack(row.category, row.spoken))
+        if (talk && (incompleteTalkTrack(row.category, row.spoken) || (row.category=="opportunity" && !row.approved)))
             continue;
         if (!row.canonical.trimmed().isEmpty() && !row.spoken.trimmed().isEmpty()
             && !row.spoken.contains(QStringLiteral("[fill in"), Qt::CaseInsensitive)

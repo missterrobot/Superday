@@ -1,0 +1,57 @@
+#pragma once
+
+#include "persistence/Database.h"
+#include "security/InterviewVault.h"
+#include <QSqlQuery>
+#include <functional>
+
+namespace ic
+{
+
+struct TrackerError {
+    QString message;
+};
+
+// Caller supplies the current profile. Cross-profile keys are rejected on writes.
+class TrackerStore
+{
+  public:
+    explicit TrackerStore(Database &db) : vault(db), db_(db) {}
+    static bool migrate(QSqlDatabase db, QString &error);
+    InterviewVault vault;
+    QVariantList applications(qint64 profile) const;
+    QVariantMap application(qint64 profile, qint64 id) const;
+    qint64 track(qint64 profile, qint64 job);
+    void select(qint64 profile, qint64 id);
+    void update(qint64 profile, qint64 id, const QString &stage, const QString &round, bool archived);
+
+    QVariantList meetings(qint64 profile, qint64 app) const;
+    QVariantList tasks(qint64 profile) const;
+    qint64 saveMeeting(qint64 profile, qint64 app, const QVariantMap &meeting);
+    void changeTask(qint64 profile, qint64 id, const QString &state, qint64 due = 0);
+    void changeDraft(qint64 profile, qint64 id, const QString &subject, const QString &body);
+    void attach(qint64 profile, qint64 app, qint64 meeting, qint64 session);
+    void finish(qint64 session);
+    void setMeetingState(qint64 profile, qint64 app, qint64 meeting, const QString &state, qint64 ended = 0);
+    QVariantList unassigned(qint64 profile, qint64 job) const;
+    void linkExisting(qint64 profile, qint64 app, qint64 meeting, qint64 session);
+    QHash<qint64, QVariantMap> questionSources(qint64 app) const;
+    QStringList previousSuggestions(qint64 profile, qint64 app, const QString &round) const;
+    QVariantList suggestions(qint64 profile, qint64 app, const QString &round) const;
+    void suggest(qint64 profile, qint64 app, const QString &round, const QVariantList &items, const QString &revision);
+    void review(qint64 profile, qint64 app, qint64 prep, const QVariantList &items, bool dismiss);
+    static QString normalized(QString question);
+    static bool matches(const QuestionRecord &q, const QString &text);
+
+  private:
+    Database &db_;
+    QSqlQuery query(const QString &sql, const QVariantList &args = {}) const;
+    QVariantMap one(const QString &sql, const QVariantList &args) const;
+    QVariantList rows(const QString &sql, const QVariantList &args) const;
+    void transaction(const std::function<void()> &action);
+    void schedule(qint64 meeting, qint64 ended);
+    void transition(qint64 id, const QString &state, qint64 ended);
+    void savePrivate(qint64 meeting, const QVariantMap &content);
+    QVariantMap privateData(qint64 meeting) const;
+};
+} // namespace ic

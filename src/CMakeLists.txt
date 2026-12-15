@@ -1,5 +1,7 @@
 add_library(superday_core STATIC
     persistence/Database.cpp
+    persistence/TrackerStore.cpp
+    security/InterviewVault.cpp
     documents/ZipArchive.cpp
     documents/DocumentExtractor.cpp
     jobs/UrlGuard.cpp
@@ -26,6 +28,12 @@ target_include_directories(superday_core PRIVATE
     "${CMAKE_SOURCE_DIR}/.deps/root/usr/include/x86_64-linux-gnu")
 target_link_directories(superday_core PUBLIC /usr/lib/x86_64-linux-gnu)
 target_link_libraries(superday_core PUBLIC crypto)
+if(WIN32)
+    target_sources(superday_core PRIVATE platform/windows/InterviewKey.cpp)
+    target_link_libraries(superday_core PRIVATE advapi32)
+else()
+    target_sources(superday_core PRIVATE platform/common/InterviewKey.cpp)
+endif()
 target_link_libraries(superday_core
     PUBLIC
         Qt6::Core
@@ -64,6 +72,7 @@ qt_add_executable(superday
     app/BackendAi.cpp
     app/BackendNotes.cpp
     app/Development.cpp
+    app/OpportunityTracker.cpp
     audio/WhisperEngine.cpp
     ${PLATFORM_SOURCES}
 )
@@ -114,12 +123,16 @@ set_source_files_properties(
 set_source_files_properties(
     ../qml/DiagRow.qml PROPERTIES QT_RESOURCE_ALIAS DiagRow.qml)
 
+set_source_files_properties(../qml/OpportunityDashboard.qml PROPERTIES QT_RESOURCE_ALIAS OpportunityDashboard.qml)
+set_source_files_properties(../qml/TrackerDialogs.qml PROPERTIES QT_RESOURCE_ALIAS TrackerDialogs.qml)
 qt_add_qml_module(superday
     URI Superday
     VERSION 1.0
     NO_CACHEGEN
     QML_FILES
         ../qml/Main.qml
+        ../qml/OpportunityDashboard.qml
+        ../qml/TrackerDialogs.qml
         ../qml/DevelopmentPage.qml
         ../qml/NotesOverlay.qml
         ../qml/PreparationNotes.qml

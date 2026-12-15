@@ -92,9 +92,9 @@ QString TranscriptReconciler::normalizeHeard(const QString &text)
 
 QString TranscriptReconciler::trimRepeatedTail(const QString &text)
 {
-    // Decode loops can append the same phrase dozens of times after a finished sentence.
+    // A decoder loop can start mid-clause at an audio window boundary.
     static const QRegularExpression repeatedTail(
-        QStringLiteral(R"((?<=[.!?])\s+([\p{L}][\p{L}&'-]*)(?:\s*,\s*\1){4,}\s*[.!?…,]*$)"),
+        QStringLiteral(R"(\s+([\p{L}][\p{L}&'-]*)(?:\s*,\s*\1){4,}\s*[.!?…,]*$)"),
         QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
     const QString heard = text.trimmed();
     const auto match = repeatedTail.match(heard);
@@ -106,6 +106,44 @@ void TranscriptReconciler::reset()
     partials_.clear();
     committed_.clear();
     latestItem_.clear();
+}
+
+QString TranscriptReconciler::figureConflict(const QString &primary, const QString &alternate)
+{
+    // Only compare aligned amounts/rates. A missing digit token should never
+    // shift the rest of a sentence into a series of bogus substitutions.
+    static const QRegularExpression amount(
+        QStringLiteral(R"((?:\$\s*)?(\d[\d,]*(?:\.\d+)?)\s*(million\b|billion\b|thousand\b|[mbk]\b|%|percent\b|basis points\b|bps\b|times\b|x\b|×))"),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto figures = [](const QString &text) {
+        QList<QPair<QString, double>> values;
+        auto matches = amount.globalMatch(text);
+        while (matches.hasNext()) {
+            auto match = matches.next();
+            QString unit = match.captured(2).toLower();
+            if (unit == "m") unit = "million";
+            if (unit == "b") unit = "billion";
+            if (unit == "k") unit = "thousand";
+            if (unit == "percent") unit = "%";
+            if (unit == "basis points") unit = "bps";
+            if (unit == "×" || unit == "times") unit = "x";
+            values.append({unit, match.captured(1).remove(',').toDouble()});
+        }
+        return values;
+    };
+    const auto a = figures(primary);
+    const auto b = figures(alternate);
+    if (a.size() != b.size())
+        return {};
+    QStringList conflicts;
+    for (qsizetype i = 0; i < a.size(); ++i) {
+        if (a[i].first != b[i].first)
+            return {};
+        if (a[i].second != b[i].second)
+            conflicts << QStringLiteral("%1 or %2 %3").arg(QString::number(a[i].second, 'g', 12),
+                         QString::number(b[i].second, 'g', 12), a[i].first);
+    }
+    return conflicts.mid(0, 3).join(QStringLiteral(", "));
 }
 
 QString TranscriptReconciler::promptFromText(const QString &text)

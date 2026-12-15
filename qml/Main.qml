@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs as NativeDialogs
 import QtQuick.Layouts
 import QtQuick.Shapes
 import Superday
@@ -52,7 +51,7 @@ ApplicationWindow {
         const s = (text || "").toLowerCase()
         if (!s.length)
             return Theme.muted
-        if (s.includes("not loaded yet") || s.includes("opening the microphone") || s.includes("can take a moment"))
+        if (s.includes("not loaded yet") || s.includes("opening the selected audio source") || s.includes("can take a moment"))
             return Theme.warn
         if (s.includes("fail") || s.includes("error") || s.includes("could not") || s.includes("not ") || s.includes("no ")
                 || s.includes("unable") || s.includes("unavailable") || s.includes("blocked") || s.includes("required")
@@ -78,7 +77,7 @@ ApplicationWindow {
 
     readonly property var sections: [
         { label: "Workspace", page: "dashboard", glyph: "M2 2 H6 V6 H2 Z M10 2 H14 V6 H10 Z M2 10 H6 V14 H2 Z M10 10 H14 V14 H10 Z" },
-        { label: "Answers", page: "talk", glyph: "M3 2 H13 Q14 2 14 3 V10 Q14 11 13 11 H7 L3 14 V11 H2 V3 Q2 2 3 2 Z M5 5 H11 M5 8 H9" },
+        { label: "Talk Track", page: "talk", glyph: "M3 2 H13 Q14 2 14 3 V10 Q14 11 13 11 H7 L3 14 V11 H2 V3 Q2 2 3 2 Z M5 5 H11 M5 8 H9" },
         { label: "Live session", page: "live", glyph: "M6 4 A2 2 0 0 1 10 4 V8 A2 2 0 0 1 6 8 Z M3.5 7.5 V8 A4.5 4.5 0 0 0 12.5 8 V7.5 M8 12.5 V15" },
         { label: "Settings", page: "settings", glyph: "M2 4 H5 M8 4 H14 M2 8 H9 M12 8 H14 M2 12 H3 M6 12 H14 M5 2 V6 M11 6 V10 M5 10 V14" }
     ]
@@ -92,9 +91,9 @@ ApplicationWindow {
         { label: "Talk Track", page: "talk" },
         { label: "Question Bank", page: "library" }
     ]
-    readonly property var settingsTabs: ["Routing", "ChatGPT", "Ollama", "Transcription", "Question bank", "API & privacy", "Diagnostics"]
+    readonly property var settingsTabs: ["Routing", "ChatGPT", "Ollama", "Transcription", "Question bank", "API & privacy", "Diagnostics", "Development"]
     readonly property var pages: ["dashboard", "profile", "jobs", "preparation", "talk", "library", "live",
-                                  "routing", "chatgpt", "ollama", "transcription", "matching", "privacy", "diagnostics"]
+                                  "routing", "chatgpt", "ollama", "transcription", "matching", "privacy", "diagnostics", "development"]
     readonly property string section: backend.page === "live" ? "live"
         : backend.page === "settings" || backend.page === "diagnostics" ? "settings"
         : backend.page === "talk" || backend.page === "library" ? "talk" : "dashboard"
@@ -945,6 +944,7 @@ ApplicationWindow {
                             }
                             ComboBox {
                                 id: outputPick
+                                enabled: !backend.sessionOpen
                                 Layout.fillWidth: true
                                 implicitHeight: Theme.controlHeight
                                 font.pixelSize: Theme.fontBody
@@ -965,7 +965,8 @@ ApplicationWindow {
                                 }
                             }
                             Label {
-                                text: backend.speechDetected ? "Speech detected" : backend.sessionOpen ? "Listening" : "Ready to test audio"
+                                text: backend.waitingForZoom ? "Waiting for Zoom audio"
+                                    : backend.speechDetected ? "Speech detected" : backend.sessionOpen ? "Listening" : "Ready to test audio"
                                 color: backend.speechDetected ? Theme.good : Theme.muted
                                 font.pixelSize: Theme.fontBody
                             }
@@ -1007,6 +1008,15 @@ ApplicationWindow {
                         GlassCard {
                             title: "Current answer"
                             Layout.fillWidth: true
+                            Label {
+                                Layout.fillWidth: true
+                                visible: text.length > 0
+                                text: backend.verificationWarning
+                                color: Theme.warn
+                                textFormat: Text.PlainText
+                                wrapMode: Text.WordWrap
+                                font.pixelSize: Theme.fontSmall
+                            }
                             Label {
                                 text: backend.liveAnswer || backend.refinedAnswer || backend.preparedAnswer || "Waiting for a question…"
                                 color: Theme.text
@@ -1375,7 +1385,7 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 width: parent.width
                                 spacing: 8
-                                AppButton { text: "Add JSON files"; prominent: true; onClicked: questionBankPicker.open() }
+                                AppButton { text: "Add JSON files"; prominent: true; onClicked: backend.chooseQuestionBankFiles() }
                                 AppButton {
                                     text: "Refresh all"
                                     enabled: backend.questionBankPaths.length > 0
@@ -1597,6 +1607,9 @@ ApplicationWindow {
                     }
                 }
             }
+            PageHost {
+                sourceComponent: Component { DevelopmentPage {} }
+            }
         }
 
         Rectangle {
@@ -1697,14 +1710,6 @@ ApplicationWindow {
                 }
             }
         }
-    }
-
-    NativeDialogs.FileDialog {
-        id: questionBankPicker
-        title: "Add question bank files"
-        fileMode: NativeDialogs.FileDialog.OpenFiles
-        nameFilters: ["Question banks (*.json)", "All files (*)"]
-        onAccepted: backend.addQuestionBankFiles(selectedFiles)
     }
 
     Dialog {

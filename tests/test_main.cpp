@@ -2,6 +2,9 @@
 #include "ai/OllamaClient.h"
 #include "audio/AudioConvert.h"
 #include "conversation/Conversation.h"
+#include "conversation/CalculationCheck.h"
+#include "conversation/TalkTrackTemplates.h"
+#include "development/DevelopmentChecks.h"
 #include "documents/DocumentExtractor.h"
 #include "documents/ZipArchive.h"
 #include "example/ExampleInterview.h"
@@ -33,6 +36,13 @@ private slots:
     void transcriptRevisions();
     void conversationReference();
     void liveSpeechKeepsSetupAndUnfinishedQuestions();
+    void independentFinancialArithmetic();
+    void developmentScriptUsesActiveSources();
+    void completeSavedQuestions();
+    void zoomScriptRequiresWordingAndSource();
+    void followUpChecks();
+    void rejectInvalidCalculations();
+    void numericDisagreementPreservesSpeech();
     void liveQuestionDecisionRejectsMalformedAnswers();
     void questionEndpointPreservesSetup();
     void recoversNewestUnansweredQuestion();
@@ -46,11 +56,175 @@ private slots:
     void leftEdgeOverlayPlacement();
     void workspaceSeparatesProfilesResumesAndJobs();
     void importedTalkTracksAreIndependent();
+    void firstRoundTemplates();
+    void unfinishedDraftsStayInPreparation();
     void draftsCanBeSavedForBlankTalkTracks();
     void longRevolverQuestionMatchesItsOwnWording();
     void exampleQuestionsMatchParaphrases();
     void exampleInterviewLoadsOnce();
 };
+
+void CoreTests::developmentScriptUsesActiveSources()
+{
+    auto track = ic::exampleQuestions().first();
+    auto shared = track;
+    shared.tier = "library";
+    shared.canonical = track.variants.first();
+    shared.spoken = "A different answer from the bank.";
+    auto bank = shared;
+    bank.canonical = "How do you calculate net working capital?";
+    bank.variants = {"What is net working capital?"};
+    bank.spoken = "Subtract operating current liabilities from operating current assets.";
+    auto other = bank;
+    other.canonical = "How would you value a private business with no public comparables?";
+    other.variants = {};
+    auto blank = ic::exampleQuestions().at(2);
+    blank.spoken = "[Fill in your example]";
+    const auto script = ic::developmentScript({blank, other, track, shared, bank, ic::exampleQuestions().at(1)});
+    QCOMPARE(script.size(), 6);
+    QCOMPARE(script[0].source, "Talk Track + Bank");
+    QCOMPARE(script[0].expected, track.spoken);
+    QVERIFY(script[0].heard(track.variants.first()));
+    QVERIFY(script[0].accepts(track.spoken));
+    QVERIFY(!script[0].accepts(shared.spoken));
+    QCOMPARE(script[1].source, "Talk Track");
+    QCOMPARE(script[2].source, "Question Bank");
+    QCOMPARE(script[3].source, "Question Bank");
+    for (const auto &test : script) {
+        QVERIFY(test.heard(test.question));
+        QVERIFY(!test.heard("I was just getting a coffee."));
+        QVERIFY(!test.accepts(""));
+        QVERIFY(test.question != blank.canonical);
+    }
+    QCOMPARE(script[4].source, "Outside both");
+    QVERIFY(script[4].heard("A fund has $640M of NAV and $96M of NAV debt. What's its loan to value ratio?"));
+    QVERIFY(!script[4].heard(QString(script[4].question).replace("96", "98")));
+    QVERIFY(script[4].accepts("The LTV is 15%."));
+    QVERIFY(!script[4].accepts("The LTV is 115%."));
+    QVERIFY(script[5].accepts("$105 million is still unfunded."));
+    QVERIFY(!script[5].accepts("The unfunded amount is $105 billion."));
+    bank.variants.append(script[4].question);
+    const auto updated = ic::developmentScript({bank, blank});
+    QCOMPARE(updated.size(), 3);
+    for (const auto &test : updated)
+        QVERIFY(test.question != script[4].question);
+}
+
+void CoreTests::completeSavedQuestions()
+{
+    ic::QuestionRecord credit;
+    credit.id = 10;
+    credit.canonical = "What interests you in credit secondaries?";
+    credit.spoken = "I enjoy underwriting the downside.";
+    ic::QuestionRecord taxes;
+    taxes.id = 11;
+    taxes.canonical = "What are 'Deferred Taxes,' and how do they affect the statements?";
+    taxes.variants = {"Why do book taxes and cash taxes differ?"};
+    taxes.spoken = "Book and tax accounting can recognize the same item at different times.";
+    ic::Retriever index;
+    index.load({credit, taxes});
+    const auto answer = [&](const QString &text) {
+        return index.savedAnswer(ic::Retriever::spokenKey(text));
+    };
+    QCOMPARE(answer("So, what interests, um, what interests you in credit secondaries?").questionId, credit.id);
+    QCOMPARE(answer("What what interests you in credit secondaries").spoken, credit.spoken);
+    QCOMPARE(answer("What are deferred taxes and how do they affect the statements?").spoken, taxes.spoken);
+    QCOMPARE(answer(taxes.variants.first()).questionId, taxes.id);
+    QVERIFY(!answer("What interests you in credit").questionId);
+    QVERIFY(!answer("What interests you in credit secondaries and why now?").questionId);
+    QVERIFY(!answer("Don't answer this. What interests you in credit secondaries?").questionId);
+    QVERIFY(!answer("Why do book taxes and cash taxes differ at a 30% rate?").questionId);
+    QVERIFY(ic::Retriever::spokenKey("What if margins move by -5%?") != ic::Retriever::spokenKey("What if margins move by 5%?"));
+    QVERIFY(ic::Retriever::spokenKey("How about 1.5x?") != ic::Retriever::spokenKey("How about 15x?"));
+    credit.variants = taxes.variants;
+    index.load({credit, taxes});
+    QVERIFY(!answer(taxes.variants.first()).questionId);
+    taxes.spoken.clear();
+    index.load({taxes});
+    QVERIFY(!answer(taxes.canonical).questionId);
+    QVERIFY(!answer(credit.canonical).questionId);
+}
+
+void CoreTests::zoomScriptRequiresWordingAndSource()
+{
+    ic::QuestionRecord track;
+    track.id = 20;
+    track.tier = "talk_track";
+    track.canonical = "What interests you in credit secondaries?";
+    track.spoken = "I like the combination of credit risk and liquidity analysis.";
+    ic::QuestionRecord bank;
+    bank.id = 21;
+    bank.tier = "library";
+    bank.canonical = "What are the three financial statements, and why do we need them?";
+    bank.variants = {"What does each of the three financial statements tell you?"};
+    bank.spoken = "We need a view of financial position, performance and cash movements.";
+    const auto script = ic::developmentScript({track, bank});
+    QCOMPARE(script.size(), 4);
+    const auto &test = script[1];
+    for (const QString &wrong : QStringList{"Order the three statements.",
+                                           "Order the three statements and why do we need them?",
+                                           "What are the three financial statements?"}) {
+        QCOMPARE(ic::developmentMatch(script, wrong, 1), 1);
+        QVERIFY(!test.heard(wrong));
+        QVERIFY(!test.accepts(bank.spoken, wrong));
+    }
+    QCOMPARE(ic::developmentMatch(script, "Good afternoon everyone", 1), -1);
+    QCOMPARE(ic::developmentMatch(script, bank.variants.first(), 0), 1);
+    QVERIFY(test.heard("What are the three financial statements and why do we need them"));
+    QVERIFY(test.correctSource("prepared", bank.id));
+    QVERIFY(!test.correctSource("generated", bank.id));
+    QVERIFY(!test.correctSource("prepared", 123));
+    QVERIFY(!test.correctSource("talk_track", bank.id));
+    QVERIFY(script[0].correctSource("talk_track", track.id));
+    QVERIFY(!script[0].correctSource("prepared", track.id));
+    QVERIFY(script[2].correctSource("generated", 0));
+    QVERIFY(!script[2].correctSource("generated", bank.id));
+    QVERIFY(!script[2].correctSource("prepared", bank.id));
+}
+
+void CoreTests::followUpChecks()
+{
+    const auto clips = ic::followUpCases();
+    QCOMPARE(clips.size(), 13);
+    QCOMPARE(clips[0].recordingPath("root"), "root/Question 1/Question 1.wav");
+    QCOMPARE(clips.last().recordingPath("root"), "root/Question 5/Follow-up 2.wav");
+    int folder = 0;
+    int turn = 0;
+    for (const auto &clip : clips) {
+        if (!clip.turn) {
+            ++folder;
+            turn = 0;
+        }
+        QCOMPARE(clip.scenario, folder);
+        QCOMPARE(clip.turn, turn++);
+        QVERIFY2(clip.accepts(clip.expected), qPrintable(clip.expected));
+        QVERIFY(!clip.accepts(""));
+        QVERIFY(!clip.accepts("I need more details."));
+    }
+    QCOMPARE(folder, 5);
+    QVERIFY(clips[0].accepts("Net income falls by $7.5 million, cash rises $2.5 million, and net PP&E drops $10 million."));
+    QVERIFY(!clips[0].accepts("Net income rises $7.5M, cash rises $2.5M and net PP&E drops $10M."));
+    QVERIFY(!clips[1].accepts("Cash rises $2.5M."));
+    QVERIFY(clips[2].accepts("1.6 times our money."));
+    QVERIFY(!clips[3].accepts("The answer is 1.6×, not 1.20×."));
+    QVERIFY(!clips[4].accepts("Exit EBITDA should be $137.5M."));
+    QVERIFY(!clips[5].accepts("The cost is $5.85 million."));
+    QVERIFY(!clips[6].accepts("It's 5.35 percent."));
+    QVERIFY(!clips[7].accepts("The annual cost is $3.8 million."));
+    QVERIFY(clips[7].accepts("With the July repayment the cost is $3.8 million."));
+    QVERIFY(!clips[8].accepts("1.25 times, and an IRR of 11.89%."));
+    QVERIFY(!clips[9].accepts("The discount moves from 20% to 11.1% and returns fall."));
+    QVERIFY(clips[9].accepts("The discount narrows from 20% to 11.1%. Realized returns are unchanged."));
+    QVERIFY(!clips[9].accepts("Discount moves from 20% to 11.1%. Returns stay at 1.5x and 15% IRR."));
+    QVERIFY(!clips[10].accepts("The GP earns $90 million of carry on LP profit."));
+    const QString heard = "Outside LPs contribute $19 million.";
+    QVERIFY(!clips[10].accepts("The GP earns $9M in carry on LP profit.", heard));
+    QVERIFY(clips[10].accepts("The GP earns $9M carry if LPs funded the remaining $90M.", heard));
+    QVERIFY(!clips[11].accepts("Total is $24 million of which $9 million is carry."));
+    QVERIFY(clips[11].accepts("$24M total including $10M of capital, $5M profit and $9M carry."));
+    QVERIFY(!clips[12].accepts("The GP gets $8.5M with $10 carry."));
+    QVERIFY(clips[12].accepts("$8.5M goes to the GP with no carry."));
+}
 
 void CoreTests::draftsCanBeSavedForBlankTalkTracks()
 {
@@ -346,6 +520,8 @@ void CoreTests::transcriptRevisions()
     const QString secondaries = QStringLiteral("What's your gross multiple and IRR?");
     QCOMPARE(ic::TranscriptReconciler::trimRepeatedTail(
                  secondaries + QStringLiteral(" M&A, M&A, M&A, M&A, M&A, M&A,")), secondaries);
+    const QString cut = "They pay 15% carry";
+    QCOMPARE(ic::TranscriptReconciler::trimRepeatedTail(cut + " M&A, M&A, M&A, M&A, M&A, M&A"), cut);
     const QString legitimate = QStringLiteral("What is IRR? Compare M&A, buyouts, and secondaries.");
     QCOMPARE(ic::TranscriptReconciler::trimRepeatedTail(legitimate), legitimate);
 }
@@ -359,6 +535,59 @@ void CoreTests::conversationReference()
     QVERIFY(state.compactSummary().contains(QStringLiteral("transaction")));
     QVERIFY(ic::QuestionRecognizer::likelyQuestion(QStringLiteral("Can you walk me through the model?")));
     QVERIFY(!ic::QuestionRecognizer::likelyQuestion(QStringLiteral("Thanks.")));
+}
+
+void CoreTests::independentFinancialArithmetic()
+{
+    using Check = ic::CalculationCheck;
+    const auto eval = [](const QString &formula) { return Check::evaluate(formula).value_or(-9999); };
+    QCOMPARE(eval("1+2*3"), 7.);
+    QCOMPARE(eval("(1+2)*3"), 9.);
+    QCOMPARE(eval("-2^2"), -4.);
+    QCOMPARE(eval("2^3^2"), 512.);
+    QCOMPARE(eval("0.07*115 + 0.006*135"), 8.86);
+    QCOMPARE(eval("min(240, 210) + max(0, 15-20)"), 210.);
+    QCOMPARE(eval("max(0, (280-200*1.08)*0.2)"), 12.8);
+    QCOMPARE(eval("100*(1-95/125)"), 24.);
+    QCOMPARE(eval("irr(-72, 12, 84)"), 100./6.);
+    QCOMPARE(eval("irr(-100, 0, 81)"), -10.);
+    QCOMPARE(eval("irr(-50,50)"), 0.);
+    QCOMPARE(eval("irr(-100,0,135)"), 100*(std::sqrt(1.35)-1));
+    const QJsonArray checks{QJsonObject{{"value", 16.7}, {"calc","irr(-72,12,84)"}},
+                            QJsonObject{{"value", 1.33}, {"calc","(12+84)/72"}}};
+    const auto ok = Check::inspect("The IRR is 16.7%, or 1.33x money.", checks);
+    QCOMPARE(ok.matched, 2);
+    QVERIFY(ok.warning.isEmpty());
+    const auto bad = Check::inspect("The price is $1,100 million.",
+        {QJsonObject{{"value", 1100}, {"calc","1200-125"}}});
+    QVERIFY(bad.warning.contains("1075"));
+    const auto unrelated = Check::inspect("We receive 116.7 million.", checks);
+    QCOMPARE(unrelated.matched, 0);
+    QCOMPARE(unrelated.skipped, 2);
+    QVERIFY(unrelated.warning.isEmpty());
+}
+
+void CoreTests::rejectInvalidCalculations()
+{
+    using Check = ic::CalculationCheck;
+    for (const QString &formula : QStringList{"", "1/0", "100/(4-4)", "2+", "nan", "1 2", "(3+1",
+            "2%3", "sqrt(4)", "min(2)", "irr(-5)", "irr(-1,0)", "irr(-100,210,-108)",
+            "irr(100,200)", "2^99999", "1^()", "0^0", "1..5", "alert(1)", QString(35,'-')+"1",
+            QString(258, '1')})
+        QVERIFY2(!Check::evaluate(formula), qPrintable(formula));
+}
+
+void CoreTests::numericDisagreementPreservesSpeech()
+{
+    const auto compare = ic::TranscriptReconciler::figureConflict;
+    const QString raw = "First $7.5 million, then 16 million at 2%.";
+    QCOMPARE(compare(raw, "$7.50M then $60 million at 2 percent."), QString("16 or 60 million"));
+    QCOMPARE(raw, QString("First $7.5 million, then 16 million at 2%."));
+    QVERIFY(compare("10 million at 2%", "10 million at two percent").isEmpty());
+    QVERIFY(compare("12 million", "12 billion").isEmpty());
+    QVERIFY(compare("$4,500 million", "4500m").isEmpty());
+    QCOMPARE(compare("Rates of 15 bps", "Rates of 50 basis points"), QString("15 or 50 bps"));
+    QCOMPARE(compare("8 times", "10x"), QString("8 or 10 x"));
 }
 
 void CoreTests::liveSpeechKeepsSetupAndUnfinishedQuestions()
@@ -728,6 +957,98 @@ void CoreTests::workspaceSeparatesProfilesResumesAndJobs()
     QCOMPARE(again.activeResumeId(profile), resumeA);
     QCOMPARE(again.jobs().size(), 2);
     QCOMPARE(again.compatiblePreparation(profile, resumeA, QStringLiteral("aaa"), jobA), prep);
+}
+
+void CoreTests::firstRoundTemplates()
+{
+    QTemporaryDir dir;
+    const auto path = dir.filePath("templates.sqlite");
+    qint64 source = 0;
+    qint64 profile = 0;
+    qint64 resume = 0;
+    {
+        ic::Database db(path);
+        profile = db.createProfile("Test candidate");
+        resume = db.insertResume(profile, "Resume.txt", "txt", "Synthetic experience", {}, {}, "abc", "extracted");
+        const auto job = db.insertJob({}, "Firm", "Associate", {}, {}, {}, {}, {});
+        source = db.createPreparation(profile, job, 0, resume, "abc");
+        QVERIFY(source > 0);
+        QVERIFY(!db.loadTalkTrackTemplates(0).error.isEmpty());
+        const auto loaded = db.loadTalkTrackTemplates(source);
+        QVERIFY2(loaded.error.isEmpty(), qPrintable(loaded.error));
+        QCOMPARE(loaded.copied, 9);
+        const auto questions = db.questionsForPreparation(source);
+        QCOMPARE(questions.size(), 9);
+        QSet<QString> ids;
+        qint64 failure = 0;
+        for (const auto &q : questions) {
+            QVERIFY(q.answerId && !q.approved && q.spoken.isEmpty());
+            QCOMPARE(q.tier, QString("talk_track"));
+            QVERIFY(!q.variants.isEmpty());
+            QVERIFY(q.category != "first_round.intro");
+            ids.insert(q.category);
+            if (q.category == "first_round.failure")
+                failure = q.id;
+        }
+        QCOMPARE(ids.size(), 9);
+        QVERIFY(failure);
+        QVERIFY(db.saveTalkTrack(source, failure, "What did I learn from a missed deadline?", "My actual example."));
+    }
+    ic::Database db(path);
+    QCOMPARE(db.loadTalkTrackTemplates(source).skipped, 9);
+    auto rows = db.questionsForPreparation(source);
+    QCOMPARE(rows.size(), 9);
+    const auto saved = std::find_if(rows.cbegin(), rows.cend(), [](const auto &q) {
+        return q.category == "first_round.failure";
+    });
+    QVERIFY(saved != rows.cend());
+    QCOMPARE(saved->spoken, QString("My actual example."));
+    QCOMPARE(saved->canonical, QString("What did I learn from a missed deadline?"));
+    QVERIFY(db.deleteQuestion(saved->id));
+    QCOMPARE(db.loadTalkTrackTemplates(source).copied, 1);
+
+    const auto otherJob = db.insertJob({}, "Other", "Analyst", {}, {}, {}, {}, {});
+    const auto dest = db.createPreparation(profile, otherJob, 0, resume, "abc");
+    ic::QuestionRecord custom;
+    custom.preparationId = dest;
+    custom.canonical = "Tell ME about a time you failed!";
+    custom.tier = "talk_track";
+    custom.spoken = "Do not overwrite this.";
+    custom.approved = true;
+    QVERIFY(db.upsertQuestion(custom));
+    QCOMPARE(db.loadTalkTrackTemplates(dest).copied, 8);
+    const auto after = db.questionsForPreparation(dest);
+    QCOMPARE(after.size(), 9);
+    QCOMPARE(after.first().spoken, custom.spoken);
+    QVERIFY(after.first().approved);
+    QCOMPARE(db.loadTalkTrackTemplates(dest).copied, 0);
+    QCOMPARE(db.questionsForPreparation(source).size(), 9);
+}
+
+void CoreTests::unfinishedDraftsStayInPreparation()
+{
+    QTemporaryDir dir;
+    ic::Database db(dir.filePath("draft.sqlite"));
+    const auto profile = db.createProfile("Test candidate");
+    const auto job = db.insertJob({}, "Firm", "Associate", {}, {}, {}, {}, {});
+    const auto prep = db.createPreparation(profile, job, 0);
+    QCOMPARE(db.loadTalkTrackTemplates(prep).copied, 9);
+    const auto row = db.questionsForPreparation(prep).first();
+    QVERIFY(ic::incompleteTalkTrack(row.category, row.spoken));
+    QVERIFY(!ic::incompleteTalkTrack("custom", {}));
+    QVERIFY(ic::incompleteTalkTrack("first_round.intro", {}));
+    const QString example = "I missed an error. I now check every currency before comparing figures.";
+    QVERIFY(!ic::incompleteTalkTrack(row.category, example));
+    QVERIFY(!ic::incompleteTalkTrack("first_round.intro", example));
+    QVERIFY(db.saveTalkTrack(prep, row.id, row.canonical, example));
+    QVERIFY(db.setAnswerApproval(row.answerId, true));
+    const QString draft = "I missed [Fill in what went wrong].";
+    QVERIFY(ic::incompleteTalkTrack(row.category, draft));
+    QVERIFY(ic::incompleteTalkTrack("custom", draft));
+    QVERIFY(db.saveTalkTrack(prep, row.id, row.canonical, draft));
+    const auto saved = db.questionsForPreparation(prep).first();
+    QCOMPARE(saved.spoken, draft);
+    QVERIFY(!saved.approved);
 }
 
 void CoreTests::importedTalkTracksAreIndependent()

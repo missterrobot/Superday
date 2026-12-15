@@ -19,7 +19,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
-#include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -639,51 +638,52 @@ void Backend::downloadWhisperModel(const QString &name)
     });
 }
 
-void Backend::chooseLocalFile(const QString &title, const QString &directory, const QString &filter,
-                              const std::function<void(const QString &)> &apply)
+void Backend::chooseLocalFiles(const FilePickerOptions &options, std::function<void(const QList<QUrl> &)> apply)
 {
-    auto *process = new QProcess(this);
-    process->setProgram(QStringLiteral("kdialog"));
-    process->setArguments({QStringLiteral("--title"), title, QStringLiteral("--getopenfilename"), directory, filter});
-    connect(process, &QProcess::finished, this, [this, process, apply](int code, QProcess::ExitStatus status) {
-        const QString path = QString::fromUtf8(process->readAllStandardOutput()).trimmed();
-        const QString error = QString::fromUtf8(process->readAllStandardError()).trimmed();
-        process->deleteLater();
-        if (status != QProcess::NormalExit) {
-            setStatus(QStringLiteral("The system file dialog did not start."));
-            return;
-        }
-        if (code != 0 || path.isEmpty()) {
-            if (!error.isEmpty() && code != 1)
-                setStatus(error);
-            return;
-        }
-        apply(path);
+    if (filePickerOpen_)
+        return;
+    filePickerOpen_ = true;
+    pickLocalFiles(this, options, [this, apply = std::move(apply)](const QList<QUrl> &files, const QString &error) {
+        filePickerOpen_ = false;
+        if (!error.isEmpty())
+            setStatus(error);
+        else if (!files.isEmpty())
+            apply(files);
     });
-    process->start();
-    if (!process->waitForStarted(1500)) {
-        process->deleteLater();
-        setStatus(QStringLiteral("KDE's file dialog (kdialog) is not available."));
-    }
+}
+
+void Backend::chooseQuestionBankFiles()
+{
+    chooseLocalFiles({QStringLiteral("Add question bank files"),
+                      QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
+                      QStringLiteral("Question banks"), {QStringLiteral("*.json")}, true},
+                     [this](const QList<QUrl> &files) { addQuestionBankFiles(files); });
 }
 
 void Backend::chooseResumeFile()
 {
-    const QString start = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    chooseLocalFile(QStringLiteral("Upload resume"), start,
-                    QStringLiteral("Resumes (*.pdf *.docx *.txt *.md *.markdown)"),
-                    [this](const QString &path) { importResume(path); });
+    chooseLocalFiles({QStringLiteral("Upload resume"),
+                      QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
+                      QStringLiteral("Resumes"), {QStringLiteral("*.pdf"), QStringLiteral("*.docx"),
+                                                  QStringLiteral("*.txt"), QStringLiteral("*.md"),
+                                                  QStringLiteral("*.markdown")}},
+                     [this, profile = profileId_](const QList<QUrl> &files) {
+                         if (profile == profileId_)
+                             importResume(files.first().toLocalFile());
+                         else
+                             setStatus(QStringLiteral("The candidate changed. Choose the resume again."));
+                     });
 }
 
 void Backend::chooseWhisperFile()
 {
-    chooseLocalFile(QStringLiteral("Choose a Whisper model"),
-                    QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
-                    QStringLiteral("Whisper models (*.bin)"),
-                    [this](const QString &path) {
-                        importWhisperModel(path);
-                        loadWhisperModel();
-                    });
+    chooseLocalFiles({QStringLiteral("Choose a Whisper model"),
+                      QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
+                      QStringLiteral("Whisper models"), {QStringLiteral("*.bin")}},
+                     [this](const QList<QUrl> &files) {
+                         importWhisperModel(files.first().toLocalFile());
+                         loadWhisperModel();
+                     });
 }
 
 void Backend::importWhisperModel(const QString &path)
@@ -707,6 +707,16 @@ bool Backend::prepareWhisperModel()
     const bool loaded = whisper_.load(path, &error, preferCuda);
     whisperStatus_ = loaded ? QStringLiteral("%1 loaded · %2").arg(QFileInfo(path).fileName(), whisper_.computeDescription())
                            : error;
+    verifyNumbers_ = false;
+    const auto alternate = QFileInfo(path).dir().filePath(QStringLiteral("ggml-large-v3-turbo.bin"));
+    if (loaded && !whisperBusy_ && whisper_.computeDescription().startsWith(QStringLiteral("CUDA ("))
+        && QFileInfo(path).fileName() != QStringLiteral("ggml-large-v3-turbo.bin") && QFileInfo::exists(alternate)) {
+        QString alternateError;
+        verifyNumbers_ = numberVerifier_.load(alternate, &alternateError, true)
+            && numberVerifier_.computeDescription().startsWith(QStringLiteral("CUDA ("));
+        whisperStatus_ += verifyNumbers_ ? QStringLiteral(" · turbo number check")
+                                         : QStringLiteral(" · number check unavailable");
+    }
     return loaded;
 }
 
@@ -724,6 +734,10 @@ QUrl Backend::downloadsDirectory() const
 
 void Backend::startPracticeListening()
 {
+    if (development_.playing() || development_.listening()) {
+        setStatus(QStringLiteral("Stop the development test first."));
+        return;
+    }
     if (!canPractice()) {
         setStatus(preparationNotice_.isEmpty()
                       ? QStringLiteral("Load a preparation before listening.")
@@ -761,6 +775,10 @@ void Backend::stopPracticeListening()
 
 void Backend::startAudioTest()
 {
+    if (development_.playing() || development_.listening()) {
+        setStatus(QStringLiteral("Stop the development test first."));
+        return;
+    }
     audioTestOnly_ = true;
     audioFrameCount_ = 0;
     audio_->start(audioDevice_);
@@ -792,18 +810,24 @@ QString Backend::exampleRecordingPath() const
 
 void Backend::replayWavFile(const QString &path)
 {
+    if (!development_.playing() && !development_.listening())
+        beginWavReplay(path);
+}
+
+bool Backend::beginWavReplay(const QString &path)
+{
     const QString local = path == QStringLiteral("example") ? exampleRecordingPath()
                          : QUrl(path).isLocalFile() ? QUrl(path).toLocalFile()
                                                     : path;
     QFile file(local);
     if (!file.open(QIODevice::ReadOnly)) {
         setStatus(QStringLiteral("The WAV file could not be opened."));
-        return;
+        return false;
     }
     const QByteArray data = file.readAll();
     if (data.size() < 44 || !data.startsWith("RIFF") || !data.mid(8, 4).startsWith("WAVE")) {
         setStatus(QStringLiteral("That file is not a PCM WAV."));
-        return;
+        return false;
     }
     auto read16 = [](const QByteArray &bytes, int offset) {
         quint16 value = 0;
@@ -817,6 +841,8 @@ void Backend::replayWavFile(const QString &path)
             memcpy(&value, bytes.constData() + offset, 4);
         return value;
     };
+    replayPcm_.clear();
+    int format = 0;
     int channels = 1;
     int rate = 16000;
     int bits = 16;
@@ -824,7 +850,10 @@ void Backend::replayWavFile(const QString &path)
     while (dataOffset + 8 < data.size()) {
         const QByteArray id = data.mid(dataOffset, 4);
         const quint32 size = read32(data, dataOffset + 4);
-        if (id == "fmt " && dataOffset + 24 <= data.size()) {
+        if (size > data.size() - dataOffset - 8)
+            break;
+        if (id == "fmt " && size >= 16) {
+            format = read16(data, dataOffset + 8);
             channels = read16(data, dataOffset + 10);
             rate = int(read32(data, dataOffset + 12));
             bits = read16(data, dataOffset + 22);
@@ -837,9 +866,10 @@ void Backend::replayWavFile(const QString &path)
             break;
         dataOffset += step;
     }
-    if (bits != 16 || replayPcm_.isEmpty()) {
+    if (format != 1 || bits != 16 || replayPcm_.isEmpty() || channels < 1 || channels > 8
+        || rate < 8000 || rate > 192000 || replayPcm_.size() % (channels * 2)) {
         setStatus(QStringLiteral("The replay test needs 16-bit PCM audio."));
-        return;
+        return false;
     }
     replayRate_ = rate;
     replayChannels_ = qMax(1, channels);
@@ -847,10 +877,20 @@ void Backend::replayWavFile(const QString &path)
     audioFrameCount_ = 0;
     resetSpeech();
     reloadQuestions();
+    const bool modelLoaded = prepareWhisperModel();
+    if (development_.playing()) {
+        if (!modelLoaded) {
+            setStatus(whisperStatus_);
+            return false;
+        }
+        // Exercise the same silence endpoint as a live speaker.
+        replayPcm_.append(QByteArray(rate * channels * 2 * 2, '\0'));
+    }
     if (sessionId_ == 0)
         sessionState_ = QStringLiteral("replaying");
     if (!replayTimer_) {
         replayTimer_ = new QTimer(this);
+        replayTimer_->setTimerType(Qt::PreciseTimer);
         connect(replayTimer_, &QTimer::timeout, this, [this] {
             const int bytesPerFrame = 2 * replayChannels_;
             const int frames = qMax(1, replayRate_ / 10);
@@ -863,7 +903,10 @@ void Backend::replayWavFile(const QString &path)
                     queueWhisperWindow(true);
                 if (sessionId_ == 0)
                     sessionState_ = QStringLiteral("ready");
-                setStatus(QStringLiteral("Example recording finished."));
+                if (development_.playing())
+                    development_.playbackEnded();
+                else
+                    setStatus(QStringLiteral("Example recording finished."));
                 emit sessionChanged();
                 return;
             }
@@ -883,22 +926,28 @@ void Backend::replayWavFile(const QString &path)
             emit sessionChanged();
         });
     }
-    const bool modelLoaded = prepareWhisperModel();
     const bool playing = audio_->startPlayback(QByteArray(), replayRate_, replayChannels_);
     if (!playing)
         setStatus(QStringLiteral("The recording could not be played through the speakers or headphones."));
     else if (!modelLoaded)
         setStatus(QStringLiteral("Playing the example recording through the default speakers or headphones. Load a Whisper model to transcribe it."));
+    else if (development_.playing())
+        setStatus(QStringLiteral("Transcribing the test recording · %1").arg(whisper_.computeDescription()));
     else
         setStatus(QStringLiteral("Transcribing the example recording · %1").arg(whisper_.computeDescription()));
     examplePlayback_ = QStringLiteral("playing");
     replayTimer_->start(100);
     emit sessionChanged();
     emit settingsChanged();
+    return true;
 }
 
 void Backend::toggleExampleWav()
 {
+    if (development_.playing() || development_.listening()) {
+        setStatus(QStringLiteral("Stop the development test first."));
+        return;
+    }
     if (examplePlayback_ == QStringLiteral("playing")) {
         if (replayTimer_)
             replayTimer_->stop();
@@ -944,6 +993,7 @@ void Backend::noteAudio(const QByteArray &pcm24k)
 
 void Backend::resetSpeech()
 {
+    zoomEndpointTimer_.stop();
     ++whisperSerial_;
     ++matchSerial_;
     cancelQuestionCheck();
@@ -953,6 +1003,7 @@ void Backend::resetSpeech()
     queuedWhisper_.clear();
     whisperSamples_.clear();
     accumulatedTranscript_.clear();
+    pendingFigures_.clear();
     utteranceClosed_ = true;
     silenceMs_ = 0;
     inSpeech_ = false;
@@ -1080,6 +1131,7 @@ void Backend::queueWhisperWindow(bool endpoint)
         return;
     queuedWhisper_.enqueue({whisperSamples_, endpoint, audioSamplesSeen_});
     if (endpoint) {
+        zoomEndpointTimer_.stop();
         utteranceClosed_ = true;
         whisperSamples_.clear();
     } else {
@@ -1099,11 +1151,13 @@ void Backend::appendWhisperPcm(const QByteArray &mono16)
         return;
     if (silent) {
         silenceMs_ += qMax(1, sampleCount * 1000 / 16000);
-        if (silenceMs_ >= 2000) {
+        if (silenceMs_ >= endpointSilenceMs) {
             queueWhisperWindow(true);
             return;
         }
     } else {
+        if (sessionOpen() && audioDevice_ == QStringLiteral("Zoom only"))
+            zoomEndpointTimer_.start(endpointSilenceMs + 100);
         if (utteranceClosed_)
             speechResumed();
         silenceMs_ = 0;
@@ -1112,7 +1166,9 @@ void Backend::appendWhisperPcm(const QByteArray &mono16)
     const auto *samples = reinterpret_cast<const qint16 *>(mono16.constData());
     for (int i = 0; i < sampleCount; ++i)
         whisperSamples_.push_back(samples[i] / 32768.f);
-    if (whisperSamples_.size() >= 16000 * 12)
+    // Preserve clauses that cross the old 12 s cut. Leave room for endpoint
+    // silence inside Whisper's 30 s context. Prefer an actual pause to a split.
+    if (whisperSamples_.size() >= 16000 * 24 && (!silent || whisperSamples_.size() >= 16000 * 27))
         queueWhisperWindow(false);
 }
 
@@ -1134,12 +1190,13 @@ void Backend::transcribeWindow()
     transcribing_ = true;
     emit sessionChanged();
     const int serial = whisperSerial_;
-    auto *watcher = new QFutureWatcher<QString>(this);
-    connect(watcher, &QFutureWatcher<QString>::finished, this,
+    auto *watcher = new QFutureWatcher<WindowResult>(this);
+    connect(watcher, &QFutureWatcher<WindowResult>::finished, this,
             [this, watcher, serial, frozen, endpoint = window.endpoint, endSample = window.endSample] {
         whisperBusy_ = false;
         transcribing_ = false;
-        const QString text = watcher->result().trimmed();
+        const auto result = watcher->result();
+        const QString text = result.text.trimmed();
         watcher->deleteLater();
         if (serial == whisperSerial_ && !paused_ && (frozen || queuedWhisper_.isEmpty())) {
             if (text.isEmpty() || text.startsWith(QStringLiteral("Whisper")) || text.startsWith(QStringLiteral("Not enough speech"))
@@ -1153,10 +1210,17 @@ void Backend::transcribeWindow()
                 const bool canBeEcho = endpoint && recoveredThrough_ >= 0 && endSample - recoveredThrough_ <= kRecoveryEchoSamples;
                 const bool sameQuestion = canBeEcho && !QuestionRecognizer::recoveryQuestions({joined}).isEmpty()
                     && QuestionRecognizer::recoveryQuestions({joined}, recoveredQuestions_).isEmpty();
-                if (!sameQuestion)
+                if (!sameQuestion) {
+                    if (!result.conflict.isEmpty() && !pendingFigures_.contains(result.conflict)) {
+                        if (!pendingFigures_.isEmpty())
+                            pendingFigures_ += QStringLiteral(", ");
+                        pendingFigures_ += result.conflict;
+                        pendingFigures_.truncate(160);
+                    }
                     handleUtterance(joined, endpoint, endSample);
-                else
+                } else {
                     turn_.reset();
+                }
                 if (frozen)
                     accumulatedTranscript_ = joined;
             }
@@ -1168,10 +1232,18 @@ void Backend::transcribeWindow()
             transcribeWindow();
     });
     const QString prompt = whisperPrompt_;
-    whisperFuture_ = QtConcurrent::run([this, samples = window.samples, prompt] {
+    const bool verify = frozen && verifyNumbers_ && usesChatGptQuestionCheck();
+    whisperFuture_ = QtConcurrent::run([this, samples = window.samples, prompt, verify] {
         QString error;
         const QString text = whisper_.transcribe(samples, prompt, &error);
-        return error.isEmpty() ? text : error;
+        WindowResult result{error.isEmpty() ? text : error, {}};
+        static const QRegularExpression digits(QStringLiteral(R"(\d)"));
+        if (verify && error.isEmpty() && text.contains(digits)) {
+            const auto second = numberVerifier_.transcribe(samples, prompt, &error);
+            if (error.isEmpty())
+                result.conflict = TranscriptReconciler::figureConflict(text, second);
+        }
+        return result;
     });
     watcher->setFuture(whisperFuture_);
 }

@@ -1,4 +1,8 @@
 #include "persistence/Database.h"
+#include "conversation/TalkTrackTemplates.h"
+
+#include <algorithm>
+#include <QRegularExpression>
 
 #include <QHash>
 #include <QJsonArray>
@@ -1099,6 +1103,63 @@ QVariantList Database::talkTrackImportSources(qint64 profileId, qint64 resumeId,
     return sources;
 }
 
+TalkTrackImportResult Database::loadTalkTrackTemplates(qint64 preparationId)
+{
+    if (preparationId <= 0 || preparation(preparationId).isEmpty())
+        return {.error = QStringLiteral("Select a preparation first.")};
+    auto database = sql();
+    if (!database.transaction())
+        return {.error = database.lastError().text()};
+    const auto key = [](QString text) {
+        static const QRegularExpression punctuation(QStringLiteral("[^\\p{L}\\p{N}]+"));
+        return text.toCaseFolded().replace(punctuation, QStringLiteral(" ")).simplified();
+    };
+    QSet<QString> existing;
+    QSet<QString> categories;
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral("SELECT canonical, category FROM questions WHERE preparation_id=?"));
+    query.addBindValue(preparationId);
+    if (!query.exec()) {
+        database.rollback();
+        return {.error = query.lastError().text()};
+    }
+    while (query.next()) {
+        existing.insert(key(query.value(0).toString()));
+        categories.insert(query.value(1).toString());
+    }
+    query.finish();
+
+    TalkTrackImportResult result;
+    for (const auto &entry : firstRoundQuestions()) {
+        const bool alreadyAsked = existing.contains(key(entry.question))
+            || std::any_of(entry.variants.cbegin(), entry.variants.cend(),
+                           [&](const QString &variant) { return existing.contains(key(variant)); });
+        if (categories.contains(entry.category) || alreadyAsked) {
+            ++result.skipped;
+            continue;
+        }
+        QuestionRecord row;
+        row.preparationId = preparationId;
+        row.canonical = entry.question;
+        row.category = entry.category;
+        row.intent = QStringLiteral("behavioral");
+        row.tier = QStringLiteral("talk_track");
+        row.variants = entry.variants;
+        row.confidence = 1;
+        if (!upsertQuestion(row)) {
+            database.rollback();
+            return {.error = error_.isEmpty() ? QStringLiteral("Could not save the template questions.") : error_};
+        }
+        ++result.copied;
+    }
+    if (!database.commit()) {
+        const auto message = database.lastError().text();
+        database.rollback();
+        return {.error = message};
+    }
+    return result;
+}
+
 TalkTrackImportResult Database::importTalkTrack(qint64 sourcePreparationId, qint64 profileId, qint64 resumeId,
                                                qint64 destinationJobId)
 {
@@ -1338,7 +1399,7 @@ bool Database::saveTalkTrack(qint64 preparationId, qint64 questionId, const QStr
     auto database = sql();
     QSqlQuery owner(database);
     owner.prepare(QStringLiteral(
-        "SELECT a.id, q.canonical FROM questions q LEFT JOIN prepared_answers a ON a.question_id=q.id"
+        "SELECT a.id, q.canonical, q.category FROM questions q LEFT JOIN prepared_answers a ON a.question_id=q.id"
         " WHERE q.id=? AND q.preparation_id=? AND q.tier='talk_track'"));
     owner.addBindValue(questionId);
     owner.addBindValue(preparationId);
@@ -1349,6 +1410,7 @@ bool Database::saveTalkTrack(qint64 preparationId, qint64 questionId, const QStr
     }
     const qint64 answerId = owner.value(0).toLongLong();
     const bool wordingChanged = owner.value(1).toString() != text;
+    const QString category = owner.value(2).toString();
     owner.finish();
     QSqlQuery clash(database);
     clash.prepare(QStringLiteral("SELECT id FROM questions WHERE preparation_id=? AND canonical=? AND id<>?"));
@@ -1389,7 +1451,8 @@ bool Database::saveTalkTrack(qint64 preparationId, qint64 questionId, const QStr
     }
     const QString answer = textOrEmpty(spoken.trimmed());
     if (answerId > 0) {
-        if (!updateAnswerText(answerId, answer, answer)) {
+        if (!updateAnswerText(answerId, answer, answer)
+            || (incompleteTalkTrack(category, answer) && !setAnswerApproval(answerId, false))) {
             error_ = QStringLiteral("The answer could not be saved.");
             database.rollback();
             return false;

@@ -93,7 +93,7 @@ ColumnLayout {
                 return false
             if (!needle.length)
                 return true
-            return (question.canonical + "\n" + question.spoken).toLowerCase().indexOf(needle) >= 0
+            return (question.canonical + "\n" + question.spoken + "\n" + question.templateTopic).toLowerCase().indexOf(needle) >= 0
         })
         rows.sort(function(a, b) {
             const approvalOrder = (a.approved === true ? 0 : 1) - (b.approved === true ? 0 : 1)
@@ -170,13 +170,13 @@ ColumnLayout {
     property string generatedText: ""
     property string draftError: ""
     property bool draftFinished: false
-    function draftWithChatGpt(questionId, question) {
+    function draftWithChatGpt(questionId, question, notes) {
         draftTarget = questionId
         requestedQuestion = question
         generatedText = ""
         draftError = ""
         draftFinished = false
-        backend.draftTalkTrackAnswer(question)
+        backend.draftTalkTrackAnswer(question, notes)
     }
 
     function revealDraft(panel) {
@@ -217,14 +217,14 @@ ColumnLayout {
     component AnswerEditor: ScrollView {
         id: pane
         property alias text: editor.text
-        property alias placeholderText: editor.placeholderText
+        property string placeholderText: ""
         property bool readOnly: false
         property bool rewriting: false
         property color textColor: Theme.text
         property color borderColor: Theme.line
         property bool followStream: false
         Layout.fillWidth: true
-        Layout.preferredHeight: Math.max(88, Math.min(editor.implicitHeight, Math.max(110, Math.min(260, root.height * 0.36))))
+        Layout.preferredHeight: Math.max(88, hint.visible ? hint.implicitHeight + 20 : 0, Math.min(editor.implicitHeight, Math.max(110, Math.min(260, root.height * 0.36))))
         clip: true
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -238,6 +238,21 @@ ColumnLayout {
             border.width: 1
             border.color: pane.borderColor
             radius: Theme.buttonRadius
+            Label {
+                id: hint
+                visible: !pane.rewriting && !editor.text.length && !editor.preeditText.length && text.length > 0
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.leftMargin: editor.leftPadding
+                anchors.rightMargin: editor.rightPadding
+                anchors.topMargin: editor.topPadding
+                text: pane.placeholderText
+                color: Theme.muted
+                wrapMode: Text.WordWrap
+                font.pixelSize: Theme.fontBody
+                textFormat: Text.PlainText
+            }
             LoadingLines {
                 objectName: "wordsmithSkeleton"
                 visible: pane.rewriting
@@ -249,6 +264,7 @@ ColumnLayout {
         }
         TextArea {
             id: editor
+            Accessible.description: pane.placeholderText
             textFormat: TextEdit.PlainText
             wrapMode: TextArea.Wrap
             color: pane.textColor
@@ -277,7 +293,7 @@ ColumnLayout {
         spacing: 6
 
         Label {
-            text: backend.talkTrackDraftBusy ? "Drafting with ChatGPT…" : "ChatGPT draft"
+            text: backend.talkTrackDraftBusy ? backend.talkTrackDraftStage : "ChatGPT draft"
             textFormat: Text.PlainText
             color: Theme.muted
             font.pixelSize: Theme.fontSmall
@@ -333,6 +349,7 @@ ColumnLayout {
         Layout.topMargin: 12
     }
     TextField {
+        id: searchBox
         placeholderText: root.tier === "talk_track" ? "Search talk track" : "Search question bank"
         Layout.fillWidth: true
         Layout.leftMargin: Theme.pagePad
@@ -363,8 +380,7 @@ ColumnLayout {
         function onTalkTrackDraftFinished(answer, error) {
             if (root.draftTarget < 0)
                 return
-            if (answer.length)
-                root.generatedText = answer
+            root.generatedText = answer
             root.draftError = error
             root.draftFinished = answer.length > 0
         }
@@ -385,6 +401,24 @@ ColumnLayout {
                     root.cancelEdit("draft", "")
                     root.storeEdit("draft", null)
                 }
+            }
+        }
+        AppButton {
+            objectName: "loadTalkTrackTemplates"
+            text: "Load template questions"
+            textColor: Theme.live
+            enabled: backend.canGenerate && !backend.talkTrackDraftBusy && !backend.wordsmithBusy
+            ToolTip.visible: hovered
+            ToolTip.text: "Add first-round questions with blank answers. Existing questions and edits are kept."
+            onClicked: {
+                if (!backend.loadTalkTrackTemplates())
+                    return
+                searchBox.clear()
+                Qt.callLater(function() {
+                    const index = root.visibleQuestions().findIndex(q => q.templateTopic && !q.approved)
+                    if (index >= 0)
+                        questionList.positionViewAtIndex(Math.floor(index / 2), ListView.Beginning)
+                })
             }
         }
         AppButton {
@@ -525,7 +559,7 @@ ColumnLayout {
                     }
                     AnswerEditor {
                         id: draftAnswer
-                        placeholderText: "The answer you want to say"
+                        placeholderText: "Add your answer or rough notes for ChatGPT"
                         text: form.answer
                         rewriting: root.rewriting("draft")
                         onTextChanged: if (text !== form.answer)
@@ -546,9 +580,11 @@ ColumnLayout {
                         }
                         AppButton {
                             text: "Draft with ChatGPT"
+                            ToolTip.visible: hovered
+                            ToolTip.text: "ChatGPT uses your answer notes, résumé and opportunity to draft, then reviews the result in a second request."
                             enabled: !backend.talkTrackDraftBusy && !backend.wordsmithBusy && draftQuestion.text.trim().length > 0
                             onClicked: {
-                                root.draftWithChatGpt(0, draftQuestion.text)
+                                root.draftWithChatGpt(0, draftQuestion.text, draftAnswer.text)
                                 root.revealDraft(newQuestionPreview)
                             }
                         }
@@ -609,16 +645,17 @@ ColumnLayout {
         readonly property string answer: edit.answer ?? modelData.spoken
         readonly property bool rewriting: root.rewriting(editKey)
         readonly property bool approved: modelData.approved === true
+        readonly property bool fromTemplate: !!modelData.templateTopic
         readonly property real cardWidth: (questionList.usableWidth - (root.columnCount - 1) * Theme.sectionGap) / root.columnCount
         Layout.minimumWidth: cardWidth
         Layout.preferredWidth: cardWidth
         Layout.maximumWidth: cardWidth
         Layout.alignment: Qt.AlignTop
         implicitHeight: card.implicitHeight + 28
-        color: approved ? "#222824" : Theme.panel
+        color: approved ? "#222824" : fromTemplate ? "#20262d" : Theme.panel
         radius: Theme.radius
         border.width: 1
-        border.color: approved ? Theme.good : Theme.line
+        border.color: approved ? Theme.good : fromTemplate ? "#405565" : Theme.line
         ColumnLayout {
             id: card
             anchors.left: parent.left
@@ -626,11 +663,23 @@ ColumnLayout {
             anchors.top: parent.top
             anchors.margins: Theme.cardPad
             spacing: 8
-            Label {
-                text: approved ? "Approved" : "Not approved"
-                color: approved ? Theme.good : Theme.muted
-                font.pixelSize: Theme.fontSmall
-                font.bold: true
+            RowLayout {
+                Layout.fillWidth: true
+                Label {
+                    visible: questionCard.fromTemplate
+                    text: "Template · " + modelData.templateTopic
+                    color: Theme.live
+                    font.pixelSize: Theme.fontSmall
+                    font.bold: true
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                }
+                Label {
+                    text: modelData.unfinished ? "Needs details" : approved ? "Approved" : "Not approved"
+                    color: approved ? Theme.good : Theme.muted
+                    font.pixelSize: Theme.fontSmall
+                    font.bold: true
+                }
             }
             Label {
                 visible: root.tier !== "talk_track"
@@ -664,6 +713,7 @@ ColumnLayout {
             }
             AnswerEditor {
                 id: spokenEdit
+                placeholderText: root.tier === "talk_track" ? (modelData.templateHint || "Add your answer or rough notes for ChatGPT") : ""
                 text: questionCard.answer
                 textColor: approved ? Theme.text : Theme.muted
                 borderColor: approved ? Theme.good : Theme.line
@@ -677,6 +727,7 @@ ColumnLayout {
                 spacing: 8
                 AppButton {
                     text: approved ? "Approved" : "Approve"
+                    enabled: !modelData.unfinished
                     textColor: approved ? Theme.good : Theme.muted
                     onClicked: root.keepPlace(function() { backend.approveAnswer(modelData.answerId, !approved) })
                 }
@@ -699,9 +750,11 @@ ColumnLayout {
                 AppButton {
                     visible: root.tier === "talk_track"
                     text: "Draft with ChatGPT"
+                    ToolTip.visible: hovered
+                    ToolTip.text: "ChatGPT uses your answer notes, résumé and opportunity to draft, then reviews the result in a second request."
                     enabled: !backend.talkTrackDraftBusy && !backend.wordsmithBusy && questionEdit.text.trim().length > 0
                     onClicked: {
-                        root.draftWithChatGpt(modelData.id, questionEdit.text)
+                        root.draftWithChatGpt(modelData.id, questionEdit.text, spokenEdit.text)
                         root.revealDraft(savedQuestionPreview)
                     }
                 }

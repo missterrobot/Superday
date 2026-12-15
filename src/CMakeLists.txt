@@ -6,6 +6,9 @@ add_library(superday_core STATIC
     jobs/JobText.cpp
     retrieval/Retriever.cpp
     conversation/Conversation.cpp
+    conversation/TalkTrackTemplates.cpp
+    conversation/CalculationCheck.cpp
+    development/DevelopmentChecks.cpp
     transcription/TranscriptReconciler.cpp
     audio/AudioConvert.cpp
     ai/OpenAiClient.cpp
@@ -48,10 +51,11 @@ set(PLATFORM_SOURCES
     platform/common/AudioCapture.h)
 if(WIN32)
     list(APPEND PLATFORM_SOURCES
+        platform/windows/FilePicker.cpp
         platform/windows/WasapiAudioCapture.cpp
         platform/windows/WindowsCredentialStore.cpp)
 elseif(UNIX AND NOT APPLE)
-    list(APPEND PLATFORM_SOURCES platform/linux/PulseAudioCapture.cpp)
+    list(APPEND PLATFORM_SOURCES platform/linux/FilePicker.cpp platform/linux/PulseAudioCapture.cpp)
 endif()
 
 qt_add_executable(superday
@@ -59,6 +63,7 @@ qt_add_executable(superday
     app/Backend.cpp
     app/BackendAi.cpp
     app/BackendNotes.cpp
+    app/Development.cpp
     audio/WhisperEngine.cpp
     ${PLATFORM_SOURCES}
 )
@@ -82,6 +87,8 @@ set_source_files_properties(
     ../qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(
     ../qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
+set_source_files_properties(
+    ../qml/DevelopmentPage.qml PROPERTIES QT_RESOURCE_ALIAS DevelopmentPage.qml)
 set_source_files_properties(
     ../qml/NotesOverlay.qml PROPERTIES QT_RESOURCE_ALIAS NotesOverlay.qml)
 set_source_files_properties(
@@ -113,6 +120,7 @@ qt_add_qml_module(superday
     NO_CACHEGEN
     QML_FILES
         ../qml/Main.qml
+        ../qml/DevelopmentPage.qml
         ../qml/NotesOverlay.qml
         ../qml/PreparationNotes.qml
         ../qml/OverlayResize.qml
@@ -146,7 +154,7 @@ if(EXISTS "${IC_STAGE}/include/pulse/pulseaudio.h")
 endif()
 
 if(WIN32)
-    target_link_libraries(superday PRIVATE ole32 oleaut32 uuid winmm)
+    target_link_libraries(superday PRIVATE ole32 oleaut32 uuid winmm comdlg32)
 endif()
 
 target_include_directories(superday PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

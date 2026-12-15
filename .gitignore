@@ -5,6 +5,7 @@ CMakeUserPresets.json
 *.user
 *.autosave
 .cache/
+__pycache__/
 Testing/
 *.o
 *.obj

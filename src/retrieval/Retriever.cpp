@@ -65,14 +65,66 @@ int coveredCount(const QStringList &needles, const QStringList &haystack)
     return count;
 }
 
+RetrievalHit hitFor(const QuestionRecord &question)
+{
+    RetrievalHit hit;
+    hit.questionId = question.id;
+    hit.answerId = question.answerId;
+    hit.question = question.canonical;
+    hit.spoken = question.spoken;
+    hit.detailed = question.detailed;
+    hit.talkingPoints = question.talkingPoints;
+    hit.approved = question.approved;
+    hit.needsMoreInfo = question.needsMoreInfo;
+    hit.tier = question.tier;
+    return hit;
+}
+
 }  // namespace
 
 QString Retriever::normalize(const QString &text)
 {
+    static const QRegularExpression punctuation(QStringLiteral("[^a-z0-9\\s]"));
+    static const QRegularExpression spaces(QStringLiteral("\\s+"));
     QString out = text.toLower();
-    out.replace(QRegularExpression(QStringLiteral("[^a-z0-9\\s]")), QStringLiteral(" "));
-    out.replace(QRegularExpression(QStringLiteral("\\s+")), QStringLiteral(" "));
+    out.replace(punctuation, QStringLiteral(" "));
+    out.replace(spaces, QStringLiteral(" "));
     return out.trimmed();
+}
+
+QString Retriever::spokenKey(QString text)
+{
+    // Tolerate a restart without dropping any substantive words or changing figures.
+    static const QRegularExpression initials(R"(\b([a-z])\s*[. ]\s*(?=[a-z]\b))");
+    static const QRegularExpression millions(R"((\d)\s*mm?\b)");
+    static const QRegularExpression negative(R"([-−]\s*(?=\$?\d))");
+    static const QRegularExpression decimal(R"((?<=\d)\.(?=\d))");
+    static const QRegularExpression filler(R"(\b(?:uh+|um+|erm+)\b)");
+    static const QRegularExpression opener(R"(^(?:(?:okay|ok|so|alright|please) )+)");
+    static const QRegularExpression restart(R"(\b([a-z]+(?: [a-z]+){0,3})(?: \1)+\b)");
+    text = text.toLower();
+    text.replace(initials, QStringLiteral("\\1"));
+    text.replace(millions, QStringLiteral("\\1 million"));
+    text.replace(negative, QStringLiteral(" minus "));
+    text.replace(decimal, QStringLiteral(" point "));
+    text.replace(QChar(0x00d7), QLatin1Char('x'));
+    text.replace('%', QStringLiteral(" percent "));
+    text.replace('+', QStringLiteral(" plus "));
+    text.replace(filler, QStringLiteral(" "));
+    text = normalize(text);
+    text.remove(opener);
+    text.replace(restart, QStringLiteral("\\1"));
+    return text;
+}
+
+RetrievalHit Retriever::savedAnswer(const QString &spokenKey) const
+{
+    const auto index = savedAnswers_.value(spokenKey, -1);
+    if (index < 0)
+        return {};
+    auto hit = hitFor(questions_[index]);
+    hit.score = hit.coverage = 1;
+    return hit;
 }
 
 QStringList Retriever::tokens(const QString &text)
@@ -123,11 +175,27 @@ void Retriever::load(const QVector<QuestionRecord> &questions)
 {
     questions_ = questions;
     embeddings_.clear();
-    for (const auto &question : questions_) {
-        QString text = question.canonical;
-        QString corpus = text;
-        for (const auto &variant : question.variants)
+    savedAnswers_.clear();
+    for (qsizetype i = 0; i < questions_.size(); ++i) {
+        const auto &question = questions_[i];
+        const auto index = [&](const QString &phrase) {
+            if (question.spoken.trimmed().isEmpty() || question.needsMoreInfo)
+                return;
+            const auto key = spokenKey(phrase);
+            if (key.isEmpty())
+                return;
+            // An ambiguous phrasing belongs on the ordinary matching path.
+            if (savedAnswers_.contains(key) && savedAnswers_.value(key) != i)
+                savedAnswers_.insert(key, -1);
+            else
+                savedAnswers_.insert(key, i);
+        };
+        index(question.canonical);
+        QString corpus = question.canonical;
+        for (const auto &variant : question.variants) {
+            index(variant);
             corpus += QLatin1Char(' ') + variant;
+        }
         embeddings_.insert(question.id, hashEmbedding(corpus));
     }
 }
@@ -159,6 +227,7 @@ QVector<RetrievalHit> Retriever::search(const QString &utterance, int limit,
                                         const QVector<float> &querySemantic) const
 {
     const auto queryTokens = tokens(utterance);
+    const auto normalized = normalize(utterance);
     const auto queryVector = hashEmbedding(utterance);
     QVector<RetrievalHit> hits;
     if (queryTokens.isEmpty())
@@ -181,7 +250,7 @@ QVector<RetrievalHit> Retriever::search(const QString &utterance, int limit,
             const double candidateCoverage = double(overlap) / double(questionTokens.size());
             double candidateScore = 0;
             bool usedSemantic = false;
-            if (normalize(utterance) == normalize(candidate)) {
+            if (normalized == normalize(candidate)) {
                 candidateScore = 0.99;
             } else if (queryTokens.size() < 3) {
                 candidateScore = 0;
@@ -216,19 +285,10 @@ QVector<RetrievalHit> Retriever::search(const QString &utterance, int limit,
             score += 0.08;
         if (score < 0.2)
             continue;
-        RetrievalHit hit;
-        hit.questionId = question.id;
-        hit.answerId = question.answerId;
-        hit.question = question.canonical;
-        hit.spoken = question.spoken;
-        hit.detailed = question.detailed;
-        hit.talkingPoints = question.talkingPoints;
+        auto hit = hitFor(question);
         hit.score = qMin(score, 1.0);
         hit.coverage = coverage;
         hit.usedSemantic = hitUsesSemantic;
-        hit.approved = question.approved;
-        hit.needsMoreInfo = question.needsMoreInfo;
-        hit.tier = question.tier;
         hits.push_back(hit);
     }
     std::sort(hits.begin(), hits.end(), [](const RetrievalHit &a, const RetrievalHit &b) {
@@ -239,6 +299,14 @@ QVector<RetrievalHit> Retriever::search(const QString &utterance, int limit,
     if (hits.size() > limit)
         hits.resize(limit);
     return hits;
+}
+
+int Retriever::sharedTopicWords(const QString &heard, const QString &canonical)
+{
+    auto words = contentTokens(tokens(heard));
+    words.removeDuplicates();
+    words.removeAll(QStringLiteral("million"));
+    return coveredCount(words, contentTokens(tokens(canonical)));
 }
 
 bool Retriever::nearMatch(const QString &heard, const QString &canonical)

@@ -1,6 +1,6 @@
 # Project status
 
-Updated 2026-12-13.
+Updated 2026-12-14.
 
 ## Environment
 
@@ -63,7 +63,7 @@ On the Plasma desktop, load the example interview and practice a paraphrase with
 - Ollama at `http://127.0.0.1:11434` answered version `0.40.15` with zero models. That probe used the network outside the sandbox. It is not a generation test.
 - KDE Plasma click-through, microphone capture, ChatGPT sign-in, Whisper transcription, latency, and Windows execution are not done.
 - On 2026-12-09 the overlay was rebuilt around live speech, a library projection, and a stable prepared answer. Question-prefix projection and partial refined-answer extraction are covered by `superday_tests`. No transcription or refinement latency was measured, and the example WAV was not played in this pass.
-- On 2026-12-09 Jake Murphy's Pantheon preparation was stored with status `error` and zero questions. A direct `qwen2.5:3b` request with `format: json` returned an object that did not use the question schema. The same prompt with Ollama's JSON schema returned 8 items containing `canonical` and `spoken`. That call was not made through the app, and the questions were not saved.
+- On 2026-12-09 a candidate's preparation was stored with status `error` and zero questions. A direct `qwen2.5:3b` request with `format: json` returned an object that did not use the question schema. The same prompt with Ollama's JSON schema returned 8 items containing `canonical` and `spoken`. That call was not made through the app, and the questions were not saved.
 - The on-screen answer stays on a bank answer when the heard question does not change its figures. A later full question is matched on its own, and a question that is not in the bank gets one short answer. Whisper is prompted with EBITDA and common mishearings of that word are corrected before matching. That path was not timed against a live model in this pass.
 - Long questions are matched from more than the last few seconds of audio. A pause of about 2 seconds closes the utterance; the next speech starts a fresh transcript so a later question is not glued onto the revolver text. The answer already on screen stays until that new question matches. A spoken sequence of questions was not run in this pass.
 - On 2026-12-08, `ollama ps` showed `qwen2.5:3b` at 100% GPU after one chat that returned `pong`. Model load was about 1.5 seconds; the two output tokens took about 5 milliseconds. `nomic-embed-text` is installed and is an embedding model, not a chat model. The app now selects `qwen2.5:3b` for answers when no chat model was chosen.
@@ -84,3 +84,33 @@ On the Plasma desktop, load the example interview and practice a paraphrase with
 - Native CUDA core tests passed 29/29. Live ChatGPT with small.en and Automatic compute on the RTX 5090 returned 13/13 correct answers including conditional answers for conflicting contributions. Median estimated speech end to ready was 6.52 seconds. No dropped setups or timeouts occurred on this replay. Twelve supplementary injected transcript checks passed.
 - A local mock of the inference and refresh endpoints verified a single retry after HTTP 401, repeated rejection, cancellation during renewal and no retry on HTTP 403. Real sign-in and inference worked. Server expiry was simulated.
 - Both small.en and medium.en heard $19M on the carry opener where the intended setup implies $90M. Keep the original transcript and state conditional assumptions. Isolated PipeWire playback excluded Firefox. Actual meeting audio routing remains unverified.
+
+### 2026-12-14 · Zoom routing and finance reliability
+
+- The Linux audio picker includes **Zoom only**. It targets a native Zoom playback stream and waits if no unambiguous target is available. Other PC output choices still include all playback on the selected device. See [Zoom QA](docs/ZOOM_QA.md).
+- A simulated Zoom replay initially lost the restriction to outside LP profit around a 12-second transcription cut. That caused incorrect carry and an incorrect breakdown of total GP proceeds. The updated window rolls at 24 seconds with room to finish an existing pause. Repetition cleanup now handles a looping token after a partial clause. The silence threshold remains two seconds.
+- On the ChatGPT CUDA path, installed large-v3-turbo can compare numeric windows alongside small.en. The primary transcript is retained. A local evaluator checks supported calculations supplied with the answer. A formula using a wrong assumption can still match.
+- On KDE Wayland, separate private PipeWire servers with simulated Zoom playback kept browser audio and the real Zoom client outside the test. The full replay matched the answer key on 13/13 WAVs with no timeouts and median estimated end of speech to ready of 7.73 seconds. All nine GP answers across three sessions passed, including one session at 1.08× speed. The opener consistently flagged the $19M/$90M discrepancy. Correct answers depended on the stated $90M assumption.
+- The earlier text-only candidate passed 54/54 decision and numeric screens plus nine precision questions. Those bypassed Whisper. Linux CUDA and CPU test suites each passed 32/32 and the Python grading tests passed 3/3. Real Zoom meeting audio and Windows remain unverified.
+
+### 2026-12-14 · First-round Talk Track preparation
+
+- The user subsequently reported a successful real Zoom interview. The following changes concern preparation.
+- **Talk Track → Load template questions** adds up to nine editable first-round questions to the current preparation. The introduction has its own section in Preparation. Blue cards have topic labels and writing cues. Loading again preserves saved edits and skips recognized question variants.
+- **Draft with ChatGPT** includes the current answer box, even before Save. It requests a draft and then a review against the same candidate and opportunity material. Both use high reasoning effort on supported models. The review adds one request during preparation. A failed review leaves a labeled first draft. Blank templates and answers containing `[fill in` cues stay out of live matching.
+- Both Linux builds passed 34/34 core tests. An offscreen Qt run with a synthetic candidate and live ChatGPT exercised repeated loading, search, both drafting steps, **Use draft**, and **Save**. Without a failure story, the saved outline had fill-in cues and zero searchable answers. With notes on a currency error, the saved story was the only searchable answer. No personal talk tracks were edited. Windows and manual desktop interaction were untested for this feature.
+
+### 2026-12-14 · Development tests
+
+- **Settings → Development** builds a short Zoom script from completed Talk Track and Question Bank entries and two outside questions when available. It labels shared entries and checks variants. **Copy questions** copies only the numbered prompts. The Linux test uses **Zoom only** and restores the prior source when it closes its own session.
+- Zoom tests require the complete question or a saved variant, the expected source, the correct saved entry and the expected overlay response. Numeric checks use the local key. Approximate wording can flag a possible mishearing but cannot earn a pass. Expand any row to inspect the transcript, matched question, source, answer, reference and warnings.
+- The player reads the 13 individual WAVs under Documents/Questions/Follow-ups, plays them through the output device and passes their PCM directly to Whisper. **Play clip** starts fresh. **Run through** includes earlier clips from the same folder. **Run all 13** resets the setup between folders. A 35-second deadline after playback prevents a missed question from stalling the run. Test results stay in memory. Normal session retention settings still apply to Zoom.
+- The initial 6/6 synthetic Zoom result measured answer content. It missed cases where a generated answer displaced the saved entry or the transcript changed the question. The stricter checks below supersede that score.
+- CUDA small.en and ChatGPT returned 13 answers from the original WAVs with no timeouts. All 13 saved outputs passed the final local checks. The GP opener preserved the $19M versus $90M audio warning and gave the correct $9M carry conditional on $90M. An arithmetic warning still requires review.
+- A separate run paired the actual GP opener with a temporary silent WAV. The opener passed with the audio warning visible. The silent clip timed out after 35 seconds with no answer copied from the opener.
+
+### 2026-12-14 · Zoom question completion and saved answers
+
+- A simulated Zoom stream ending with only half a second of silence left a correctly transcribed credit secondaries question uncommitted. The next prompt was joined to it. Local Zoom transcription now also finishes the window after 2.1 seconds without further speech when silent audio frames stop arriving. The sample-based silence threshold remains two seconds.
+- Complete saved questions and unambiguous variants take the saved answer directly, with Talk Track priority. Matching tolerates fillers, repeated words and short restarts. New questions and changed figures still go through the ordinary decision path. The Zoom grader reports **Misheard**, **Wrong source** and **Recovered** separately. It no longer asks ChatGPT to approve a substitute for a saved response.
+- Both Linux builds passed 38/38 core tests. An isolated CUDA test used the 358 question titles and variants with synthetic answers, a simulated Zoom stream and competing Firefox-labeled speech. The stuttered credit secondaries question returned its Talk Track without Recover. Injecting “Order the three statements” produced **Misheard**. The complete financial statements and deferred tax questions used their saved bank entries without a model check. A separate manual recovery produced **Recovered**. The source session had no retained transcript, so the exact events on that call remain unverified. No real Zoom call or Windows test was run for this change.

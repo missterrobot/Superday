@@ -284,6 +284,8 @@ Window {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: 2
+                SectionHeader { number: 2 }
+                Paragraph { intro: true; visible: notes.section === 2 }
                 SectionHeader { number: 0 }
                 ScrollView {
                     visible: notes.section === 0
@@ -295,7 +297,7 @@ Window {
                         id: pad
                         objectName: "callNotepad"
                         wrapMode: TextEdit.Wrap
-                        textFormat: TextEdit.PlainText
+                        textFormat: TextEdit.RichText
                         selectByMouse: true
                         font.pixelSize: notes.readingSize
                         font.bold: false
@@ -303,7 +305,42 @@ Window {
                         placeholderText: "Take notes…"
                         placeholderTextColor: Theme.muted
                         background: null
-                        onTextChanged: backend.editCallNotes(text)
+                        // With no selection, apply bold to the next insertion at this caret.
+                        property int boldAt: -1
+                        property int previousLength: 0
+                        Keys.onPressed: function(event) {
+                            if (event.modifiers === Qt.ControlModifier && event.key === Qt.Key_B) {
+                                if (!event.isAutoRepeat) {
+                                    if (selectionStart === selectionEnd)
+                                        boldAt = boldAt === cursorPosition ? -1 : cursorPosition
+                                    else
+                                        backend.toggleNoteBold(textDocument, selectionStart, selectionEnd, false)
+                                }
+                                event.accepted = true
+                            } else if (event.modifiers === Qt.ControlModifier && event.key === Qt.Key_Period) {
+                                if (!event.isAutoRepeat)
+                                    backend.toggleNoteBullets(textDocument, selectionStart, selectionEnd, false)
+                                event.accepted = true
+                            } else if (event.modifiers === Qt.NoModifier
+                                       && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                                event.accepted = backend.toggleNoteBullets(textDocument, selectionStart, selectionEnd, true)
+                            }
+                        }
+                        onCursorPositionChanged: {
+                            if (length === previousLength && cursorPosition !== boldAt)
+                                boldAt = -1
+                        }
+                        onTextChanged: {
+                            const added = length - previousLength
+                            previousLength = length
+                            if (boldAt >= 0 && added !== 0) {
+                                const start = boldAt
+                                boldAt = -1
+                                if (added > 0)
+                                    backend.toggleNoteBold(textDocument, start, start + added, true)
+                            }
+                            backend.editCallDocument(textDocument)
+                        }
                         onActiveFocusChanged: if (!activeFocus) backend.flushCallNotes()
                     }
                 }
@@ -370,8 +407,6 @@ Window {
                         }
                     }
                 }
-                SectionHeader { number: 2 }
-                Paragraph { intro: true; visible: notes.section === 2 }
                 SectionHeader { number: 3 }
                 Paragraph { intro: false; visible: notes.section === 3 }
                 Item { visible: notes.section < 0; Layout.fillHeight: true }
@@ -418,6 +453,21 @@ Window {
                         onMoved: notes.questionOverlay.panelOpacity = value
                         onPressedChanged: if (!pressed) backend.setPreference("overlay.opacity", notes.questionOverlay.panelOpacity.toFixed(2))
                     }
+                }
+            }
+            ColumnLayout {
+                visible: !notes.barOnly && notes.settings
+                Layout.fillWidth: true
+                spacing: 6
+                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: "#27ffffff" }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Label { text: "Bold"; color: Theme.text; font.bold: true }
+                    Label { text: "Ctrl+B"; color: Theme.muted }
+                    Item { Layout.fillWidth: true }
+                    Label { text: "Bullets"; color: Theme.text }
+                    Label { text: "Ctrl+."; color: Theme.muted }
                 }
             }
         }

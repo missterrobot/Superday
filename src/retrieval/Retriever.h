@@ -29,6 +29,9 @@ public:
     int size() const { return questions_.size(); }
 
     static QString normalize(const QString &text);
+    // Complete spoken wording, including variants. No substring or similarity matching.
+    static QString spokenKey(QString text);
+    RetrievalHit savedAnswer(const QString &spokenKey) const;
     static QStringList tokens(const QString &text);
     static QVector<float> hashEmbedding(const QString &text, int dimensions = 256);
     static double cosine(const QVector<float> &a, const QVector<float> &b);
@@ -44,6 +47,7 @@ public:
     static QVector<RetrievalHit> prefer(const QVector<RetrievalHit> &primary, const QVector<RetrievalHit> &fallback,
                                         double floor = 0.42);
     static bool nearMatch(const QString &heard, const QString &canonical);
+    static int sharedTopicWords(const QString &heard, const QString &canonical);
 
     struct QuestionProjection {
         QString recognized;
@@ -55,6 +59,7 @@ public:
 
 private:
     QVector<QuestionRecord> questions_;
+    QHash<QString, qsizetype> savedAnswers_;
     QHash<qint64, QVector<float>> embeddings_;
     QHash<qint64, QVector<float>> semantic_;
     double lexicalWeight_ = 0.25;

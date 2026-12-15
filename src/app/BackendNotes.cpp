@@ -4,8 +4,27 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QTextList>
 
 namespace ic {
+namespace {
+const QString formattedNote = QStringLiteral("<!--superday-note-v1-->");
+
+bool hasNoteFormatting(const QTextDocument &document)
+{
+    for (auto block = document.begin(); block.isValid(); block = block.next()) {
+        if (block.textList())
+            return true;
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            if (it.fragment().charFormat().fontWeight() >= QFont::Bold)
+                return true;
+        }
+    }
+    return false;
+}
+} // namespace
 
 QVariantMap Backend::interviewMaterials() const
 {
@@ -25,6 +44,72 @@ bool Backend::saveInterviewMaterials(const QString &intro, const QStringList &qu
         emit liveMaterialsChanged();
     }
     return true;
+}
+
+void Backend::toggleNoteBold(QQuickTextDocument *editor, int start, int end, bool joinInsertion)
+{
+    if (!editor || start < 0 || end <= start || end >= editor->textDocument()->characterCount())
+        return;
+    QTextCursor cursor(editor->textDocument());
+    cursor.setPosition(start);
+    cursor.setPosition(end, QTextCursor::KeepAnchor);
+    QTextCharFormat format;
+    format.setFontWeight(cursor.charFormat().fontWeight() >= QFont::Bold ? QFont::Normal : QFont::Bold);
+    if (joinInsertion)
+        cursor.joinPreviousEditBlock();
+    cursor.mergeCharFormat(format);
+    if (joinInsertion)
+        cursor.endEditBlock();
+}
+
+bool Backend::toggleNoteBullets(QQuickTextDocument *editor, int start, int end, bool emptyOnly)
+{
+    if (!editor || start < 0 || end < start || end >= editor->textDocument()->characterCount())
+        return false;
+    auto *document = editor->textDocument();
+    const auto first = document->findBlock(start);
+    if (emptyOnly && (start != end || !first.textList() || !first.text().isEmpty()))
+        return false;
+
+    // A selection ending at the start of the next paragraph excludes that paragraph.
+    const auto last = document->findBlock(end > start ? end - 1 : end);
+    bool allBulleted = true;
+    for (auto block = first; block.isValid() && block.position() <= last.position(); block = block.next()) {
+        if (!block.textList()) {
+            allBulleted = false;
+            break;
+        }
+    }
+    QTextCursor cursor(first);
+    cursor.beginEditBlock();
+    if (allBulleted) {
+        for (auto block = first; block.isValid() && block.position() <= last.position(); block = block.next()) {
+            QTextCursor line(block);
+            auto format = line.blockFormat();
+            format.setObjectIndex(-1);
+            format.setIndent(0);
+            line.setBlockFormat(format);
+        }
+    } else {
+        cursor.setPosition(last.position(), QTextCursor::KeepAnchor);
+        cursor.createList(QTextListFormat::ListDisc);
+    }
+    cursor.endEditBlock();
+    return true;
+}
+
+void Backend::editCallDocument(QQuickTextDocument *editor)
+{
+    if (!editor || !sessionId_)
+        return;
+    const auto *document = editor->textDocument();
+    const auto text = document->toPlainText();
+    if (text.trimmed().isEmpty())
+        editCallNotes({});
+    else if (hasNoteFormatting(*document) || text.startsWith(formattedNote))
+        editCallNotes(formattedNote + document->toHtml());
+    else
+        editCallNotes(text);
 }
 
 void Backend::editCallNotes(const QString &text)
@@ -67,6 +152,15 @@ QVariantList Backend::callHistory(const QString &scope) const
         const auto id = row.toMap().value(QStringLiteral("id")).toLongLong();
         return id == sessionId_ || id == pendingNoteSession_;
     });
+    for (auto &row : rows) {
+        auto entry = row.toMap();
+        const QString text = entry.value(QStringLiteral("text")).toString();
+        // Existing plain notes can contain literal angle brackets and ampersands.
+        const QString html = text.startsWith(formattedNote) ? text.mid(formattedNote.size())
+                                                           : Qt::convertFromPlainText(text);
+        entry.insert(QStringLiteral("html"), html);
+        row = entry;
+    }
     return rows;
 }
 

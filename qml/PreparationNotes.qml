@@ -353,9 +353,9 @@ ColumnLayout {
                 color: Theme.text
                 font.pixelSize: 16
                 wrapMode: TextEdit.Wrap
-                textFormat: TextEdit.PlainText
+                textFormat: TextEdit.RichText
                 text: previous.currentIndex >= 0 && previous.currentIndex < prep.history.length
-                    ? prep.history[previous.currentIndex].text : ""
+                    ? prep.history[previous.currentIndex].html : ""
             }
         }
     }

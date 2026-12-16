@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
+#include <QNetworkProxy>
 #include <QUrl>
 #include <memory>
 
@@ -13,6 +14,20 @@ namespace ic {
 OllamaClient::OllamaClient(QObject *parent)
     : QObject(parent)
 {
+}
+
+bool OllamaClient::restrictToLocal(const QString &url)
+{
+    const QUrl parsed(url, QUrl::StrictMode);
+    if (!parsed.isValid() || !isLoopback(url) || (parsed.scheme() != "http" && parsed.scheme() != "https")
+        || !parsed.userInfo().isEmpty() || parsed.hasQuery() || parsed.hasFragment()
+        || (!parsed.path().isEmpty() && parsed.path() != "/"))
+        return false;
+    localOnly_ = true;
+    network_.setProxy(QNetworkProxy::NoProxy);
+    network_.setRedirectPolicy(QNetworkRequest::ManualRedirectPolicy);
+    setBaseUrl(parsed.toString());
+    return true;
 }
 
 void OllamaClient::setBaseUrl(const QString &url)
@@ -92,7 +107,10 @@ void OllamaClient::probe(const std::function<void(OllamaProbe)> &done)
 
 void OllamaClient::listModels(const std::function<void(QVector<OllamaModel>, QString)> &done)
 {
-    auto *reply = network_.get(QNetworkRequest(endpoint(QStringLiteral("/api/tags"))));
+    QNetworkRequest tags(endpoint(QStringLiteral("/api/tags")));
+    if (localOnly_)
+        tags.setTransferTimeout(5000);
+    auto *reply = network_.get(tags);
     connect(reply, &QNetworkReply::finished, this, [reply, done] {
         const auto body = reply->readAll();
         const bool failed = reply->error() != QNetworkReply::NoError;
@@ -179,6 +197,13 @@ QNetworkReply *OllamaClient::chat(const QString &model, const QString &instructi
         body.insert(QStringLiteral("options"), options);
     }
     QNetworkRequest request(endpoint(QStringLiteral("/api/chat")));
+    if (localOnly_) {
+        request.setTransferTimeout(120000);
+        auto options = body.value("options").toObject();
+        options["num_ctx"] = 8192;
+        body["options"] = options;
+        body["keep_alive"] = 0;
+    }
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     auto *reply = network_.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
     active_ = reply;

@@ -333,6 +333,7 @@ Backend::Backend(QObject *parent)
     else
         restoreWorkspace();
     tracker_.initialize();
+    debrief_.initialize();
     audio_->refreshDevices();
     connect(&chatgpt_, &ChatGptAuth::browserAuthorizationRequested, this, [](const QUrl &url) {
         QDesktopServices::openUrl(url);
@@ -401,6 +402,7 @@ Backend::Backend(QObject *parent)
 
 Backend::~Backend()
 {
+    debrief_.close();
     if (sessionOpen())
         stopSession();
     history_->shutdown();

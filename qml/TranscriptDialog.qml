@@ -24,10 +24,18 @@ Dialog {
         const seconds=Math.floor(ms/1000)
         return Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")
     }
-    function show(id) {
+    property double highlight: 0
+    function show(id, segment) {
+        highlight=segment||0
         session=id
         refresh()
-        if(record.state)open()
+        if(record.state) {
+            open()
+            if(highlight) Qt.callLater(function(){
+                const idx=(record.lines || []).findIndex(v=>v.id===highlight)
+                if(idx>=0)list.positionViewAtIndex(idx,ListView.Center)
+            })
+        }
     }
     function refresh() {
         const y=list.contentY
@@ -92,11 +100,11 @@ Dialog {
                 readonly property bool editing: panel.editId===row.id
                 width: list.width-18
                 spacing: 6
-                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
+                Rectangle { Layout.fillWidth: true; implicitHeight: line.row.id===panel.highlight?3:1; color: line.row.id===panel.highlight?Theme.accent:Theme.line }
                 RowLayout {
                     Layout.fillWidth: true
                     TextLine {
-                        text: (line.row.speaker?line.row.speaker+"  ·  ":"")+line.row.source+"    "+panel.stamp(line.row.start)+" – "+panel.stamp(line.row.end)
+                        text: (line.row.id===panel.highlight?"Debrief source    ·    ":"")+(line.row.speaker?line.row.speaker+"  ·  ":"")+line.row.source+"    "+panel.stamp(line.row.start)+" – "+panel.stamp(line.row.end)
                             +(line.row.gap?"   ·   Gap":line.row.revision?"   ·   Corrected":"")
                         color: line.row.gap?Theme.warn:line.row.source==="You"?Theme.live:Theme.accent
                     }
@@ -144,7 +152,7 @@ Dialog {
         }
         TextLine {
             visible: !!panel.confirm
-            text: panel.confirm==="export"?"An exported text file is unencrypted and stays on disk after this transcript expires. Choose a new file name.":"Delete all speech and corrections for this session? Your notes and follow-ups stay. Existing backups and exports are unaffected."
+            text: panel.confirm==="export"?"An exported text file is unencrypted and stays on disk after this transcript expires. Choose a new file name.":"Delete this session’s speech, corrections and the generated interview debrief? Saved takeaways, notes and accepted tasks stay. Existing backups and exports are unaffected."
             color: Theme.warn
         }
         RowLayout {

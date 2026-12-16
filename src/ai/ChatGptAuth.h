@@ -7,6 +7,7 @@
 #include <QObject>
 #include <QTcpServer>
 #include <QTimer>
+#include <QPointer>
 #include <functional>
 
 namespace ic {
@@ -24,7 +25,7 @@ struct ChatGptAccount {
 class ChatGptAuth : public QObject {
     Q_OBJECT
 public:
-    enum class InferenceMode { Standard, Live, Draft };
+    enum class InferenceMode { Standard, Live, Draft, Debrief };
 
     explicit ChatGptAuth(QObject *parent = nullptr);
 
@@ -33,6 +34,7 @@ public:
     ChatGptAccount account() const { return account_; }
     void restore(const QByteArray &storedJson);
 
+    void cancelDebrief();
     void startSignIn();
     void disconnectAccount();
     void listModels(const std::function<void(QList<QPair<QString, QString>>, QString)> &done);
@@ -60,6 +62,7 @@ private:
     void ensureAccess(const std::function<void(bool, QString)> &done);
     QByteArray credentialJson() const;
 
+    QPointer<QNetworkReply> debriefReply_;
     QNetworkAccessManager network_;
     QTcpServer server_;
     QTimer callbackTimeout_;

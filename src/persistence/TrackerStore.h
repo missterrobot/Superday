@@ -1,6 +1,7 @@
 #pragma once
 
 #include "persistence/Database.h"
+#include "debrief/Debrief.h"
 #include "security/InterviewVault.h"
 #include <QSqlQuery>
 #include <functional>
@@ -18,6 +19,12 @@ class TrackerStore
   public:
     explicit TrackerStore(Database &db) : vault(db), db_(db) {}
     static bool migrate(QSqlDatabase db, QString &error);
+    static bool migrateDebriefs(QSqlDatabase db, QString &error);
+    DebriefInput evidence(qint64 profile, qint64 app, qint64 meeting) const;
+    QVariantMap debrief(qint64 profile, qint64 app, qint64 meeting, const DebriefInput &input) const;
+    void saveDebrief(qint64 profile, qint64 app, qint64 meeting, const QVariantMap &draft);
+    void reviewDebrief(qint64 profile, qint64 app, qint64 meeting, const QString &action, const QVariantMap &fields);
+    QVariantList commitments(qint64 profile) const;
     InterviewVault vault;
     QVariantList applications(qint64 profile) const;
     QVariantMap application(qint64 profile, qint64 id) const;
@@ -45,6 +52,8 @@ class TrackerStore
     static bool matches(const QuestionRecord &q, const QString &text);
 
   private:
+    QVariantMap reviewData(qint64 meeting, bool draft) const;
+    void writeReview(qint64 meeting, bool draft, const QVariantMap &data);
     Database &db_;
     QSqlQuery query(const QString &sql, const QVariantList &args = {}) const;
     QVariantMap one(const QString &sql, const QVariantList &args) const;

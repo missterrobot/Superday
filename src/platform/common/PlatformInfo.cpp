@@ -166,7 +166,7 @@ void ic::notifyInterviewReminder()
     auto msg=QDBusMessage::createMethodCall("org.freedesktop.Notifications","/org/freedesktop/Notifications",
                                             "org.freedesktop.Notifications","Notify");
     msg << QString("Superday") << uint(0) << QString() << QString("Interview follow-up due")
-        << QString("Open your dashboard to review your thank-you.") << QStringList() << QVariantMap() << 8000;
+        << QString("Open your dashboard to review your follow-ups.") << QStringList() << QVariantMap() << 8000;
     QDBusConnection::sessionBus().asyncCall(msg);
 #endif
 }

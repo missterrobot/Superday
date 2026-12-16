@@ -338,7 +338,7 @@ ApplicationWindow {
                         onAddRole: jobDialog.open()
                         onDeleteRequested: function(id, roundName, sessionCount) {
                             window.ask("Delete interview", "Delete " + roundName + " and its " + sessionCount
-                                       + " linked session(s), including transcripts, corrections, notes, contacts, drafts and reminders? Backups and exported files will remain.",
+                                       + " linked session(s), including transcripts, corrections, debriefs, saved takeaways, tasks, notes, contacts, drafts and reminders? Backups and exported files will remain.",
                                        "Delete interview", function() { backend.tracker.deleteMeeting(id) })
                         }
                     }

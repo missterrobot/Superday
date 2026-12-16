@@ -213,6 +213,8 @@ QVariantList TrackerStore::meetings(qint64 profile, qint64 app) const
         auto id = row["id"].toLongLong();
         if (row["secured"].toBool() && vault.unlocked())
             row.insert(privateData(id));
+        if (vault.unlocked())
+            row["takeaway"] = reviewData(id, false).value("takeaway");
         row["sessions"] =
             rows("SELECT s.id,s.started_at,s.stopped_at,n.body,r.state AS transcriptState,r.expires FROM interview_sessions l "
                  "JOIN conversation_sessions s ON s.id=l.session_id LEFT JOIN call_notes n ON n.session_id=s.id "

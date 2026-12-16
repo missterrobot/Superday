@@ -151,12 +151,12 @@ Dialog {
                     visible: pop.mode==="privacy"
                     Layout.fillWidth: true
                     spacing: 14
-                    Note { text: "New interview contacts, private notes and thank-you drafts use encrypted local storage. Your existing profile, job descriptions, preparation and older notes keep their current storage format." }
+                    Note { text: "AES-256-GCM protects new contacts, linked notes, transcript text, debriefs, tasks and drafts. Profiles, jobs, preparation, older notes, meeting times and text exports remain outside this protection." }
                     Note { text: pop.dataView.unlocked ? (pop.dataView.recoverable?"Storage unlocked. You can replace the recovery passphrase.":"Storage unlocked. Set a recovery passphrase to use a database backup on another computer.") : pop.dataView.initialized ? "Storage locked. Unlock with the system keyring or your recovery passphrase." : "Use the system keyring, or create a passphrase to unlock manually on each launch." }
                     AppButton { visible: !pop.dataView.unlocked; text:"Use system keyring"; onClicked: {if(pop.tracker.unlock(""))pop.close();else pop.problem=backend.status} }
                     Field { id: phrase; placeholderText: "Passphrase · at least 12 characters"; echoMode: TextInput.Password }
                     Field { id: repeatPhrase; visible: !pop.dataView.initialized || pop.dataView.unlocked; placeholderText: "Confirm passphrase"; echoMode: TextInput.Password }
-                    Note { text: "Keep your passphrase somewhere safe. Losing access to both the key and the passphrase makes the encrypted fields unreadable." }
+                    Note { text: "A recovery passphrase protects a copy of your key in the database. Keep it separately from backups. Losing access to both the key and the passphrase makes the encrypted fields unreadable." }
                 }
                 ColumnLayout {
                     visible: pop.mode==="stage"

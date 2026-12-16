@@ -126,6 +126,11 @@ void OpportunityTracker::refresh()
                                          company.isEmpty() ? QString() : " at " + company, b->profileName());
                 value = t;
             }
+            tasks.append(store_.commitments(profile));
+            std::stable_sort(tasks.begin(), tasks.end(), [](const QVariant &a, const QVariant &b) {
+                auto left = a.toMap()["due"].toLongLong(), right = b.toMap()["due"].toLongLong();
+                return left && (!right || left < right);
+            });
             next["tasks"] = tasks;
             if (!selected)
                 return;
@@ -465,6 +470,7 @@ bool OpportunityTracker::saveDraft(qint64 id, const QString &subject, const QStr
 
 bool OpportunityTracker::prepareStart(bool development)
 {
+    b->debrief()->close();
     linkedSession_ = 0;
     cancelSuggestions();
     if (development || !canLink())
@@ -501,9 +507,9 @@ void OpportunityTracker::checkReminders()
     bool notify = false;
     for (const auto &v : view_["tasks"].toList()) {
         const auto t = v.toMap();
-        if (t["state"] != "Pending" || t["due"].toLongLong() > now)
+        if (t["state"] != "Pending" || !t["due"].toLongLong() || t["due"].toLongLong() > now)
             continue;
-        const auto key = t["id"].toString() + "/" + t["due"].toString();
+        const auto key = t["interview_id"].toString() + "/" + t["id"].toString() + t["key"].toString() + "/" + t["due"].toString();
         if (!notified_.contains(key)) {
             notified_.insert(key);
             notify = true;

@@ -544,6 +544,13 @@ void ChatGptAuth::infer(const QString &model, const QString &instructions, const
     inferAttempt(model, instructions, user, onChunk, done, mode, stillCurrent, true);
 }
 
+void ChatGptAuth::cancelDebrief()
+{
+    if (debriefReply_ && debriefReply_->isRunning())
+        debriefReply_->abort();
+    debriefReply_.clear();
+}
+
 void ChatGptAuth::inferAttempt(const QString &model, const QString &instructions, const QString &user,
                                const std::function<void(const QString &)> &onChunk,
                                const std::function<void(bool, QString, QString)> &done, InferenceMode mode,
@@ -581,8 +588,12 @@ void ChatGptAuth::inferAttempt(const QString &model, const QString &instructions
         QNetworkRequest request(QUrl(QStringLiteral("https://api.openai.com/v1/responses")));
         request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
         request.setRawHeader("Authorization", QByteArray("Bearer ") + accessToken_.toUtf8());
-        request.setTransferTimeout(mode == InferenceMode::Draft ? 120000 : 60000);
+        request.setTransferTimeout(mode == InferenceMode::Draft || mode == InferenceMode::Debrief ? 120000 : 60000);
+        if (mode == InferenceMode::Debrief)
+            request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
         auto *reply = network_.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+        if (mode == InferenceMode::Debrief)
+            debriefReply_ = reply;
         struct Stream {
             QByteArray buffer;
             QString text;

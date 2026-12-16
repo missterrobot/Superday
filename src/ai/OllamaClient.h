@@ -34,6 +34,7 @@ class OllamaClient : public QObject {
 public:
     explicit OllamaClient(QObject *parent = nullptr);
 
+    bool restrictToLocal(const QString &url);
     void setBaseUrl(const QString &url);
     QString baseUrl() const { return baseUrl_; }
     static bool isLoopback(const QString &url);
@@ -54,6 +55,7 @@ public:
 private:
     QUrl endpoint(const QString &path) const;
 
+    bool localOnly_ = false;
     QNetworkAccessManager network_;
     QNetworkReply *active_ = nullptr;
     QString baseUrl_ = QStringLiteral("http://127.0.0.1:11434");

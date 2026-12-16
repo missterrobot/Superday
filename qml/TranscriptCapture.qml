@@ -98,7 +98,7 @@ ColumnLayout {
             visible: !!root.mode
             text: "Live transcription · "+(backend.preference("ai.transcription","whisper")==="openai"?"OpenAI API":"Local Whisper")
                 +"    /    Live answers · "+backend.preference("ai.refinement","off")
-                +"    /    History · Encrypted text on this device. Audio stays in memory until processed or discarded."
+                +"    /    History · Encrypted text on this device. Audio stays in memory until processed or discarded. Debriefs are local unless you approve sharing this call."
         }
         CheckBox {
             id: permission

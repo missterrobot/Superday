@@ -149,10 +149,10 @@ Flickable {
                 readonly property var next: root.pending[0] || ({})
                 onActivated: root.reviewDue()
                 Caption {
-                    text: (parent.parent.next.due <= root.now ? "DUE NOW" : "FOLLOW-UP") + "    ·    " + root.stamp(parent.parent.next.due)
+                    text: (!parent.parent.next.due ? "OPEN TASK" : parent.parent.next.due <= root.now ? "DUE NOW" : "FOLLOW-UP") + "    ·    " + root.stamp(parent.parent.next.due)
                     color: Theme.accent
                 }
-                Title { text: "Review thank-you  ·  " + (parent.parent.next.company || parent.parent.next.title || "Interview") + (root.pending.length>1 ? "   +" + (root.pending.length-1) : "") }
+                Title { text: (parent.parent.next.key ? (parent.parent.next.owner+"  ·  "+parent.parent.next.text+"  ·  ") : "Review thank-you  ·  ") + (parent.parent.next.company || parent.parent.next.title || "Interview") + (root.pending.length>1 ? "   +" + (root.pending.length-1) : "") }
             }
             Tile {
                 visible: root.upcoming.length>0
@@ -412,6 +412,8 @@ Flickable {
                             Title { text: m.round+"   ·   "+m.status }
                             Caption { text: root.stamp(m.started || m.scheduled || m.ended)+(m.ended && m.started ? "   –   "+root.stamp(m.ended):"")+(m.zone?"   ·   "+m.zone:"") }
                             Caption { visible: !!text; text: m.secured && !root.dataView.unlocked ? "Private details locked" : root.people(m); color: Theme.accent }
+                            Caption { visible: !!text; text: m.takeaway ? "SAVED TAKEAWAY" : ""; color: Theme.live; font.pixelSize: 11 }
+                            Caption { visible: !!text; text: m.takeaway||""; color: Theme.text; font.pixelSize: 14 }
                             Caption { visible: !!text; text: m.notes||""; color: Theme.text; font.pixelSize: 13 }
                             Repeater {
                                 model: meetingCard.m.sessions || []
@@ -444,6 +446,13 @@ Flickable {
                             }
                             Strip {
                                 visible: !backend.sessionOpen && ["Scheduled","Interrupted","Completed"].includes(meetingCard.m.status)
+                                Action {
+                                    text: backend.history.finishing ? "Finishing transcript…" : "Debrief"
+                                    visible: meetingCard.past
+                                    enabled: root.dataView.unlocked && !backend.history.finishing
+                                    prominent: true
+                                    onClicked: recap.show(meetingCard.m)
+                                }
                                 Action { text: meetingCard.m.status==="Scheduled"?"Set up live":"Resume call"; visible: !root.current.archived; onClicked: root.tracker.prepareSession(meetingCard.m.id) }
                                 Action { text: "Edit details"; visible: meetingCard.m.status!=="Interrupted"; enabled: !meetingCard.m.secured || root.dataView.unlocked; onClicked: dialogs.meeting(meetingCard.m,meetingCard.past) }
                                 Action { text: meetingCard.past ? "Set follow-up time" : "Mark completed"; onClicked: dialogs.complete(meetingCard.m) }
@@ -468,17 +477,24 @@ Flickable {
                     Layout.fillWidth: true
                     spacing: 17
                     Caption { text: "Thank-yous are due three hours after the call ends. Copy a draft and send it in your email app. Superday only reminds you while it is open." }
-                    Caption { visible: !root.mine.length; text: "No thank-yous yet. Past calls are logged without a reminder." }
+                    Caption { visible: !root.mine.length; text: "No follow-ups yet. Accepted debrief tasks appear here." }
                     Repeater {
                         model: root.mine
                         Panel {
                             id: taskRow
                             required property var modelData
                             readonly property var t: modelData
-                            Title { text: (t.name||"Confirm interviewer")+"  ·  "+t.round }
-                            Caption { text: (t.state==="Pending" ? (t.due<=root.now?"Due now · ":"Due · ")+root.stamp(t.due):t.state)+(t.email?"   ·   "+t.email:""); color: t.state==="Pending"?Theme.accent:Theme.good }
+                            Title { text: (t.key ? t.owner+"  ·  "+t.text : t.name||"Confirm interviewer")+"  ·  "+t.round }
+                            Caption { text: (t.state==="Pending" ? (!t.due?"No reminder":(t.due<=root.now?"Due now · ":"Due · ")+root.stamp(t.due)):t.state)+(t.email?"   ·   "+t.email:""); color: t.state==="Pending"?Theme.accent:Theme.good }
                             Strip {
-                                visible: taskRow.t.state==="Pending"
+                                visible: !!taskRow.t.key
+                                Action { text: "Open debrief"; onClicked: recap.show(root.meetingFor(taskRow.t.interview_id)) }
+                                Action { text: "Complete"; visible: taskRow.t.state==="Pending"; onClicked: backend.debrief.updateTask(taskRow.t.interview_id,taskRow.t.key,"complete") }
+                                Action { text: "Remind in 1 hour"; visible: taskRow.t.state==="Pending"; onClicked: backend.debrief.updateTask(taskRow.t.interview_id,taskRow.t.key,"snooze") }
+                                Action { text: "Skip"; visible: taskRow.t.state==="Pending"; onClicked: backend.debrief.updateTask(taskRow.t.interview_id,taskRow.t.key,"skip") }
+                            }
+                            Strip {
+                                visible: !taskRow.t.key && taskRow.t.state==="Pending"
                                 Action { text: "Review thank-you"; prominent: true; enabled: !taskRow.t.secured || root.dataView.unlocked; onClicked: dialogs.draft(taskRow.t) }
                                 Action { text: "Snooze 1 hour"; onClicked: root.tracker.updateTask(taskRow.t.id,"Pending",Math.floor(Date.now()/1000)+3600) }
                                 Action { text: "Sent elsewhere"; onClicked: root.tracker.updateTask(taskRow.t.id,"Sent elsewhere",0) }
@@ -490,6 +506,7 @@ Flickable {
             }
         }
     }
+    DebriefDialog { id: recap; onShowSource: (session,segment) => transcript.show(session,segment) }
     TranscriptDialog { id: transcript }
     TrackerDialogs { id: dialogs; dashboard: root }
 }

@@ -1,6 +1,8 @@
 add_library(superday_core STATIC
     persistence/Database.cpp
     persistence/TrackerStore.cpp
+    persistence/DebriefStore.cpp
+    debrief/Debrief.cpp
     persistence/TranscriptStore.cpp
     security/InterviewVault.cpp
     documents/ZipArchive.cpp
@@ -38,6 +40,7 @@ endif()
 target_link_libraries(superday_core
     PUBLIC
         Qt6::Core
+        Qt6::Gui
         Qt6::Sql
         Qt6::Network
         Qt6::WebSockets
@@ -74,6 +77,7 @@ qt_add_executable(superday
     app/BackendNotes.cpp
     app/Development.cpp
     app/OpportunityTracker.cpp
+    app/DebriefController.cpp
     app/SpeechHistory.cpp
     transcription/TranscriptWriter.cpp
     audio/WhisperEngine.cpp
@@ -129,6 +133,7 @@ set_source_files_properties(
 set_source_files_properties(../qml/OpportunityDashboard.qml PROPERTIES QT_RESOURCE_ALIAS OpportunityDashboard.qml)
 set_source_files_properties(../qml/TrackerDialogs.qml PROPERTIES QT_RESOURCE_ALIAS TrackerDialogs.qml)
 set_source_files_properties(../qml/TranscriptCapture.qml PROPERTIES QT_RESOURCE_ALIAS TranscriptCapture.qml)
+set_source_files_properties(../qml/DebriefDialog.qml PROPERTIES QT_RESOURCE_ALIAS DebriefDialog.qml)
 set_source_files_properties(../qml/TranscriptDialog.qml PROPERTIES QT_RESOURCE_ALIAS TranscriptDialog.qml)
 qt_add_qml_module(superday
     URI Superday
@@ -136,6 +141,7 @@ qt_add_qml_module(superday
     NO_CACHEGEN
     QML_FILES
         ../qml/Main.qml
+        ../qml/DebriefDialog.qml
         ../qml/TranscriptDialog.qml
         ../qml/TranscriptCapture.qml
         ../qml/OpportunityDashboard.qml

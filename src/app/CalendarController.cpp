@@ -1,10 +1,12 @@
 #include "app/CalendarController.h"
 #include "app/Backend.h"
+#include "calendar/ThankYou.h"
 #include "platform/common/InterviewKey.h"
 #include <QDesktopServices>
 #include <QFile>
 #include <QJsonDocument>
 #include <QStandardPaths>
+#include <QUuid>
 namespace ic
 {
 CalendarController::CalendarController(Backend *owner) : QObject(owner), b(owner) {}
@@ -28,6 +30,13 @@ void CalendarController::initialize()
             [this](const QString &s, bool reconnect)
             {
                 reconnect_ |= reconnect;
+                // Only preflight failures use this signal. Once submitted, mailResult
+                // distinguishes a definitive rejection from an uncertain outcome.
+                if (sending_)
+                {
+                    completeMail({}, false, s);
+                    return;
+                }
                 if (posting_)
                 {
                     posting_ = 0;
@@ -43,12 +52,14 @@ void CalendarController::initialize()
                 saveAccount(account);
                 if (operation_ == "login")
                 {
-                    setState(canCreate() ? "Connected. You can now add events to your primary calendar."
+                    setState(canSend() ? "Gmail sending enabled. Review each message before sending."
+                             : canCreate() ? "Connected. You can now add events to your primary calendar."
                                          : "Connected. You can now choose an interview from your primary calendar.");
                     autoCheck_ = true;
                     workspace();
                 }
             });
+    connect(&client_, &CalendarClient::mailResult, this, &CalendarController::completeMail);
     connect(&client_, &CalendarClient::created, this, [this](const QVariantMap &event) {
         const auto key = posting_;
         posting_ = 0;
@@ -128,16 +139,26 @@ void CalendarController::clearResults()
 void CalendarController::cancel()
 {
     ++serial_;
+    discardMailReview();
+    const auto interrupted = sending_;
+    sending_ = 0;
+    attempt_.clear();
     if (posting_)
         b->setStatus("Saved locally. Google confirmation interrupted. Check Calendar before retrying.");
     posting_ = 0;
     client_.cancel();
     clearResults();
     setState({});
+    if (interrupted)
+    {
+        const QString message = "Send interrupted. Check Gmail Sent before trying again.";
+        b->setStatus(message);
+        emit mailFinished(interrupted, message, false, true);
+    }
 }
 void CalendarController::beforeLive()
 {
-    if (busy() || !events_.isEmpty() || !selection_.isEmpty())
+    if (busy() || !review_.isEmpty() || !events_.isEmpty() || !selection_.isEmpty())
         cancel();
 }
 bool CalendarController::usable() const
@@ -194,7 +215,7 @@ void CalendarController::workspace()
         QTimer::singleShot(0, this,
                            [this, profile]
                            {
-                               if (usable() && profile == profile_ && !busy() && selection_.isEmpty() &&
+                               if (usable() && profile == profile_ && !busy() && review_.isEmpty() && selection_.isEmpty() &&
                                    events_.isEmpty())
                                    refresh();
                            });
@@ -267,15 +288,16 @@ void CalendarController::disconnectCalendar(bool revoke)
     setState("Revoking Google access…", "revoke");
     client_.revoke();
 }
-void CalendarController::signIn(bool write)
+void CalendarController::signIn(bool write, bool gmail)
 {
     if (!usable() || busy())
         return;
+    discardMailReview();
     clearResults();
     if (client_.connected())
     {
         setState("Complete sign-in in your browser.", "login");
-        client_.authorize(credentials_, write);
+        client_.authorize(credentials_, write, gmail);
         return;
     }
     if (saved())
@@ -290,7 +312,7 @@ void CalendarController::signIn(bool write)
                     QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
                     "Google desktop client",
                     {"*.json"}},
-                   [this, serial, write](const QList<QUrl> &urls, const QString &error)
+                   [this, serial, write, gmail](const QList<QUrl> &urls, const QString &error)
                    {
                        if (serial != serial_ || !usable())
                            return;
@@ -312,8 +334,96 @@ void CalendarController::signIn(bool write)
                            return;
                        }
                        setState("Complete Google sign-in in your browser.", "login");
-                       client_.authorize(cfg, write);
+                       client_.authorize(cfg, write, gmail);
                    });
+}
+QVariantMap CalendarController::reviewMail(qint64 id, const QString &to, const QString &subject, const QString &body)
+{
+    discardMailReview();
+    if (!ready() || !canSend() || !app_) {
+        setState("Connect Gmail and unlock interview storage before reviewing.", operation_);
+        return {};
+    }
+    QVariantMap mail{{"id", id}, {"from", email()}, {"to", to.trimmed()}, {"subject", subject.trimmed()},
+                     {"body", body}, {"attempt", QUuid::createUuid().toString(QUuid::Id128)}};
+    const auto error = ThankYou::validate(mail);
+    if (!error.isEmpty()) {
+        setState(error);
+        return {};
+    }
+    if (!b->tracker_.saveDraft(id, mail["subject"].toString(), body, false, mail["to"].toString())) {
+        setState(b->status());
+        return {};
+    }
+    review_ = mail;
+    review_["account"] = client_.subject();
+    review_["profile"] = profile_;
+    review_["app"] = app_;
+    review_["expires"] = QDateTime::currentSecsSinceEpoch() + 600;
+    return mail;
+}
+void CalendarController::discardMailReview()
+{
+    review_.clear();
+}
+bool CalendarController::sendReviewed(const QString &attempt)
+{
+    if (busy())
+        return false;
+    const auto mail = review_;
+    discardMailReview();
+    if (attempt.isEmpty() || mail["attempt"] != attempt || mail["profile"] != profile_ || mail["app"] != app_ ||
+        mail["expires"].toLongLong() <= QDateTime::currentSecsSinceEpoch() || mail["account"] != client_.subject() ||
+        mail["from"] != email() || !canSend() || !ready()) {
+        setState("Review the saved message again before sending.");
+        return false;
+    }
+    try {
+        store().reserveMail(profile_, app_, mail);
+        sending_ = mail["id"].toLongLong();
+        attempt_ = attempt;
+        setState("Sending with Gmail…", "send");
+        b->tracker_.refresh();
+        client_.sendMail(mail);
+        return true;
+    } catch (const TrackerError &e) {
+        setState(e.message);
+        return false;
+    }
+}
+void CalendarController::completeMail(const QString &messageId, bool uncertain, const QString &error)
+{
+    if (!sending_)
+        return;
+    const auto id = sending_;
+    QString message = messageId.isEmpty() ? error : "Gmail accepted the message.";
+    try {
+        if (!uncertain)
+            store().finishMail(profile_, id, attempt_, messageId);
+    } catch (const TrackerError &) {
+        uncertain = true;
+        message = "Could not save a receipt. Check Gmail Sent before trying again.";
+    }
+    sending_ = 0;
+    attempt_.clear();
+    setState(message);
+    b->tracker_.refresh();
+    b->setStatus(message);
+    emit mailFinished(id, message, !messageId.isEmpty() && !uncertain, uncertain);
+}
+bool CalendarController::resolveMail(qint64 id, bool wasSent)
+{
+    if (!usable() || busy())
+        return false;
+    try {
+        store().resolveMail(profile_, app_, id, wasSent);
+        b->tracker_.refresh();
+        b->setStatus(wasSent ? "Marked sent after checking Gmail." : "Draft reopened. No email sent.");
+        return true;
+    } catch (const TrackerError &e) {
+        setState(e.message);
+        return false;
+    }
 }
 void CalendarController::publish(qint64 key)
 {

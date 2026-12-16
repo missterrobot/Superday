@@ -439,7 +439,7 @@ ColumnLayout {
                                 color: taskCard.t.due && taskCard.t.due <= month.now ? Theme.accent : Theme.muted
                             }
                             ButtonSmall {
-                                text: taskCard.t.kind ? "Review reminder" : taskCard.t.key ? "Open debrief" : "Review thank-you"
+                                text: taskCard.t.kind ? "Review reminder" : taskCard.t.key ? "Open debrief" : taskCard.t.state==="Check Gmail" ? "Check send status" : "Review thank-you"
                                 enabled: !backend.sessionOpen
                                 onClicked: month.openTask(taskCard.t)
                             }
@@ -519,11 +519,11 @@ ColumnLayout {
                                             Layout.topMargin: 6
                                             spacing: 6
                                             ButtonSmall {
-                                                text: card.standalone ? "Edit" : card.planned ? "Prepare" : card.done ? "Debrief" : "Details"
+                                                text: card.standalone ? "Edit" : card.planned ? "Prepare" : card.done ? "Review call" : "Details"
                                                 selected: card.planned
                                                 implicitHeight: 29
                                                 enabled: card.standalone || !card.done || !backend.history.finishing
-                                                onClicked: month.openRound(card.e,card.standalone ? "details" : card.planned ? "prepare" : card.done ? "debrief" : "details")
+                                                onClicked: month.openRound(card.e,card.standalone ? "details" : card.planned ? "prepare" : "details")
                                             }
                                             ButtonSmall {
                                                 visible: card.planned || card.done

@@ -1,6 +1,7 @@
 add_library(superday_core STATIC
     persistence/Database.cpp
     calendar/CalendarClient.cpp
+    calendar/ThankYou.cpp
     persistence/TrackerStore.cpp
     persistence/CalendarStore.cpp
     persistence/PlannerStore.cpp
@@ -141,6 +142,7 @@ set_source_files_properties(../qml/EventEditor.qml PROPERTIES QT_RESOURCE_ALIAS 
 set_source_files_properties(../qml/TrackerDialogs.qml PROPERTIES QT_RESOURCE_ALIAS TrackerDialogs.qml)
 set_source_files_properties(../qml/TranscriptCapture.qml PROPERTIES QT_RESOURCE_ALIAS TranscriptCapture.qml)
 set_source_files_properties(../qml/CalendarDialog.qml PROPERTIES QT_RESOURCE_ALIAS CalendarDialog.qml)
+set_source_files_properties(../qml/ThankYouDialog.qml PROPERTIES QT_RESOURCE_ALIAS ThankYouDialog.qml)
 set_source_files_properties(../qml/DebriefDialog.qml PROPERTIES QT_RESOURCE_ALIAS DebriefDialog.qml)
 set_source_files_properties(../qml/TranscriptDialog.qml PROPERTIES QT_RESOURCE_ALIAS TranscriptDialog.qml)
 qt_add_qml_module(superday
@@ -153,6 +155,7 @@ qt_add_qml_module(superday
         ../qml/InterviewRoles.qml
         ../qml/EventEditor.qml
         ../qml/CalendarDialog.qml
+        ../qml/ThankYouDialog.qml
         ../qml/DebriefDialog.qml
         ../qml/TranscriptDialog.qml
         ../qml/TranscriptCapture.qml

@@ -95,7 +95,7 @@ Dialog {
                 spacing: 6
                 Heading { font.pixelSize: 21; text: panel.choice.id ? "Confirm interview" : "Google Calendar" }
                 Copy {
-                    text: [backend.profileName, panel.service.email, panel.service.canCreate ? "Read + create" : "Read-only"].filter(Boolean).join("    ·    ")
+                    text: [backend.profileName, panel.service.email, panel.service.canCreate ? "Calendar read + create" : "Calendar read-only", panel.service.canSend ? "Gmail send" : ""].filter(Boolean).join("    ·    ")
                     color: panel.linked ? Theme.good : Theme.muted
                 }
             }
@@ -142,6 +142,17 @@ Dialog {
                     }
                 }
                 Copy { text: "Superday tries to save your connection in the system keyring. While the Google project is in Testing, expect to reconnect after seven days." }
+                Rule {}
+                Heading { text:"Thank-you emails" }
+                Copy { text:panel.service.canSend ? "Sending is enabled. Superday only sends after you review the email and click Send via Gmail."
+                    : "Optional Gmail send-only access lets you send a reviewed thank-you without giving Superday inbox access. Drafts stay local. Enable the Gmail API in your existing Google project first." }
+                Flow {
+                    visible: !panel.service.canSend && !panel.confirming
+                    Layout.fillWidth:true; spacing:8; enabled:!panel.service.busy
+                    Action { text:"Gmail API  ↗"; onClicked:Qt.openUrlExternally("https://console.cloud.google.com/apis/library/gmail.googleapis.com") }
+                    Action { text:"Enable Gmail"; onClicked:panel.service.signIn(panel.service.canCreate,true) }
+                }
+                Rule {}
                 Action {
                     visible: panel.linked && !panel.service.canCreate && !panel.confirming
                     enabled: !panel.service.busy
@@ -172,7 +183,7 @@ Dialog {
                 }
                 Copy {
                     visible: panel.confirming
-                    text: "Disconnecting removes this profile’s saved Google sign-in. Linked interviews stay on this device. Revoking also removes this app’s Google access for the account on other devices."
+                    text: "Disconnecting removes this profile’s saved Calendar and Gmail sign-in. Linked interviews stay on this device. Revoking also removes this app’s Google access for the account on other devices."
                 }
                 Flow {
                     visible: panel.confirming

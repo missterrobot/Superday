@@ -14,6 +14,8 @@ class CalendarController final : public QObject
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool reconnect READ reconnect NOTIFY changed)
     Q_PROPERTY(bool canCreate READ canCreate NOTIFY changed)
+    Q_PROPERTY(bool canSend READ canSend NOTIFY changed)
+    Q_PROPERTY(qint64 sending READ sending NOTIFY changed)
     Q_PROPERTY(bool saved READ saved NOTIFY changed)
     Q_PROPERTY(QVariantList events READ events NOTIFY resultsChanged)
     Q_PROPERTY(QVariantMap selection READ selection NOTIFY resultsChanged)
@@ -28,10 +30,16 @@ class CalendarController final : public QObject
     bool busy() const { return !operation_.isEmpty(); }
     bool reconnect() const { return reconnect_; }
     bool canCreate() const { return client_.canCreate() && !reconnect_; }
+    bool canSend() const { return client_.canSend() && !reconnect_; }
+    qint64 sending() const { return sending_; }
     bool saved() const { return !slot_.isEmpty(); }
     QVariantList events() const { return events_; }
     QVariantMap selection() const { return selection_; }
-    Q_INVOKABLE void signIn(bool write = false);
+    Q_INVOKABLE void signIn(bool write = false, bool gmail = false);
+    Q_INVOKABLE QVariantMap reviewMail(qint64 id, const QString &to, const QString &subject, const QString &body);
+    Q_INVOKABLE void discardMailReview();
+    Q_INVOKABLE bool sendReviewed(const QString &attempt);
+    Q_INVOKABLE bool resolveMail(qint64 id, bool wasSent);
     Q_INVOKABLE void publish(qint64 key);
     Q_INVOKABLE void disconnectCalendar(bool revoke);
     Q_INVOKABLE void browse();
@@ -44,12 +52,17 @@ class CalendarController final : public QObject
   signals:
     void changed();
     void resultsChanged();
+    void mailFinished(qint64 id, const QString &message, bool accepted, bool uncertain);
 
   private:
     Backend *b;
     CalendarClient client_;
     QJsonObject credentials_;
     qint64 profile_ = 0, app_ = 0, posting_ = 0;
+    qint64 sending_ = 0;
+    QVariantMap review_;
+    QString attempt_;
+    void completeMail(const QString &messageId, bool uncertain, const QString &error);
     QString slot_, operation_, status_, warning_;
     QVariantList events_;
     QVariantMap selection_;

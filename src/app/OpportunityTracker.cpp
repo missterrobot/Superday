@@ -1,5 +1,6 @@
 #include "app/OpportunityTracker.h"
 #include "app/Backend.h"
+#include "calendar/ThankYou.h"
 #include "conversation/TalkTrackTemplates.h"
 #include "security/Redaction.h"
 #include "platform/common/PlatformInfo.h"
@@ -123,17 +124,14 @@ void OpportunityTracker::refresh()
             auto tasks = store_.tasks(profile);
             for (auto &value : tasks) {
                 auto t = value.toMap();
-                const auto first = t["name"].toString().section(' ', 0, 0);
-                const auto role = t["title"].toString().trimmed(), company = t["company"].toString().trimmed();
-                const auto about = role.isEmpty() ? QString("the role") : QString("the %1 role").arg(role);
+                t.remove("attempt");
+                t.remove("gmailId");
+                t["to"] = t.value("draftTo", t.value("email"));
+                t["savedDraft"] = !t["body"].toString().isEmpty();
                 if (t["subject"].toString().isEmpty())
                     t["subject"] = "Thank you for your time";
                 if (t["body"].toString().isEmpty())
-                    t["body"] = QString("%1,\n\nThank you for taking the time to speak with me about %2%3. "
-                                        "I enjoyed learning more about the team and would welcome the chance to "
-                                        "continue the conversation.\n\nBest,\n%4")
-                                    .arg(first.isEmpty() ? QString("Hello") : "Hi " + first, about,
-                                         company.isEmpty() ? QString() : " at " + company, b->profileName());
+                    t["body"] = ThankYou::body(t, b->profileName());
                 value = t;
             }
             tasks.append(store_.commitments(profile));
@@ -502,12 +500,35 @@ bool OpportunityTracker::updateTask(qint64 id, const QString &state, qint64 due)
     return run([&] { store_.changeTask(b->profileId_, id, state, due); });
 }
 
-bool OpportunityTracker::saveDraft(qint64 id, const QString &subject, const QString &body, bool copy)
+QVariantList OpportunityTracker::thankYouTopics(qint64 meeting)
+{
+    QVariantList result;
+    run([&] {
+        ensure(!b->sessionOpen() && store_.vault.unlocked(), "Unlock interview storage to see topics.");
+        const auto input = store_.evidence(b->profileId_, app_, meeting);
+        const auto recap = store_.debrief(b->profileId_, app_, meeting, input);
+        result = ThankYou::topics(recap["takeaway"].toString(), input.lines);
+    }, false);
+    return result;
+}
+
+QString OpportunityTracker::thankYouBody(qint64 id, const QString &topic)
+{
+    for (const auto &v : view_.value("tasks").toList()) {
+        const auto task = v.toMap();
+        if (task["id"] == id && task["app_id"] == app_ && task["state"] == "Pending" && !task.contains("key"))
+            return ThankYou::body(task, b->profileName(), topic);
+    }
+    return {};
+}
+
+bool OpportunityTracker::saveDraft(qint64 id, const QString &subject, const QString &body, bool copy, const QString &to)
 {
     return run([&] {
+        ensure(!b->sessionOpen() && !thankYouBody(id, {}).isEmpty(), "Reopen this pending thank-you.");
         requirePrivate();
         ensure(!subject.trimmed().isEmpty() && !body.trimmed().isEmpty(), "Enter a subject and message.");
-        store_.changeDraft(b->profileId_, id, subject, body);
+        store_.changeDraft(b->profileId_, id, subject, body, to.isNull() ? QStringLiteral("") : to);
         if (copy)
             QGuiApplication::clipboard()->setText(body);
         b->setStatus(copy ? "Body copied. No email sent." : "Draft saved locally.");

@@ -1,5 +1,6 @@
 #include "ai/ChatGptAuth.h"
 #include "calendar/CalendarClient.h"
+#include "calendar/ThankYou.h"
 #include "CalendarFixture.h"
 #include "ai/OllamaClient.h"
 #include "audio/AudioConvert.h"
@@ -43,6 +44,9 @@ private slots:
     void retrievalAndApproval();
     void stabilizerHysteresis();
     void calendarSignIn();
+    void thankYouMessages();
+    void gmailSend();
+    void gmailReceipts();
     void calendarReadOnly();
     void calendarCreate();
     void calendarQuickAdd();
@@ -1579,10 +1583,228 @@ void CoreTests::calendarSignIn()
     send(q, q.queryItemValue("state"));
     QTRY_COMPARE(authorized.size(), 2);
     QVERIFY(client.canCreate());
+    QVERIFY(!client.canSend());
+    client.authorize(fixture::credentials(), false, true);
+    q = QUrlQuery(browser.takeFirst().first().toUrl());
+    QCOMPARE(q.queryItemValue("scope", QUrl::FullyDecoded),
+             "openid email https://www.googleapis.com/auth/calendar.events.owned https://www.googleapis.com/auth/gmail.send");
+    network.queue(token);
+    send(q,q.queryItemValue("state"));
+    QTRY_COMPARE(failed.size(),3);
+    QVERIFY(client.canCreate() && !client.canSend());
+    client.authorize(fixture::credentials(), true, true);
+    q = QUrlQuery(browser.takeFirst().first().toUrl());
+    token["scope"]=token["scope"].toString()+" https://www.googleapis.com/auth/gmail.send";
+    network.queue(token);
+    network.queue(fixture::identity());
+    send(q,q.queryItemValue("state"));
+    QTRY_COMPARE(authorized.size(),3);
+    QVERIFY(client.canCreate() && client.canSend());
     client.authorize(config);
     client.cancel();
     QVERIFY(!client.email().isEmpty());
 }
+void CoreTests::thankYouMessages()
+{
+    using namespace ic::ThankYou;
+    const QVariantMap task{{"name","Sam Rivera"},{"company","Example Partners"},{"title","Associate"}};
+    const auto choices = topics("We talked about sourcing opportunities.",
+        {QVariantMap{{"source","Zoom"},{"label","Speaker"},{"text","We discussed our investment process."}},
+         QVariantMap{{"source","Notes"},{"label","Notes"},{"text","Topic: a confidential case."}},
+         QVariantMap{{"source","Notes"},{"label","Notes"},{"text","We discussed sourcing opportunities."}}});
+    QCOMPARE(choices.size(),2);
+    QCOMPARE(choices.first().toMap()["source"],"Saved takeaway");
+    QCOMPARE(choices.last().toMap()["topic"],"our investment process");
+    QVERIFY(topics("Nothing specific.", {}).isEmpty());
+    const auto text = body(task, "Candidate", "sourcing opportunities");
+    QVERIFY(text.startsWith("Hi Sam,") && text.contains("sourcing opportunities") && text.endsWith("Candidate"));
+    QVariantMap mail{{"from","me@example.org"},{"to","candidate+one@example.org"},
+                     {"subject","Thank you — "+QString("é語").repeated(40)}, {"body","Hi Sam,\n\nI’m grateful.\nZoë"},
+                     {"notes","private information"},{"cc","hidden@example.org"}};
+    auto json = message(mail);
+    QCOMPARE(json.size(),1);
+    const auto encoded = json["raw"].toString().toLatin1();
+    QVERIFY(!encoded.contains('+') && !encoded.contains('/') && !encoded.contains('='));
+    auto raw = QByteArray::fromBase64(encoded, QByteArray::Base64UrlEncoding);
+    QVERIFY(raw.contains("From: me@example.org\r\nTo: candidate+one@example.org\r\nSubject: "));
+    QVERIFY(!raw.contains("hidden@") && !raw.contains("private information"));
+    auto sub = raw.mid(raw.indexOf("Subject: ")+9);
+    sub.truncate(sub.indexOf("\r\nMIME-Version"));
+    QByteArray restored;
+    for (const auto &line : sub.split('\n')) {
+        const auto word = line.trimmed();
+        QVERIFY(word.size() <= 75 && word.startsWith("=?UTF-8?B?") && word.endsWith("?="));
+        const auto decoded = QByteArray::fromBase64(word.mid(10,word.size()-12));
+        QCOMPARE(QString::fromUtf8(decoded).toUtf8(),decoded);
+        restored += decoded;
+    }
+    QCOMPARE(QString::fromUtf8(restored),mail["subject"].toString());
+    QCOMPARE(QByteArray::fromBase64(raw.mid(raw.indexOf("\r\n\r\n")+4)),
+             mail["body"].toString().toUtf8().replace("\n","\r\n"));
+    for (const QString &bad : {"a@example.org,other@example.org","a@b","a@example.org\r\nBcc: bad@example.org",
+                               "A <a@example.org>", "a..b@example.org","a@ex..org",""}) {
+        auto invalid = mail;
+        invalid["to"] = bad;
+        QVERIFY(message(invalid).isEmpty());
+    }
+    mail["subject"]="Hello\nCc: bad@example.org";
+    QVERIFY(message(mail).isEmpty());
+}
+
+void CoreTests::gmailSend()
+{
+    fixture::Network network;
+    ic::CalendarClient client(&network);
+    auto account = fixture::credentials();
+    client.restore(account);
+    QSignalSpy finished(&client,&ic::CalendarClient::mailResult), failed(&client,&ic::CalendarClient::failed);
+    QVariantMap mail{{"account",client.subject()},{"from",client.email()},{"to","guest@example.org"},
+                     {"subject","Thank you"},{"body","Hello,\nThanks."}};
+    client.sendMail(mail);
+    QCOMPARE(failed.size(),1);
+    QVERIFY(network.calls.isEmpty());
+    account["gmailSend"]=true;
+    client.restore(account);
+    auto token = fixture::token();
+    token["scope"] = token["scope"].toString()+" https://www.googleapis.com/auth/gmail.send";
+    network.queue(token);
+    network.queue(fixture::identity());
+    network.queue({{"id","receipt"}});
+    client.sendMail(mail);
+    QTRY_COMPARE(finished.count(),1);
+    QCOMPARE(finished.first().first().toString(),"receipt");
+    QCOMPARE(network.calls.size(),3);
+    const auto req = network.calls.last();
+    QCOMPARE(req.method,QNetworkAccessManager::PostOperation);
+    QCOMPARE(req.request.url(),QUrl("https://gmail.googleapis.com/gmail/v1/users/me/messages/send?fields=id"));
+    QCOMPARE(req.request.rawHeader("Authorization"),"Bearer fictional-access");
+    QCOMPARE(req.request.rawHeader("Content-Type"),"application/json");
+    QCOMPARE(req.request.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt(),int(QNetworkRequest::ManualRedirectPolicy));
+    for (int code : {0,500,302,200,403,429}) {
+        const auto calls = network.calls.size();
+        const auto count = finished.count();
+        network.queue({},code);
+        client.sendMail(mail);
+        QTRY_COMPARE(finished.count(),count+1);
+        QCOMPARE(network.calls.size(),calls+1);
+        QCOMPARE(finished.last().at(1).toBool(),code!=403 && code!=429);
+        QVERIFY(finished.last().first().toString().isEmpty());
+    }
+    auto wrong = mail;
+    wrong["account"]="other";
+    client.sendMail(wrong);
+    QCOMPARE(failed.count(),2);
+    client.restore(account);
+    auto changed = fixture::identity();
+    changed["email"]="new@example.org";
+    network.queue(token);
+    network.queue(changed);
+    auto before = network.calls.size();
+    client.sendMail(mail);
+    QTRY_COMPARE(failed.size(),3);
+    QCOMPARE(network.calls.size(),before+2);
+    client.restore(account);
+    network.queue(fixture::token());
+    network.queue(fixture::identity());
+    client.sendMail(mail);
+    QTRY_COMPARE(failed.size(),4);
+    QVERIFY(!client.canSend() && client.connected());
+    QCOMPARE(network.calls.size(),before+4);
+    client.restore(account);
+    network.queue(token);
+    network.queue(fixture::identity());
+    network.holdIdentity=true;
+    client.sendMail(mail);
+    QTRY_COMPARE(network.calls.size(),before+6);
+    client.cancel();
+    QCoreApplication::processEvents();
+    QCOMPARE(network.calls.size(),before+6);
+}
+
+void CoreTests::gmailReceipts()
+{
+    QTemporaryDir folder;
+    const auto file = folder.filePath("mail.sqlite");
+    const auto pass = QString("test only long enough");
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    qint64 profile, other, app, id, second, meeting;
+    QVariantMap mail{{"to","edited@example.org"},{"from","myaddress@example.org"},{"subject","Private email subject"},
+                     {"body","Personal draft body"},{"attempt","one-use-attempt"}};
+    const QVariantList people{QVariantMap{{"name","Alex"},{"email","original@example.org"}},
+                              QVariantMap{{"name","Jon"},{"email","other@example.org"}}};
+    QVariantMap details{{"people",people},{"when",now-10},{"round","Round 1"},{"status","Completed"}};
+    {
+        ic::Database db(file);
+        ic::TrackerStore store(db);
+        profile=db.createProfile("Candidate");
+        other=db.createProfile("Other");
+        app=store.track(profile,db.insertJob({},"Company","Role",{},{},{},"Job",{}));
+        QVERIFY(store.vault.usePassphrase(pass));
+        meeting=store.saveMeeting(profile,app,details);
+        store.setMeetingState(profile,app,meeting,"Completed",now-10);
+        const auto tasks=store.tasks(profile);
+        QCOMPARE(tasks.size(),2);
+        id=tasks.first().toMap()["id"].toLongLong();
+        second=tasks.last().toMap()["id"].toLongLong();
+        mail["id"]=id;
+        store.changeDraft(profile,id,mail["subject"].toString(),mail["body"].toString(),mail["to"].toString());
+        QVERIFY_EXCEPTION_THROWN(store.reserveMail(other,app,mail),ic::TrackerError);
+        auto stale=mail;
+        stale["body"]="changed";
+        QVERIFY_EXCEPTION_THROWN(store.reserveMail(profile,app,stale),ic::TrackerError);
+        store.reserveMail(profile,app,mail);
+        QVERIFY_EXCEPTION_THROWN(store.reserveMail(profile,app,mail),ic::TrackerError);
+        QVERIFY_EXCEPTION_THROWN(store.changeTask(profile,id,"Pending",now+500),ic::TrackerError);
+        QVERIFY_EXCEPTION_THROWN(store.changeDraft(profile,id,"Other","Text"),ic::TrackerError);
+        QVERIFY_EXCEPTION_THROWN(store.finishMail(profile,id,"stale","id"),ic::TrackerError);
+    }
+    {
+        ic::Database db(file);
+        ic::TrackerStore store(db);
+        QVERIFY(store.vault.usePassphrase(pass));
+        auto tasks=store.tasks(profile);
+        QCOMPARE(tasks.first().toMap()["state"],"Check Gmail");
+        QCOMPARE(tasks.first().toMap()["draftTo"],mail["to"]);
+        QCOMPARE(tasks.first().toMap()["email"],"original@example.org");
+        QCOMPARE(tasks.last().toMap()["state"],"Pending");
+        QVERIFY_EXCEPTION_THROWN(store.resolveMail(other,app,id,false),ic::TrackerError);
+        store.resolveMail(profile,app,id,false);
+        store.reserveMail(profile,app,mail);
+        store.finishMail(profile,id,"one-use-attempt",{});
+        QCOMPARE(store.tasks(profile).first().toMap()["state"],"Pending");
+        mail["attempt"]="second-attempt";
+        store.reserveMail(profile,app,mail);
+        store.finishMail(profile,id,"second-attempt","private-receipt");
+        details["id"]=meeting;
+        details["notes"]="Edited after sending.";
+        store.saveMeeting(profile,app,details);
+        store.setMeetingState(profile,app,meeting,"Completed",now);
+        tasks=store.tasks(profile);
+        QCOMPARE(tasks.first().toMap()["state"],"Sent via Gmail");
+        QCOMPARE(tasks.first().toMap()["gmailId"],"private-receipt");
+        QCOMPARE(tasks.first().toMap()["body"],mail["body"]);
+        const auto contact = store.meetings(profile,app).first().toMap()["people"].toList().first().toMap();
+        QCOMPARE(contact["email"],"original@example.org");
+        QVERIFY(!contact.contains("draftTo") && !contact.contains("body") && !contact.contains("gmailId"));
+        QVERIFY_EXCEPTION_THROWN(store.reserveMail(profile,app,mail),ic::TrackerError);
+        QVERIFY_EXCEPTION_THROWN(store.changeTask(profile,id,"Skipped"),ic::TrackerError);
+        mail["id"]=second;
+        store.changeDraft(profile,second,mail["subject"].toString(),mail["body"].toString(),mail["to"].toString());
+        QVERIFY_EXCEPTION_THROWN(store.reserveMail(profile,app,mail),ic::TrackerError);
+        mail["to"]="other@example.org";
+        store.changeDraft(profile,second,mail["subject"].toString(),mail["body"].toString(),mail["to"].toString());
+        store.reserveMail(profile,app,mail);
+        store.resolveMail(profile,app,second,true);
+        QCOMPARE(store.tasks(profile).last().toMap()["state"],"Sent via Gmail");
+    }
+    QFile bytes(file);
+    QVERIFY(bytes.open(QIODevice::ReadOnly));
+    const auto raw=bytes.readAll();
+    for (const auto &value: {"edited@example.org","myaddress@example.org","private-receipt","Personal draft body",
+                             "Private email subject","one-use-attempt"})
+        QVERIFY(!raw.contains(value));
+}
+
 void CoreTests::calendarCreate()
 {
     fixture::Network network;

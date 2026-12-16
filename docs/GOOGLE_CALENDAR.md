@@ -1,4 +1,4 @@
-# Use Superday with Google Calendar
+# Use Superday with Google Calendar and Gmail
 
 In **Workspace → Overview**, click a date or **+ Event**. Superday can keep events on this device, import an interview from your primary Google Calendar or create a private event there. You can use the local calendar with just a candidate profile.
 
@@ -37,7 +37,20 @@ A Google Cloud project gives Google a name and identity to show when you sign in
 
 **Workspace → Overview** shows the current profile's saved interviews and other calendar entries. Other Google events stay out of the month view. Click a round to open it, an empty date to add an event, or **+ more** on a busy day to see all its rounds. To add another event on an occupied date, hover over the date and use **+**.
 
-The agenda puts the next event and the most recently completed event first. Use **Prepare** or **Set up live** for the upcoming round, **Debrief** or **Edit notes** for a completed call, and **Follow-ups** or **Reminders** to review pending tasks. On narrow windows the agenda sits below the grid.
+The agenda puts the next event and the most recently completed event first. Use **Prepare** or **Set up live** for the upcoming round, **Review call** for a completed interview, and **Follow-ups** or **Reminders** to review pending tasks. On narrow windows the agenda sits below the grid.
+
+## Review a call and write a thank-you
+
+1. Select a completed interview or **Review call**. The review brings together notes, your saved takeaway, transcript links when available, **Debrief**, accepted next steps and the next round for this opportunity.
+2. Ending a linked interview schedules a local reminder per interviewer three hours after the call. For a past entry, choose **Set follow-up time** and confirm the actual end to start reminders. The app checks reminders while open and shows overdue items when you return. You can snooze for an hour, skip or mark a message **Sent elsewhere**.
+3. Choose **Review thank-you**. Edit the address, subject and message for this interviewer. An address change here only affects this draft. **Personalize** lets you type one detail or choose a phrase found locally in the takeaway, notes or transcript. Check the wording and remove anything private. Suggestions can miss topics. **Save draft** keeps the message encrypted locally. **Save and copy body** also places the text on the system clipboard.
+
+## Enable optional Gmail sending
+
+1. In the same Google Cloud project you use for Calendar, enable the [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com). In [Google Auth Platform → Data Access](https://console.cloud.google.com/auth/scopes), add `https://www.googleapis.com/auth/gmail.send` alongside the existing scopes. Keep your desktop client and test user. This [Gmail permission](https://developers.google.com/workspace/gmail/api/auth/scopes) allows sending only. Superday cannot read your mail or access your Gmail drafts.
+2. Select **Workspace → Overview → Google Calendar** below the month, then **Enable Gmail**. You can also enable it from a thank-you. Review your account, Calendar permissions and the added send permission in the browser. Connecting the account never sends a message.
+3. For a first test, use a fictional completed interview and your own address. Select **Review email**. Check the sending account, sole recipient, subject and full text. Only **Send via Gmail** submits the [plain-text message](https://developers.google.com/workspace/gmail/api/guides/sending). Each recipient requires a separate review. Going back to edit or waiting ten minutes requires a fresh review.
+4. **Sent via Gmail** records that Gmail accepted the message, or that you found it in Sent. Delivery and reads are not tracked. A clear rejection leaves the draft available to edit. An interrupted or unconfirmed send shows **Check Gmail** and blocks another attempt. Check the displayed account’s Sent folder yourself and allow time for it to sync. Confirm you found the email, or reopen the draft only if you are sure it was never sent.
 
 ## If Google says it hasn't verified the app
 
@@ -47,8 +60,8 @@ The sign-in window lasts five minutes. Once it expires, close the old browser ta
 
 ## What stays private
 
-- Google's [read-only permission](https://developers.google.com/workspace/calendar/api/auth) covers events on all calendars you own. Superday queries only the primary calendar. It requests your email to identify the account. The optional creation permission is requested separately. Superday does not send invitations, edit events, RSVP or access Gmail.
+- Google's [read-only permission](https://developers.google.com/workspace/calendar/api/auth) covers events on all calendars you own. Superday queries only the primary calendar. It requests your email to identify the account. Event creation and Gmail sending each require additional consent. Superday does not send invitations, edit events or RSVP.
 - Event titles stay in memory while browsing. Superday fetches contacts when you open an event. Only selected contacts and the link details enter encrypted interview storage. Interview round, time and status remain ordinary local scheduling fields. Calendar data is excluded from AI prompts.
 - Sign-in uses the [desktop browser flow](https://developers.google.com/identity/protocols/oauth2/native-app) with a temporary loopback listener. Superday uses the system credential store for the desktop client and refresh token. A warning tells you if the connection will last only for this session.
 - With this [Testing configuration](https://developers.google.com/identity/protocols/oauth2#expiration), Google expires the refresh token after seven days. Use **Google Calendar → Reconnect** for reading or **Enable Google event creation** for writing. To change accounts, use **Disconnect account** first. **Disconnect locally** keeps your interviews. **Revoke and disconnect** also withdraws Google access for that app and account, which can affect other devices.
-- Starting a live session cancels pending Calendar work. Closing Superday ends the app. There is no Calendar process running in the tray.
+- Starting a live session cancels pending Google work. Cancellation cannot recall an email already submitted. Closing Superday ends the app. There is no tray process.

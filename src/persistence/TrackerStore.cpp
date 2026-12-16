@@ -1,4 +1,5 @@
 #include "persistence/TrackerStore.h"
+#include "calendar/ThankYou.h"
 #include "conversation/TalkTrackTemplates.h"
 #include <QDateTime>
 #include <QJsonDocument>
@@ -251,8 +252,19 @@ QVariantList TrackerStore::meetings(qint64 profile, qint64 app) const
                 row["calendarUnavailable"] = true;
             }
         }
-        if (row["secured"].toBool() && vault.unlocked())
-            row.insert(privateData(id));
+        if (row["secured"].toBool() && vault.unlocked()) {
+            // Only the follow-up view needs mail details. Keep drafts and send
+            // receipts out of the contact list used by the interview editor.
+            const auto content = privateData(id);
+            QVariantList contacts;
+            for (const auto &v : content["people"].toList()) {
+                const auto person = v.toMap();
+                contacts.append(QVariantMap{{"name", person.value("name")}, {"email", person.value("email")},
+                                            {"role", person.value("role")}});
+            }
+            row["people"] = contacts;
+            row["notes"] = content.value("notes");
+        }
         if (vault.unlocked())
             row["takeaway"] = reviewData(id, false).value("takeaway");
         row["sessions"] =
@@ -351,9 +363,10 @@ qint64 TrackerStore::saveMeeting(qint64 profile, qint64 app, const QVariantMap &
                     require((before["name"].toString().isEmpty() || person["name"] == before["name"]) &&
                                 (before["email"].toString().isEmpty() || person["email"] == before["email"]),
                             "Keep existing recipients in order. Add new people at the end.");
-                person["subject"] = before["subject"];
-                person["body"] = before["body"];
-                people[i] = person;
+                // Keep the individual draft, recipient override and send receipt.
+                auto updated = before;
+                updated.insert(person);
+                people[i] = updated;
             }
             query("UPDATE interviews SET round=?, scheduled=CASE WHEN status='Scheduled' THEN ? ELSE scheduled END "
                   "WHERE id=?",
@@ -396,7 +409,7 @@ void TrackerStore::changeTask(qint64 profile, qint64 id, const QString &state, q
 {
     require(state == "Skipped" || state == "Sent elsewhere" || (state == "Pending" && due > 0), "Invalid reminder.");
     const auto changed =
-        query("UPDATE thank_yous SET state=?,due=CASE WHEN ?>0 THEN ? ELSE due END WHERE id=? "
+        query("UPDATE thank_yous SET state=?,due=CASE WHEN ?>0 THEN ? ELSE due END WHERE id=? AND state='Pending' "
               "AND interview_id IN (SELECT i.id FROM interviews i JOIN applications a ON a.id=i.app_id "
               "WHERE a.profile_id=? AND i.status='Completed')",
               {state, due, due, id, profile})
@@ -404,10 +417,11 @@ void TrackerStore::changeTask(qint64 profile, qint64 id, const QString &state, q
     require(changed == 1, "Reminder unavailable.");
 }
 
-void TrackerStore::changeDraft(qint64 profile, qint64 id, const QString &subject, const QString &body)
+void TrackerStore::changeDraft(qint64 profile, qint64 id, const QString &subject, const QString &body, const QString &to)
 {
     auto row = one("SELECT t.interview_id,t.recipient FROM thank_yous t JOIN interviews i ON i.id=t.interview_id "
-                   "JOIN applications a ON a.id=i.app_id WHERE t.id=? AND a.profile_id=? AND i.status='Completed'",
+                   "JOIN applications a ON a.id=i.app_id WHERE t.id=? AND a.profile_id=? AND i.status='Completed' "
+                   "AND t.state='Pending'",
                    {id, profile});
     auto meeting = row["interview_id"].toLongLong();
     auto content = privateData(meeting);
@@ -419,9 +433,83 @@ void TrackerStore::changeDraft(qint64 profile, qint64 id, const QString &subject
     auto person = people[index].toMap();
     person["subject"] = subject;
     person["body"] = body;
+    if (!to.isNull())
+        person["draftTo"] = to.trimmed();
     people[index] = person;
     content["people"] = people;
     savePrivate(meeting, content);
+}
+
+// The durable state is deliberately conservative. A crash after the request
+// leaves "Check Gmail" in place, never an automatically retryable draft.
+void TrackerStore::reserveMail(qint64 profile, qint64 app, const QVariantMap &review)
+{
+    transaction([&] {
+        require(ThankYou::validate(review).isEmpty() && !review["attempt"].toString().isEmpty(),
+                "Review the message again.");
+        const auto id = review["id"].toLongLong();
+        const auto row = one("SELECT t.interview_id,t.recipient FROM thank_yous t JOIN interviews i "
+                             "ON t.interview_id=i.id JOIN applications a ON i.app_id=a.id "
+                             "WHERE t.id=? AND a.profile_id=? AND i.app_id=? AND t.state='Pending' "
+                             "AND i.status='Completed'", {id, profile, app});
+        const auto meeting = row["interview_id"].toLongLong();
+        const auto index = row["recipient"].toInt();
+        auto data = privateData(meeting);
+        auto people = data["people"].toList();
+        auto person = people.value(index).toMap();
+        require(person["draftTo"] == review["to"] && person["subject"] == review["subject"] &&
+                person["body"] == review["body"], "The draft changed. Review it again.");
+        auto others = query("SELECT recipient FROM thank_yous WHERE interview_id=? AND id<>? "
+                            "AND state IN ('Sent via Gmail','Check Gmail','Sent elsewhere')", {meeting,id});
+        while (others.next()) {
+            const auto p = people.value(others.value(0).toInt()).toMap();
+            const auto address = p.value("draftTo", p.value("email")).toString();
+            require(address.compare(review["to"].toString(), Qt::CaseInsensitive) != 0,
+                    "That address already has a sent or unconfirmed thank-you for this interview.");
+        }
+        person["sentFrom"] = review["from"];
+        person["attempt"] = review["attempt"];
+        person["attemptedAt"] = QDateTime::currentSecsSinceEpoch();
+        people[index] = person;
+        data["people"] = people;
+        savePrivate(meeting, data);
+        require(query("UPDATE thank_yous SET state='Check Gmail' WHERE id=? AND state='Pending'", {id})
+                    .numRowsAffected() == 1, "This message is no longer pending.");
+    });
+}
+
+void TrackerStore::finishMail(qint64 profile, qint64 id, const QString &attempt, const QString &gmailId)
+{
+    transaction([&] {
+        const auto row = one("SELECT t.interview_id,t.recipient FROM thank_yous t JOIN interviews i "
+                             "ON t.interview_id=i.id JOIN applications a ON i.app_id=a.id "
+                             "WHERE t.id=? AND a.profile_id=? AND t.state='Check Gmail'", {id,profile});
+        const auto meeting = row["interview_id"].toLongLong();
+        const int index = row["recipient"].toInt();
+        auto data = privateData(meeting);
+        auto people = data["people"].toList();
+        auto person = people.value(index).toMap();
+        require(!attempt.isEmpty() && person["attempt"] == attempt, "This send is no longer current.");
+        person.remove("attempt");
+        if (!gmailId.isEmpty()) {
+            person["gmailId"] = gmailId;
+            person["sentAt"] = QDateTime::currentSecsSinceEpoch();
+        }
+        people[index] = person;
+        data["people"] = people;
+        savePrivate(meeting, data);
+        query("UPDATE thank_yous SET state=? WHERE id=?", {gmailId.isEmpty() ? "Pending" : "Sent via Gmail", id});
+    });
+}
+
+void TrackerStore::resolveMail(qint64 profile, qint64 app, qint64 id, bool wasSent)
+{
+    require(vault.unlocked(), "Unlock interview storage first.");
+    require(query("UPDATE thank_yous SET state=? WHERE id=? AND state='Check Gmail' AND interview_id IN "
+                  "(SELECT i.id FROM interviews i JOIN applications a ON a.id=i.app_id "
+                  "WHERE a.profile_id=? AND i.app_id=? AND i.status='Completed')",
+                  {wasSent ? "Sent via Gmail" : "Pending",id,profile,app}).numRowsAffected() == 1,
+            "This thank-you is no longer waiting for confirmation.");
 }
 
 void TrackerStore::transition(qint64 id, const QString &state, qint64 ended)

@@ -24,7 +24,9 @@ class CalendarClient final : public QObject
     QString subject() const { return account_.value("sub").toString(); }
     bool connected() const { return !subject().isEmpty() && !account_.value("refresh_token").toString().isEmpty(); }
     bool canCreate() const { return connected() && account_.value("calendarWrite").toBool(); }
-    void authorize(const QJsonObject &config, bool write = false);
+    bool canSend() const { return connected() && account_.value("gmailSend").toBool(); }
+    void authorize(const QJsonObject &config, bool write = false, bool gmail = false);
+    void sendMail(const QVariantMap &review);
     void createEvent(const QVariantMap &draft);
     void list();
     void select(const QVariantMap &entry);
@@ -38,6 +40,7 @@ class CalendarClient final : public QObject
     void listed(const QVariantList &events);
     void selected(const QVariantMap &event);
     void created(const QVariantMap &event);
+    void mailResult(const QString &messageId, bool uncertain, const QString &error);
     void checked(const QVariantMap &link, const QVariantMap &event);
     void refreshed(int verified, int unavailable);
     void revoked();

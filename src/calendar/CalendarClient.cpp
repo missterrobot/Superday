@@ -1,4 +1,5 @@
 #include "calendar/CalendarClient.h"
+#include "calendar/ThankYou.h"
 #include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -17,6 +18,7 @@ namespace
 {
 const QString scope = "https://www.googleapis.com/auth/calendar.events.owned.readonly";
 const QString writeScope = "https://www.googleapis.com/auth/calendar.events.owned";
+const QString sendScope = "https://www.googleapis.com/auth/gmail.send";
 const QString eventsUrl = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
 const QString dates = "id,status,start(date,dateTime,timeZone),end(date,dateTime,timeZone),recurringEventId,"
                       "originalStartTime(date,dateTime,timeZone)";
@@ -169,7 +171,7 @@ void CalendarClient::fail(const QString &s, bool reconnect)
     }
     emit failed(s, reconnect);
 }
-void CalendarClient::authorize(const QJsonObject &config, bool write)
+void CalendarClient::authorize(const QJsonObject &config, bool write, bool gmail)
 {
     cancel();
     if (config.isEmpty() || !server_.listen(QHostAddress::LocalHost, 0))
@@ -178,7 +180,12 @@ void CalendarClient::authorize(const QJsonObject &config, bool write)
         return;
     }
     pending_ = config;
+    // Preserve the user's existing grants on reconnect. Never infer mail consent
+    // from Calendar access or from an unexpected extra scope in a token reply.
+    write |= canCreate();
+    gmail |= canSend();
     pending_["calendarWrite"] = write;
+    pending_["gmailSend"] = gmail;
     verifier_ = randomString();
     state_ = randomString();
     if (verifier_.isEmpty() || state_.isEmpty())
@@ -192,7 +199,7 @@ void CalendarClient::authorize(const QJsonObject &config, bool write)
     auto query = form({{"client_id", config["client_id"].toString()},
                        {"redirect_uri", redirect_},
                        {"response_type", "code"},
-                       {"scope", "openid email " + (write ? writeScope : scope)},
+                       {"scope", "openid email " + (write ? writeScope : scope) + (gmail ? " " + sendScope : QString())},
                        {"state", state_},
                        {"code_challenge", QString::fromLatin1(challenge)},
                        {"code_challenge_method", "S256"},
@@ -224,7 +231,7 @@ void CalendarClient::callback()
                 valid && !code.isEmpty() && !q.hasQueryItem("error") && q.allQueryItemValues("code").size() == 1;
             s->write("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: "
                      "no-store\r\nConnection: close\r\n\r\n");
-            s->write(approved ? "Return to Superday to check your Calendar connection."
+            s->write(approved ? "Return to Superday to check your Google connection."
                               : "No authorization received. Return to Superday.");
             s->disconnectFromHost();
             if (!valid)
@@ -233,7 +240,7 @@ void CalendarClient::callback()
             timeout_.stop();
             if (!approved)
             {
-                fail("Calendar authorization was declined.");
+                fail("Google authorization was declined.");
                 return;
             }
             exchange(code, [this] { emit authenticated(account_); });
@@ -300,7 +307,7 @@ void CalendarClient::exchange(const QString &code, const std::function<void()> &
                 if (http != 200 || result["access_token"].toString().isEmpty())
                 {
                     const bool invalid = result["error"] == "invalid_grant" || result["error"] == "invalid_client";
-                    fail(invalid ? "Google authorization expired or was revoked. Reconnect Calendar."
+                    fail(invalid ? "Google authorization expired or was revoked. Reconnect your Google account."
                                  : "Could not reach Google or verify the desktop client. Retry the connection.",
                          invalid);
                     return;
@@ -311,6 +318,14 @@ void CalendarClient::exchange(const QString &code, const std::function<void()> &
                     fail("Calendar permission was not granted.", !login || !connected());
                     return;
                 }
+                if (login && config["gmailSend"].toBool() &&
+                    (!scopes.contains(sendScope) || result["refresh_token"].toString().isEmpty()))
+                {
+                    fail("Gmail sending was not authorized. Your previous Google connection is unchanged.");
+                    return;
+                }
+                if (!scopes.isEmpty() && !scopes.contains(sendScope))
+                    config.remove("gmailSend");
                 if (login && config["calendarWrite"].toBool() &&
                     (!scopes.contains(writeScope) || result["refresh_token"].toString().isEmpty()))
                 {
@@ -330,7 +345,7 @@ void CalendarClient::exchange(const QString &code, const std::function<void()> &
                     config["refresh_token"] = result["refresh_token"];
                 if (config["refresh_token"].toString().isEmpty())
                 {
-                    fail("Offline access was unavailable. Reconnect Calendar.", true);
+                    fail("Offline access was unavailable. Reconnect your Google account.", true);
                     return;
                 }
                 // Keep the new bearer private to the identity check until the subject matches.
@@ -376,6 +391,43 @@ void CalendarClient::withToken(const std::function<void()> &done)
         exchange({}, done);
     else
         done();
+}
+void CalendarClient::sendMail(const QVariantMap &review)
+{
+    const auto message = ThankYou::message(review);
+    const auto owner = review["account"].toString(), sender = review["from"].toString();
+    if (!canSend() || subject() != owner || email() != sender || message.isEmpty())
+    {
+        fail("Review the message and connect the correct Gmail account.");
+        return;
+    }
+    cancel();
+    withToken([this, message, owner, sender] {
+        if (!canSend() || subject() != owner || email() != sender)
+        {
+            fail("The sender or Gmail permission changed. Review your message again.");
+            return;
+        }
+        // Unlike a calendar insert, a messages.send POST has no safe automatic retry.
+        request(QUrl("https://gmail.googleapis.com/gmail/v1/users/me/messages/send?fields=id"),
+                QJsonDocument(message).toJson(QJsonDocument::Compact),
+                [this](int code, const QJsonObject &data) {
+                    const QString id = data["id"].toString();
+                    if (code == 200 && !id.isEmpty())
+                        emit mailResult(id, false, {});
+                    else if (code == 400 || code == 401 || code == 403 || code == 429)
+                    {
+                        if (code == 401)
+                            access_.clear();
+                        emit mailResult({}, false, code == 403 ? "Google refused the send. Check Gmail API access and permissions."
+                            : code == 401 ? "Gmail authorization expired. Reconnect Google."
+                            : code == 429 ? "Gmail rate limit reached. Review again later."
+                                          : "Gmail rejected the message. Check the address and subject.");
+                    }
+                    else
+                        emit mailResult({}, true, "No send confirmation. Check Gmail Sent before trying again.");
+                }, {}, true);
+    });
 }
 void CalendarClient::createEvent(const QVariantMap &draft)
 {

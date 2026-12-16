@@ -54,7 +54,10 @@ class TrackerStore
     qint64 saveMeeting(qint64 profile, qint64 app, const QVariantMap &meeting);
     void deleteMeeting(qint64 profile, qint64 app, qint64 meeting);
     void changeTask(qint64 profile, qint64 id, const QString &state, qint64 due = 0);
-    void changeDraft(qint64 profile, qint64 id, const QString &subject, const QString &body);
+    void changeDraft(qint64 profile, qint64 id, const QString &subject, const QString &body, const QString &to = {});
+    void reserveMail(qint64 profile, qint64 app, const QVariantMap &review);
+    void finishMail(qint64 profile, qint64 id, const QString &attempt, const QString &gmailId);
+    void resolveMail(qint64 profile, qint64 app, qint64 id, bool wasSent);
     void attach(qint64 profile, qint64 app, qint64 meeting, qint64 session);
     void finish(qint64 session);
     void setMeetingState(qint64 profile, qint64 app, qint64 meeting, const QString &state, qint64 ended = 0);

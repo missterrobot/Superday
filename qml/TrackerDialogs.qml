@@ -46,11 +46,6 @@ Dialog {
         topic.text=""
         begin("suggest","Questions for "+current.round)
     }
-    function draft(t) {
-        subject.text=t.subject
-        message.text=t.body
-        begin("draft","Thank "+(t.name || "your interviewer"),t)
-    }
     function link(m) {
         earlier.currentIndex=0
         begin("link","Link earlier call notes",m)
@@ -63,7 +58,7 @@ Dialog {
         const d=Date.fromLocaleString(Qt.locale("en_US"),text.trim(),"yyyy-MM-dd HH:mm")
         return isNaN(d.getTime()) ? 0 : Math.floor(d.getTime()/1000)
     }
-    function submit(copy) {
+    function submit() {
         if(context!==(current.id||0)){ problem="Reopen this form for the selected application."; return }
         let ok=false
         if(mode==="stage") ok=tracker.editApplication(stage.currentText,roundField.text,archive.checked)
@@ -74,7 +69,6 @@ Dialog {
             }
             ok=tracker.unlock(phrase.text)
         }
-        if(mode==="draft")ok=tracker.saveDraft(selected.id,subject.text,message.text,copy)
         if(mode==="end") {
             let end=seconds(endTime.text)
             if (end && selected.ended && end===Math.floor(selected.ended/60)*60) end=selected.ended
@@ -86,7 +80,7 @@ Dialog {
         if(ok)close()
         else problem=backend.status
     }
-    onClosed: { phrase.text="";repeatPhrase.text="";message.text="";subject.text="";selected={} }
+    onClosed: { phrase.text="";repeatPhrase.text="";selected={} }
     component Note: Label {
         Layout.fillWidth: true
         font.pixelSize: 13
@@ -178,15 +172,6 @@ Dialog {
                         model: (pop.dataView.unassigned||[]).map(s=>Qt.formatDateTime(new Date(s.started_at),"MMM d yyyy, h:mm ap")+"  ·  Session "+s.id)
                     }
                 }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    visible: pop.mode==="draft"
-                    spacing: 15
-                    Note { text: pop.selected.email || "Confirm the address in your email app before sending." }
-                    Field { id: subject; placeholderText: "Subject" }
-                    Editor { id: message; Layout.minimumHeight: 210 }
-                    Note { text: "Copy the message body into your email app. Mark it sent after sending. Nothing is sent automatically." }
-                }
             }
         }
         Note { text: pop.problem; color: Theme.danger; visible: !!text }
@@ -194,11 +179,10 @@ Dialog {
             Layout.fillWidth: true
             AppButton { text:"Cancel"; quiet:true; onClicked:pop.close() }
             Item { Layout.fillWidth:true }
-            AppButton { text:"Save draft"; visible:pop.mode==="draft"; onClicked:pop.submit(false) }
             AppButton {
-                text: pop.mode==="suggest"?"Suggest questions":pop.mode==="cycle"?"Start new cycle":pop.mode==="draft"?"Save and copy body":pop.mode==="link"?"Link notes":pop.mode==="privacy"?"Continue":"Save"
+                text: pop.mode==="suggest"?"Suggest questions":pop.mode==="cycle"?"Start new cycle":pop.mode==="link"?"Link notes":pop.mode==="privacy"?"Continue":"Save"
                 prominent:true
-                onClicked:pop.submit(true)
+                onClicked:pop.submit()
             }
         }
     }

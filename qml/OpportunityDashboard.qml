@@ -17,7 +17,7 @@ Flickable {
     readonly property var schedule: dataView.schedule || []
     readonly property var available: apps.filter(a => !a.archived)
     readonly property var untracked: backend.jobs.filter(j => !apps.some(a => a.job_id===j.id && !a.archived))
-    readonly property var pending: tasks.filter(t => t.state === "Pending")
+    readonly property var pending: tasks.filter(t => t.state === "Pending" || t.state === "Check Gmail")
     readonly property var job: backend.jobs.find(j => j.id === backend.jobId) || ({})
     property int tab: 0
     property bool showArchive: false
@@ -78,7 +78,7 @@ Flickable {
         const m = meetingFor(task.interview_id)
         if (!m.id) return
         if (task.key) recap.show(m)
-        else dialogs.draft(task)
+        else thankYou.show(task)
     }
     function openRound(entry, action) {
         if (entry.kind) {
@@ -95,10 +95,9 @@ Flickable {
         showArchive = !!current.archived
         if (action === "prepare") { go(application,0); return }
         if (action === "live") { tracker.prepareSession(id); return }
-        if (action === "debrief" || action === "notes") {
+        if (action === "notes") {
             if (!dataView.unlocked) { dialogs.privacy(); return }
-            if (action === "debrief") recap.show(m)
-            else editor.show(m,true)
+            editor.show(m,true)
             return
         }
         detail.meetingId = id
@@ -326,7 +325,7 @@ Flickable {
                 Strip {
                     visible: !!root.current.id
                     Repeater {
-                        model: ["Preparation","Interviews  ·  "+root.meetings.length,"Follow-ups  ·  "+root.mine.filter(t=>t.state==="Pending").length]
+                        model: ["Preparation","Interviews  ·  "+root.meetings.length,"Follow-ups  ·  "+root.mine.filter(t=>t.state==="Pending" || t.state==="Check Gmail").length]
                         Action {
                             required property string modelData
                             required property int index
@@ -480,36 +479,48 @@ Flickable {
                     visible: !!root.current.id && root.tab===2
                     Layout.fillWidth: true
                     spacing: 17
-                    Caption { text: "Thank-yous are due three hours after the call ends. Copy a draft and send it in your email app. Superday only reminds you while it is open." }
+                    Caption { text: "Thank-yous are due three hours after the call ends. You approve each email. Reminders appear while Superday is open." }
                     Caption { visible: !root.mine.length; text: "No follow-ups yet. Accepted debrief tasks appear here." }
                     Repeater {
                         model: root.mine
-                        Panel {
-                            id: taskRow
-                            required property var modelData
-                            readonly property var t: modelData
-                            Title { text: (t.key ? t.owner+"  ·  "+t.text : t.name||"Confirm interviewer")+"  ·  "+t.round }
-                            Caption { text: (t.state==="Pending" ? (!t.due?"No reminder":(t.due<=root.now?"Due now · ":"Due · ")+root.stamp(t.due)):t.state)+(t.email?"   ·   "+t.email:""); color: t.state==="Pending"?Theme.accent:Theme.good }
-                            Strip {
-                                visible: !!taskRow.t.key
-                                Action { text: "Open debrief"; onClicked: recap.show(root.meetingFor(taskRow.t.interview_id)) }
-                                Action { text: "Complete"; visible: taskRow.t.state==="Pending"; onClicked: backend.debrief.updateTask(taskRow.t.interview_id,taskRow.t.key,"complete") }
-                                Action { text: "Remind in 1 hour"; visible: taskRow.t.state==="Pending"; onClicked: backend.debrief.updateTask(taskRow.t.interview_id,taskRow.t.key,"snooze") }
-                                Action { text: "Skip"; visible: taskRow.t.state==="Pending"; onClicked: backend.debrief.updateTask(taskRow.t.interview_id,taskRow.t.key,"skip") }
-                            }
-                            Strip {
-                                visible: !taskRow.t.key && taskRow.t.state==="Pending"
-                                Action { text: "Review thank-you"; prominent: true; enabled: !taskRow.t.secured || root.dataView.unlocked; onClicked: dialogs.draft(taskRow.t) }
-                                Action { text: "Snooze 1 hour"; onClicked: root.tracker.updateTask(taskRow.t.id,"Pending",Math.floor(Date.now()/1000)+3600) }
-                                Action { text: "Sent elsewhere"; onClicked: root.tracker.updateTask(taskRow.t.id,"Sent elsewhere",0) }
-                                Action { text: "Skip"; onClicked: root.tracker.updateTask(taskRow.t.id,"Skipped",0) }
-                            }
-                        }
+                        TaskCard { required property var modelData; t:modelData }
                     }
                 }
             }
         }
     }
+    component TaskCard: Panel {
+        id: taskRow
+        required property var t
+        Title { text: (t.key ? t.owner+"  ·  "+t.text : t.name||"Confirm interviewer")+"  ·  "+t.round }
+        Caption {
+            text: (t.state==="Pending" ? (t.savedDraft ? "Draft saved   ·   " : "") + (!t.due ? "No reminder" : (t.due<=root.now ? "Due now   ·   " : "Due   ·   ")+root.stamp(t.due))
+                  : backend.calendar.sending===t.id ? "Sending…" : t.state + (t.sentAt ? "   ·   "+root.stamp(t.sentAt) : ""))
+                  + (t.to ? "   ·   "+t.to : "")
+            color: t.state==="Pending" || t.state==="Check Gmail" ? Theme.accent : Theme.good
+        }
+        Action {
+            visible: !taskRow.t.key && ["Check Gmail","Sent via Gmail"].includes(taskRow.t.state)
+            text: taskRow.t.state==="Check Gmail" ? "Check send status" : "View sent email"
+            enabled: backend.calendar.sending!==taskRow.t.id && !backend.sessionOpen
+            onClicked: root.openTask(taskRow.t)
+        }
+        Strip {
+            visible: !!taskRow.t.key
+            Action { text: "Open debrief"; onClicked: recap.show(root.meetingFor(taskRow.t.interview_id)) }
+            Action { text: "Complete"; visible: taskRow.t.state==="Pending"; onClicked: backend.debrief.updateTask(taskRow.t.interview_id,taskRow.t.key,"complete") }
+            Action { text: "Remind in 1 hour"; visible: taskRow.t.state==="Pending"; onClicked: backend.debrief.updateTask(taskRow.t.interview_id,taskRow.t.key,"snooze") }
+            Action { text: "Skip"; visible: taskRow.t.state==="Pending"; onClicked: backend.debrief.updateTask(taskRow.t.interview_id,taskRow.t.key,"skip") }
+        }
+        Strip {
+            visible: !taskRow.t.key && taskRow.t.state==="Pending"
+            Action { objectName: "thankYou-"+taskRow.t.id; text: "Review thank-you"; prominent: true; enabled: !backend.sessionOpen; onClicked: root.openTask(taskRow.t) }
+            Action { text: "Snooze 1 hour"; onClicked: root.tracker.updateTask(taskRow.t.id,"Pending",Math.floor(Date.now()/1000)+3600) }
+            Action { text: "Sent elsewhere"; onClicked: root.tracker.updateTask(taskRow.t.id,"Sent elsewhere",0) }
+            Action { text: "Skip"; onClicked: root.tracker.updateTask(taskRow.t.id,"Skipped",0) }
+        }
+    }
+
     component MeetingPanel: Panel {
         id: meetingCard
         required property var m
@@ -600,6 +611,12 @@ Flickable {
         property double meetingId: 0
         readonly property var meeting: root.meetingFor(meetingId)
         onMeetingChanged: if (visible && !meeting.id) close()
+        property bool more:false
+        readonly property bool finished: meeting.status==="Completed"
+        readonly property var notes: (meeting.sessions || []).filter(s=>!!s.html)
+        property bool showNotes: false
+        readonly property var actions: root.mine.filter(t => t.interview_id===detail.meetingId)
+        readonly property var upcoming: root.schedule.find(e=>!e.kind && e.app_id===root.current.id && e.status==="Scheduled" && e.at>=root.now)
         onClosed: meetingId=0
         parent: Overlay.overlay
         anchors.centerIn: parent
@@ -613,7 +630,11 @@ Flickable {
             spacing: 14
             RowLayout {
                 Layout.fillWidth: true
-                Title { text: [root.current.company, root.current.title].filter(Boolean).join("   ·   "); font.pixelSize: 17 }
+                ColumnLayout {
+                    spacing:4
+                    Title { text: [root.current.company, root.current.title].filter(Boolean).join("   ·   "); font.pixelSize: 17 }
+                    Caption { visible:detail.finished; text:[detail.meeting.round,root.stamp(detail.meeting.started || detail.meeting.scheduled || detail.meeting.ended)].filter(Boolean).join("   ·   ") }
+                }
                 Action {
                     text: "Prepare"
                     visible: detail.meeting.status==="Scheduled" && !root.current.archived
@@ -634,12 +655,88 @@ Flickable {
                 ColumnLayout {
                     id: detailPanel
                     width: detailScroll.width - (detailScroll.height < implicitHeight ? 12 : 0)
-                    MeetingPanel { m: detail.meeting }
+                    spacing:13
+                    ColumnLayout {
+                        visible: detail.finished
+                        Layout.fillWidth:true
+                        spacing:13
+                        Panel {
+                            RowLayout {
+                                Title { text:"Call review" }
+                                Action { text:"Edit notes"; onClicked:editor.show(detail.meeting,true); enabled:root.dataView.unlocked }
+                                Action {
+                                    text:backend.history.finishing ? "Finishing transcript…" : "Debrief"
+                                    enabled:root.dataView.unlocked && !backend.history.finishing
+                                    selected:true; onClicked:recap.show(detail.meeting)
+                                }
+                            }
+                            Caption {
+                                visible:!root.dataView.unlocked
+                                text:"Unlock interview storage to review this call."
+                            }
+                            Action { visible:!root.dataView.unlocked; text:"Unlock storage"; onClicked:dialogs.privacy() }
+                            Caption { visible:!!detail.meeting.takeaway; text:detail.meeting.takeaway || ""; color:Theme.text; font.pixelSize:14 }
+                            Caption { visible:!!detail.meeting.notes; text:detail.meeting.notes || ""; maximumLineCount:4; elide:Text.ElideRight }
+                            Caption { visible:root.dataView.unlocked && !detail.meeting.notes && !detail.meeting.takeaway && !detail.notes.length; text:"Add notes or save a takeaway in the debrief." }
+                            Action {
+                                visible:root.dataView.unlocked && detail.notes.length>0
+                                text:detail.showNotes ? "Hide session notes" : "Show session notes"
+                                onClicked:detail.showNotes=!detail.showNotes
+                            }
+                            Repeater {
+                                model:detail.showNotes && root.dataView.unlocked ? detail.notes : []
+                                ColumnLayout {
+                                    required property var modelData
+                                    Layout.fillWidth:true
+                                    Caption { text:Qt.formatDateTime(new Date(modelData.started_at),"MMM d, h:mm ap") }
+                                    TextEdit {
+                                        Layout.fillWidth:true; Layout.minimumWidth:0
+                                        text:modelData.html; textFormat:TextEdit.RichText
+                                        readOnly:true; selectByMouse:true; wrapMode:TextEdit.Wrap
+                                        font.pixelSize:13; color:Theme.text
+                                    }
+                                }
+                            }
+                            Strip {
+                                visible:(detail.meeting.sessions || []).some(s=>!!s.transcriptState)
+                                Repeater {
+                                    model:(detail.meeting.sessions || []).filter(s=>!!s.transcriptState)
+                                    Action {
+                                        required property var modelData
+                                        text:"Transcript   ·   "+Qt.formatDateTime(new Date(modelData.started_at),"MMM d, h:mm ap")+"   ›"
+                                        enabled:root.dataView.unlocked
+                                        onClicked:transcript.show(modelData.id)
+                                    }
+                                }
+                            }
+                        }
+                        RowLayout {
+                            Title { text:"Thank-yous and next steps" }
+                            Action { text:"Set follow-up time"; quiet:true; onClicked:dialogs.complete(detail.meeting) }
+                        }
+                        Caption { visible:!detail.actions.length; text:"Confirm the actual end time to start thank-you reminders. Accepted debrief tasks will also appear here." }
+                        Repeater {
+                            model:detail.actions
+                            TaskCard { required property var modelData; t:modelData }
+                        }
+                        Rule {}
+                        RowLayout {
+                            ColumnLayout {
+                                Title { text:detail.upcoming ? "Up next   ·   "+detail.upcoming.round : "Next round" }
+                                Caption { text:detail.upcoming ? root.stamp(detail.upcoming.at) : "Review the Talk Track and prepare questions for this opportunity." }
+                            }
+                            Action { text:"Prepare"; prominent:true; onClicked:{ detail.close(); root.go(root.current.id,0) } }
+                            Action { text:"Schedule"; visible:!detail.upcoming && !root.current.archived; onClicked: editor.show({},false) }
+                        }
+                        Action { text: detail.more ? "Hide interview details" : "More interview details"; quiet:true; onClicked:detail.more=!detail.more }
+                    }
+                    MeetingPanel { visible:!detail.finished || detail.more; m: detail.meeting }
                 }
             }
         }
-        onOpened: detailScroll.contentY = 0
+        onOpened: { more=false; showNotes=false; detailScroll.contentY=0 }
     }
+    ThankYouDialog { id: thankYou }
     EventEditor { id: editor; onSaved: at => root.revealSaved(at); onPrivacyRequested: dialogs.privacy() }
     CalendarDialog { id: calendarPanel; onPrivacyRequested: dialogs.privacy(); onScheduled: at => root.revealSaved(at) }
     DebriefDialog { id: recap; onShowSource: (session,segment) => transcript.show(session,segment) }

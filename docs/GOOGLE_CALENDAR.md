@@ -14,16 +14,22 @@ A Google Cloud project gives Google a name and identity to show when you sign in
 
 ## Sign in and try an event
 
-1. In **Workspace → Overview**, choose your profile and active application. Open **Privacy** to unlock interview storage. You can use the system keyring or a recovery passphrase.
-2. Open **Calendar → Select JSON and sign in**. Pick the downloaded file in the system file picker. Your browser will open Google's consent screen. Verify the app name, account and permissions. Decline unexpected permissions. Keep Superday open until your browser returns you to the local sign-in page.
-3. Check the account displayed in Superday. Choose **Browse events** or **Interviews → From Google Calendar**. The picker shows the previous 7 and next 30 days in local time. Start with an innocuous timed event. Under **Review**, check the time and round, select any interviewers and confirm. For a meeting already on the dashboard, use **Link calendar event** on its card to prevent a duplicate.
+1. In **Workspace → Overview**, use **Applications** to check that you're tracking the role. Open **Privacy** to unlock interview storage with the system keyring or a recovery passphrase. **↑ Calendar** takes you back to the month.
+2. Choose **Connect Google → Select JSON and sign in**. Pick the downloaded file in the system file picker. Your browser will open Google's consent screen. Verify the app name, account and permissions. Decline unexpected permissions. Keep Superday open until your browser returns you to the local sign-in page.
+3. Check the account displayed in Superday. Choose **Browse events** or **Import from Google** above the month. The picker shows the previous 7 and next 30 days in local time. Under **Review**, choose the application, check the time and round, select any interviewers and confirm. If the interview is already on the calendar, click that round and choose **Link calendar event** to prevent a duplicate.
 4. Use **Check for changes** on the interview card. Superday also checks linked scheduled interviews after launch when storage is unlocked. Review any change before using **Use Google time** or **Confirm cancellation**. If Google is unavailable, the local interview stays in place. **Keep local and unlink** removes only the connection to that event.
+
+## Use the interview calendar
+
+**Workspace → Overview** shows the current profile's saved interviews across applications. Other Google events stay out of the month view. Click a round to open it, an empty date to add an interview, or **+ more** on a busy day to see all its rounds. To add another interview on an occupied date, hover over the date and use **+**.
+
+The agenda puts the next interview and the latest completed call first. Use **Prepare** or **Set up live** for the upcoming round, **Debrief** or **Edit notes** for a completed call, and **Follow-ups** to review pending tasks. On narrow windows the agenda sits below the grid.
 
 ## If Google says it hasn't verified the app
 
 Google can show an [unverified app warning](https://support.google.com/cloud/answer/7454865) for an External test project requesting Calendar access. Being on the test-user list allows you to try the app. It does not mean Google has reviewed it. Check the project, developer, account and permissions before deciding whether to consent. Stop if you see unexpected permissions, including Gmail or Calendar edits. Keep codes and callback URLs private.
 
-The sign-in window lasts five minutes. Once it expires, close the old browser tab and start a fresh attempt from **Calendar**. Choose the same JSON file for a first connection or **Reconnect** for a saved account. An expired attempt does not require a new client.
+The sign-in window lasts five minutes. Once it expires, close the old browser tab and start a fresh attempt from the settings link below the calendar. Choose the same JSON file for a first connection or **Reconnect** for a saved account. An expired attempt does not require a new client.
 
 ## What stays private
 

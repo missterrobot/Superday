@@ -32,6 +32,7 @@ class CoreTests : public QObject {
     Q_OBJECT
 private slots:
     void applicationCyclesAndQuestions();
+    void profileSchedule();
     void interviewVaultRecovery();
     void interviewsAndFollowUps();
     void documentRoundTrip();
@@ -1256,6 +1257,47 @@ void CoreTests::exampleInterviewLoadsOnce()
                 .contains(QStringLiteral("identical EBITDA")));
 }
 
+void CoreTests::profileSchedule()
+{
+    QTemporaryDir dir;
+    ic::Database db(dir.filePath("schedule.sqlite"));
+    ic::TrackerStore store(db);
+    const auto profile = db.createProfile("Candidate"), other = db.createProfile("Other");
+    const auto role = db.insertJob({}, "Firm", "Associate", {}, {}, {}, "Job", {});
+    const auto first = store.track(profile, role), second = store.track(profile, role);
+    const auto third = store.track(profile, db.insertJob({}, "Bank", "Analyst", {}, {}, {}, "Job", {}));
+    const auto unrelated = store.track(other, role);
+    QVERIFY(store.vault.usePassphrase("test passphrase for schedule"));
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    auto save = [&](qint64 owner, qint64 application, qint64 when) {
+        return store.saveMeeting(owner, application, {{"when", when}, {"round", "Round 1"},
+            {"notes", "Private notes"}, {"status", when < now ? "Completed" : "Scheduled"}});
+    };
+    save(other, unrelated, now);
+    const auto earlier = save(profile, first, now - 86400);
+    store.update(profile, first, "Interviewing", "Round 1", true);
+    const auto later = save(profile, second, now + 86400);
+    const auto sameTime = save(profile, third, now + 86400);
+    store.setMeetingState(profile, third, sameTime, "Canceled");
+    const auto all = store.schedule(profile);
+    QCOMPARE(all.size(), 3);
+    QCOMPARE(store.schedule(other).size(), 1);
+    QCOMPARE(all[0].toMap()["id"], earlier);
+    QCOMPARE(all[0].toMap()["at"], now - 86400);
+    QVERIFY(all[0].toMap()["archived"].toBool());
+    QCOMPARE(all[1].toMap()["id"], later);
+    QCOMPARE(all[1].toMap()["app_id"], second);
+    QCOMPARE(all[1].toMap()["cycle"], 2);
+    QCOMPARE(all[2].toMap()["company"], "Bank");
+    QCOMPARE(all[2].toMap()["status"], "Canceled");
+    for (const auto &entry : all) {
+        const auto row = entry.toMap();
+        QVERIFY(!row.contains("notes") && !row.contains("people") && !row.contains("private_data"));
+    }
+    store.deleteMeeting(profile, third, sameTime);
+    QCOMPARE(store.schedule(profile).size(), 2);
+}
+
 void CoreTests::applicationCyclesAndQuestions()
 {
     QTemporaryDir dir;
@@ -1649,6 +1691,8 @@ void CoreTests::calendarStorage()
         QVERIFY_EXCEPTION_THROWN(store.linkCalendar(profile, app, 0, sub, e, "Round", {}), ic::TrackerError);
         QVERIFY(store.vault.usePassphrase("sample recovery phrase"));
         meeting = store.linkCalendar(profile, app, 0, sub, e, "Case", {1});
+        QCOMPARE(store.schedule(profile).first().toMap()["at"], e["start"]);
+        QVERIFY(store.schedule(profile).first().toMap()["linked"].toBool());
         QCOMPARE(store.calendarLinks(profile, true).size(), 1);
         QVERIFY(store.calendarLinks(other).isEmpty());
         QVERIFY_EXCEPTION_THROWN(store.linkCalendar(other, app, 0, sub, e, "Case", {}), ic::TrackerError);
@@ -1670,6 +1714,7 @@ void CoreTests::calendarStorage()
         QCOMPARE(store.meetings(profile, app).first().toMap()["scheduled"], e["start"]);
         link = store.calendarLinks(profile).first().toMap();
         store.resolveCalendar(profile, app, meeting, sub, "move", link["revision"].toString());
+        QCOMPARE(store.schedule(profile).first().toMap()["at"], moved["start"]);
         QCOMPARE(store.meetings(profile, app).first().toMap()["scheduled"], moved["start"]);
         QVERIFY(store.tasks(profile).isEmpty());
     }
@@ -1697,6 +1742,7 @@ void CoreTests::calendarStorage()
     old["start"] = 100;
     old["end"] = 200;
     auto past = store.linkCalendar(profile, app, 0, sub, old, "Past", {0});
+    QCOMPARE(store.schedule(profile).first().toMap()["at"], 100);
     link = store.calendarLinks(profile).first().toMap();
     QVERIFY_EXCEPTION_THROWN(store.calendarCheck(profile, sub, link, canceled), ic::TrackerError);
     QVERIFY(store.tasks(profile).isEmpty());

@@ -35,7 +35,8 @@ class CalendarController final : public QObject
     Q_INVOKABLE void select(int index);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void refresh();
-    Q_INVOKABLE bool link(qint64 meeting, const QString &round, const QVariantList &contacts);
+    Q_INVOKABLE bool link(qint64 meeting, const QString &round, const QVariantList &contacts,
+                          qint64 application = 0);
     Q_INVOKABLE bool resolve(qint64 meeting, const QString &action, const QString &revision);
   signals:
     void changed();

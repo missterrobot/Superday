@@ -26,6 +26,7 @@ Dialog {
     property bool manage: false
     property bool confirming: false
     signal privacyRequested()
+    signal scheduled(double at)
     function stamp(seconds) {
         return seconds ? Qt.formatDateTime(new Date(seconds * 1000),"ddd, MMM d, yyyy   h:mm ap t") : ""
     }
@@ -36,7 +37,8 @@ Dialog {
         context = current.id || 0
         candidate = backend.profileId
         search.text = ""
-        round.text = target.round || current.round || "Round 1"
+        roles.reset()
+        round.text = target.round || roles.selected.round || "Round 1"
         open()
         if (canBrowse && !manage) service.browse()
     }
@@ -44,7 +46,12 @@ Dialog {
         let selected = []
         for (let i=0; i<contacts.count; ++i)
             if (contacts.itemAt(i).checked) selected.push(i)
-        if (service.link(target.id || 0, round.text, selected)) close()
+        const at = choice.start
+        const existing = !!target.id
+        if (service.link(target.id || 0, round.text, selected, roles.selectedId)) {
+            close()
+            if (!existing) scheduled(at)
+        }
     }
     onClosed: {
         service.cancel()
@@ -133,7 +140,7 @@ Dialog {
                     }
                 }
                 Copy { text: "Superday tries to save your connection in the system keyring. While the Google project is in Testing, expect to reconnect after seven days." }
-                Copy { visible: panel.linked && (!panel.current.id || !!panel.current.archived); text: "Select an active application to browse events." }
+                Copy { visible: panel.linked && !roles.choices.length; text: "Track an application to browse events." }
                 Flow {
                     Layout.fillWidth: true
                     visible: panel.linked && !panel.confirming
@@ -142,7 +149,7 @@ Dialog {
                     Action {
                         text: "Browse events"
                         prominent: true
-                        enabled: panel.canBrowse && !!panel.current.id && !panel.current.archived
+                        enabled: panel.canBrowse && !!roles.choices.length
                         onClicked: { panel.manage = false; panel.service.browse() }
                     }
                     Action { text: "Check linked interviews"; enabled: panel.canBrowse; onClicked: panel.service.refresh() }
@@ -176,7 +183,7 @@ Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 12
-            Heading { text: [panel.current.company, panel.current.title, panel.target.round].filter(Boolean).join("  ·  ") }
+            Heading { text: panel.target.id ? [panel.current.company, panel.current.title, panel.target.round].filter(Boolean).join("  ·  ") : "Choose an event to link" }
             Copy { text: "Primary calendar    ·    Past 7 days and next 30 days    ·    Local time    ·    Timed events only" }
             RowLayout {
                 Layout.fillWidth: true
@@ -229,7 +236,12 @@ Dialog {
                 spacing: 14
                 Heading { text: panel.choice.title || "Untitled event" }
                 Copy { text: panel.stamp(panel.choice.start)+"   –   "+panel.stamp(panel.choice.end); color: Theme.accent }
-                Copy { text: [panel.current.company,panel.current.title].filter(Boolean).join("   ·   ") }
+                Copy { visible: !!panel.target.id; text: [panel.current.company,panel.current.title].filter(Boolean).join("   ·   ") }
+                InterviewRoles {
+                    id: roles
+                    visible: !panel.target.id
+                    onPicked: application => round.text = application.round || "Round 1"
+                }
                 Field { id: round; placeholderText: "Interview round"; readOnly: !!panel.target.id }
                 Copy {
                     text: panel.target.status==="Completed" ? "Link only. Past times, contacts and notes will stay as recorded."
@@ -261,7 +273,7 @@ Dialog {
             Action {
                 text: panel.target.id ? "Link event" : panel.isPast ? "Confirm past interview" : "Schedule locally"
                 prominent: true
-                enabled: panel.canBrowse && !!round.text.trim()
+                enabled: panel.canBrowse && !!round.text.trim() && (!!panel.target.id || !!roles.selected.id)
                 onClicked: panel.save()
             }
         }

@@ -14,13 +14,13 @@ Flickable {
     readonly property var questions: dataView.questions || []
     readonly property var suggestions: dataView.suggestions || []
     readonly property var mine: tasks.filter(t => t.app_id === current.id)
-    readonly property var upcoming: apps.filter(a => a.upcoming && !a.archived).sort((a,b) => a.upcoming-b.upcoming)
+    readonly property var schedule: dataView.schedule || []
+    readonly property var available: apps.filter(a => !a.archived)
+    readonly property var untracked: backend.jobs.filter(j => !apps.some(a => a.job_id===j.id && !a.archived))
     readonly property var pending: tasks.filter(t => t.state === "Pending")
     readonly property var job: backend.jobs.find(j => j.id === backend.jobId) || ({})
     property int tab: 0
     property bool showArchive: false
-    readonly property bool narrow: width < 830
-    property bool expandList: false
     property bool showAll: false
     property bool showReview: true
     onSuggestionsChanged: if (suggestions.length) showReview=true
@@ -40,22 +40,80 @@ Flickable {
             previousApp = current.id || 0
             tab = 0
             showAll = false
-            contentY = 0
         }
     }
     function stamp(seconds) {
         return seconds ? Qt.formatDateTime(new Date(seconds*1000), "MMM d, h:mm ap") : ""
     }
+    function scrollTo(item) {
+        Qt.callLater(function() {
+            root.contentY = Math.min(Math.max(0,root.contentHeight-root.height), Math.max(0,item.mapToItem(body,0,0).y))
+        })
+    }
+    function toCalendar() { contentY = 0 }
+    function activate(id) {
+        if (backend.sessionOpen) return false
+        if (current.id !== id && !tracker.selectApplication(id)) return false
+        return current.id === id
+    }
     function go(id, page) {
-        if (tracker.selectApplication(id)) {
-            expandList = false
-            tab = page
-            contentY = 0
-        }
+        if (!activate(id)) return
+        showArchive = !!current.archived
+        tab = page
+        scrollTo(appHeading)
     }
     function reviewDue() {
-        if (pending.length) go(pending[0].app_id, 2)
+        if (pending.length) {
+            toCalendar()
+            planner.showTasks()
+        }
+        else if (current.id || available.length) go(current.id || available[0].id,2)
+        else scrollTo(appHeading)
     }
+    function openTask(task) {
+        if (!activate(task.app_id)) return
+        if (!dataView.unlocked) { dialogs.privacy(); return }
+        const m = meetingFor(task.interview_id)
+        if (!m.id) return
+        if (task.key) recap.show(m)
+        else dialogs.draft(task)
+    }
+    function openRound(entry, action) {
+        const id = entry.id, application = entry.app_id
+        if (!activate(application)) return
+        const m = meetingFor(id)
+        if (!m.id) return
+        showArchive = !!current.archived
+        if (action === "prepare") { go(application,0); return }
+        if (action === "live") { tracker.prepareSession(id); return }
+        if (action === "debrief" || action === "notes") {
+            if (!dataView.unlocked) { dialogs.privacy(); return }
+            if (action === "debrief") recap.show(m)
+            else dialogs.meeting(m,true)
+            return
+        }
+        detail.meetingId = id
+        detail.open()
+    }
+    function revealSaved(at) {
+        planner.reveal(at)
+        toCalendar()
+    }
+    Connections {
+        target: backend
+        function onSessionChanged() { if (backend.sessionOpen) detail.close() }
+        function onDataChanged() {
+            if (root.lastProfile !== backend.profileId) {
+                root.lastProfile = backend.profileId
+                root.showArchive = false
+                search.text = ""
+                planner.reset()
+                root.toCalendar()
+            }
+        }
+    }
+    property double lastProfile: 0
+    Component.onCompleted: lastProfile = backend.profileId
     function meetingFor(id) { return meetings.find(m => m.id === id) || ({}) }
     function people(m) { return (m.people || []).map(p=>p.name || p.email).join(", ") }
     component Caption: Label {
@@ -123,72 +181,64 @@ Flickable {
 
     ColumnLayout {
         id: body
-        width: Math.min(1190,root.width-60)
+        width: Math.min(1520,root.width-48)
         x: (root.width-width)/2
         y: 18
-        spacing: 26
-        RowLayout {
+        spacing: 22
+        InterviewCalendar {
+            id: planner
             Layout.fillWidth: true
-            spacing: 10
-            Title { text: backend.profileName + "  /  Dashboard"; font.pixelSize: 17; elide: Text.ElideRight; wrapMode: Text.NoWrap }
-            Action { text: "Calendar"; quiet: true; enabled: !!backend.profileId && !backend.sessionOpen; onClicked: calendarPanel.show({}, true) }
-            Action { text: "Privacy"; quiet: true; onClicked: dialogs.privacy() }
-            Action { text: "Question Bank"; quiet: true; onClicked: backend.page = "library" }
-            Action { text: "+ Add role"; enabled: !backend.sessionOpen; onClicked: root.addRole() }
+            viewportHeight: root.height
+            now: root.now
+            pending: root.pending
+            entries: root.schedule
+            hasRoles: !!root.available.length
+            onOpenRound: (entry, action) => root.openRound(entry, action)
+            onShowApplications: root.scrollTo(appHeading)
+            onShowFollowUps: root.reviewDue()
+            onOpenTask: task => root.openTask(task)
+            onGoogle: settings => calendarPanel.show({}, settings)
+            onAddRole: root.addRole()
+            onScheduleAt: (at, past) => dialogs.meeting({scheduled:at},past)
+            onShowDay: Qt.callLater(function() { root.contentY = Math.min(root.contentHeight-root.height,planner.agendaY+planner.y) })
         }
         Caption {
             visible: !!text
             color: backend.history.warning ? Theme.warn : Theme.accent
             text: backend.history.warning || (backend.history.finishing ? backend.history.status : "")
         }
+        Rule {}
         RowLayout {
-            visible: root.pending.length > 0 || root.upcoming.length > 0
+            id: appHeading
             Layout.fillWidth: true
-            spacing: 22
-            Tile {
-                visible: root.pending.length>0
-                readonly property var next: root.pending[0] || ({})
-                onActivated: root.reviewDue()
-                Caption {
-                    text: (!parent.parent.next.due ? "OPEN TASK" : parent.parent.next.due <= root.now ? "DUE NOW" : "FOLLOW-UP") + "    ·    " + root.stamp(parent.parent.next.due)
-                    color: Theme.accent
-                }
-                Title { text: (parent.parent.next.key ? (parent.parent.next.owner+"  ·  "+parent.parent.next.text+"  ·  ") : "Review thank-you  ·  ") + (parent.parent.next.company || parent.parent.next.title || "Interview") + (root.pending.length>1 ? "   +" + (root.pending.length-1) : "") }
-            }
-            Tile {
-                visible: root.upcoming.length>0
-                readonly property var next: root.upcoming[0] || ({})
-                onActivated: root.go(next.id,1)
-                Caption { text: "NEXT INTERVIEW    ·    " + root.stamp(parent.parent.next.upcoming); color: Theme.live }
-                Title { text: [parent.parent.next.company, parent.parent.next.title].filter(Boolean).join("  ·  ") }
-            }
+            spacing: 10
+            Title { text: "Applications   ·   " + backend.profileName; font.pixelSize: 17; elide: Text.ElideRight; wrapMode: Text.NoWrap; Layout.minimumWidth: 0 }
+            Action { text: "↑ Calendar"; quiet: true; textColor: Theme.accent; onClicked: root.toCalendar() }
+            Action { text: "Privacy"; quiet: true; onClicked: dialogs.privacy() }
+            Action { text: "Question Bank"; quiet: true; onClicked: backend.page = "library" }
+            Action { text: "+ Add role"; enabled: !backend.sessionOpen; onClicked: root.addRole() }
         }
         GridLayout {
-            columns: root.narrow ? 1 : 2
+            columns: 2
             Layout.fillWidth: true
-            columnSpacing: 32
+            columnSpacing: root.width < 900 ? 18 : 32
             rowSpacing: 26
             ColumnLayout {
-                Layout.preferredWidth: root.narrow ? body.width : Math.min(288, body.width * 0.28)
+                Layout.preferredWidth: Math.min(310, body.width * 0.28)
                 Layout.maximumWidth: Layout.preferredWidth
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignTop
                 spacing: 13
-                Action {
-                    visible: root.narrow && !!root.current.id
-                    text: root.expandList ? "Hide applications" : "Switch application   ›"
-                    onClicked: root.expandList=!root.expandList
-                }
                 ColumnLayout {
-                    visible: !root.narrow || root.expandList || !root.current.id
                     Layout.fillWidth: true
                     spacing: 13
                     RowLayout {
-                        Title { text: "Applications" }
+                        Title { text: root.showArchive ? "Archive" : "Active"; Layout.minimumWidth: 0 }
                         Action { text: root.showArchive ? "Active" : "Archived"; quiet: true; onClicked: root.showArchive=!root.showArchive }
                     }
                     TextField {
-                        visible: root.apps.length>=5
+                        id: search
+                        visible: root.apps.length+root.untracked.length>=5 || !!text
                         placeholderText: "Filter by company or role"
                         font.pixelSize: 12
                         Layout.fillWidth: true
@@ -210,24 +260,28 @@ Flickable {
                     }
                     Caption { visible: !appList.count; text: root.showArchive ? "No matching archived applications." : "Choose a saved role to start tracking." }
                     Rule { Layout.topMargin: 9 }
-                    Title { text: "Saved roles"; font.pixelSize: 13 }
-                    ComboBox {
-                        id: roles
-                        objectName: "rolePicker"
-                        Layout.fillWidth: true
-                        enabled: !backend.sessionOpen
-                        implicitHeight: 34
-                        font.pixelSize: 12
-                        model: backend.jobs.map(j => [j.company,j.title].filter(Boolean).join(" · ") || "Saved role")
-                        currentIndex: backend.jobs.findIndex(j=>j.id===backend.jobId)
-                        displayText: currentIndex<0?"Select a role":currentText
-                        onActivated: i => backend.jobId=backend.jobs[i].id
-                    }
                     Action {
-                        text: root.current.id ? "New application cycle" : "Track application"
-                        enabled: backend.jobId>0 && !backend.sessionOpen
-                        prominent: !root.current.id
-                        onClicked: root.current.id ? dialogs.newCycle() : root.tracker.track()
+                        visible: !!root.current.id
+                        text: "New application cycle"
+                        enabled: !backend.sessionOpen
+                        onClicked: dialogs.newCycle()
+                    }
+                    Title { text: "Saved roles"; visible: !!saved.count; font.pixelSize: 13 }
+                    Repeater {
+                        id: saved
+                        model: root.untracked.filter(j => (j.company+" "+j.title).toLowerCase().includes(root.filter))
+                        Tile {
+                            required property var modelData
+                            enabled: !backend.sessionOpen
+                            activeTile: backend.jobId===modelData.id && !root.current.id
+                            onActivated: {
+                                backend.jobId=modelData.id
+                                root.tab=0
+                                root.scrollTo(appHeading)
+                            }
+                            Title { text: modelData.company || "Opportunity"; font.pixelSize: 13 }
+                            Caption { text: modelData.title || "Untitled role" }
+                        }
                     }
                     Caption { visible: !!backend.resumeId; text: "Resume   ·   " + backend.resumeName; maximumLineCount: 2; elide: Text.ElideRight }
                     Action { text: "Change resume"; quiet: true; visible: !!backend.resumeId; enabled: !backend.sessionOpen; onClicked: backend.page="profile" }
@@ -407,90 +461,9 @@ Flickable {
                     }
                     Repeater {
                         model: root.meetings
-                        Panel {
-                            id: meetingCard
+                        MeetingPanel {
                             required property var modelData
-                            readonly property var m: modelData
-                            readonly property bool past: m.status==="Completed"
-                            readonly property var linked: m.calendar || ({})
-                            readonly property bool changedTime: !!linked.start && m.status==="Scheduled" && !linked.cancelled && linked.start !== m.scheduled
-                            readonly property bool withdrawn: m.status==="Scheduled" && !!linked.cancelled
-                            Title { text: m.round+"   ·   "+m.status }
-                            Caption { text: root.stamp(m.started || m.scheduled || m.ended)+(m.ended && m.started ? "   –   "+root.stamp(m.ended):"")+(m.zone?"   ·   "+m.zone:"") }
-                            Caption {
-                                visible: m.hasCalendar
-                                color: withdrawn || changedTime || m.calendarUnavailable ? Theme.warn : Theme.live
-                                text: m.calendarUnavailable ? "Calendar link unavailable. Your local interview is still saved."
-                                    : !linked.checked ? "Calendar link locked" : "Google Calendar    ·    Checked " + root.stamp(linked.checked)
-                                    + (withdrawn ? "    ·    Canceled on Google. Review before canceling locally."
-                                    : changedTime ? "    ·    Google time differs. " + calendarPanel.stamp(linked.start) : "")
-                            }
-                            Strip {
-                                visible: meetingCard.m.hasCalendar && !!meetingCard.linked.checked && !backend.sessionOpen
-                                enabled: !backend.calendar.busy
-                                Action { text: "Use Google time"; visible: meetingCard.changedTime; onClicked: backend.calendar.resolve(meetingCard.m.id,"move",meetingCard.linked.revision) }
-                                Action { text: "Confirm cancellation"; visible: meetingCard.withdrawn; textColor: Theme.danger; onClicked: backend.calendar.resolve(meetingCard.m.id,"cancel",meetingCard.linked.revision) }
-                                Action { text: "Check for changes"; visible: meetingCard.m.status==="Scheduled"; onClicked: backend.calendar.refresh() }
-                                Action { text: "Keep local and unlink"; quiet: true; onClicked: backend.calendar.resolve(meetingCard.m.id,"unlink",meetingCard.linked.revision) }
-                            }
-                            Caption { visible: !!text; text: m.secured && !root.dataView.unlocked ? "Private details locked" : root.people(m); color: Theme.accent }
-                            Caption { visible: !!text; text: m.takeaway ? "SAVED TAKEAWAY" : ""; color: Theme.live; font.pixelSize: 11 }
-                            Caption { visible: !!text; text: m.takeaway||""; color: Theme.text; font.pixelSize: 14 }
-                            Caption { visible: !!text; text: m.notes||""; color: Theme.text; font.pixelSize: 13 }
-                            Repeater {
-                                model: meetingCard.m.sessions || []
-                                ColumnLayout {
-                                    required property var modelData
-                                    Layout.fillWidth: true
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        Caption { text: "Session  ·  "+Qt.formatDateTime(new Date(modelData.started_at),"MMM d, h:mm ap") }
-                                        Action {
-                                            visible: !!modelData.transcriptState
-                                            enabled: !backend.sessionOpen
-                                            text: "Transcript   ·   "+(backend.history.finishing && modelData.transcriptState==="Interrupted"?"Finishing":modelData.transcriptState||"")+"   ›"
-                                            onClicked: transcript.show(modelData.id)
-                                        }
-                                    }
-                                    TextEdit {
-                                        visible: !!text
-                                        readOnly: true
-                                        selectByMouse: true
-                                        textFormat: TextEdit.RichText
-                                        text: modelData.html || ""
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        wrapMode: TextEdit.Wrap
-                                        color: Theme.text
-                                        font.pixelSize: 13
-                                    }
-                                }
-                            }
-                            Strip {
-                                visible: !backend.sessionOpen && ["Scheduled","Interrupted","Completed"].includes(meetingCard.m.status)
-                                Action {
-                                    text: backend.history.finishing ? "Finishing transcript…" : "Debrief"
-                                    visible: meetingCard.past
-                                    enabled: root.dataView.unlocked && !backend.history.finishing
-                                    prominent: true
-                                    onClicked: recap.show(meetingCard.m)
-                                }
-                                Action { text: meetingCard.m.status==="Scheduled"?"Set up live":"Resume call"; visible: !root.current.archived; onClicked: root.tracker.prepareSession(meetingCard.m.id) }
-                                Action { text: "Link calendar event"; visible: !meetingCard.m.hasCalendar && meetingCard.m.status!=="Interrupted" && !root.current.archived; onClicked: calendarPanel.show(meetingCard.m,false) }
-                                Action { text: "Edit details"; visible: meetingCard.m.status!=="Interrupted"; enabled: !meetingCard.m.secured || root.dataView.unlocked; onClicked: dialogs.meeting(meetingCard.m,meetingCard.past) }
-                                Action { text: meetingCard.past ? "Set follow-up time" : "Mark completed"; onClicked: dialogs.complete(meetingCard.m) }
-                                Action { text: "No-show"; visible: !meetingCard.past; onClicked: root.tracker.meetingState(meetingCard.m.id,"No-show",0) }
-                                Action { text: "Cancel meeting"; visible: !meetingCard.past; onClicked: root.tracker.meetingState(meetingCard.m.id,"Canceled",0) }
-                                Action { text: "Link earlier call"; visible: meetingCard.past && (root.dataView.unassigned||[]).length>0; onClicked: dialogs.link(meetingCard.m) }
-                            }
-                            Action {
-                                visible: !backend.sessionOpen
-                                enabled: !backend.history.finishing
-                                text: "Delete interview"
-                                quiet: true
-                                textColor: Theme.danger
-                                onClicked: root.deleteRequested(meetingCard.m.id,meetingCard.m.round,meetingCard.m.sessions.length)
-                            }
+                            m: modelData
                         }
                     }
                     Action { text: "Browse earlier call notes"; onClicked: backend.page="preparation" }
@@ -529,7 +502,137 @@ Flickable {
             }
         }
     }
-    CalendarDialog { id: calendarPanel; onPrivacyRequested: dialogs.privacy() }
+    component MeetingPanel: Panel {
+        id: meetingCard
+        required property var m
+        readonly property bool past: m.status==="Completed"
+        readonly property var linked: m.calendar || ({})
+        readonly property bool changedTime: !!linked.start && m.status==="Scheduled" && !linked.cancelled && linked.start !== m.scheduled
+        readonly property bool withdrawn: m.status==="Scheduled" && !!linked.cancelled
+        Title { text: (m.round || "")+"   ·   "+(m.status || "") }
+        Caption { text: root.stamp(m.started || m.scheduled || m.ended)+(m.ended && m.started ? "   –   "+root.stamp(m.ended):"")+(m.zone?"   ·   "+m.zone:"") }
+        Caption {
+            visible: !!m.hasCalendar
+            color: withdrawn || changedTime || m.calendarUnavailable ? Theme.warn : Theme.live
+            text: m.calendarUnavailable ? "Calendar link unavailable. Your local interview is still saved."
+                : !linked.checked ? "Calendar link locked" : "Google Calendar    ·    Checked " + root.stamp(linked.checked)
+                + (withdrawn ? "    ·    Canceled on Google. Review before canceling locally."
+                : changedTime ? "    ·    Google time differs. " + calendarPanel.stamp(linked.start) : "")
+        }
+        Strip {
+            visible: !!meetingCard.m.hasCalendar && !!meetingCard.linked.checked && !backend.sessionOpen
+            enabled: !backend.calendar.busy
+            Action { text: "Use Google time"; visible: meetingCard.changedTime; onClicked: backend.calendar.resolve(meetingCard.m.id,"move",meetingCard.linked.revision) }
+            Action { text: "Confirm cancellation"; visible: meetingCard.withdrawn; textColor: Theme.danger; onClicked: backend.calendar.resolve(meetingCard.m.id,"cancel",meetingCard.linked.revision) }
+            Action { text: "Check for changes"; visible: meetingCard.m.status==="Scheduled"; onClicked: backend.calendar.refresh() }
+            Action { text: "Keep local and unlink"; quiet: true; onClicked: backend.calendar.resolve(meetingCard.m.id,"unlink",meetingCard.linked.revision) }
+        }
+        Caption { visible: !!text; text: m.secured && !root.dataView.unlocked ? "Private details locked" : root.people(m); color: Theme.accent }
+        Strip {
+            visible: !backend.sessionOpen && ["Scheduled","Interrupted","Completed"].includes(meetingCard.m.status)
+            Action {
+                text: backend.history.finishing ? "Finishing transcript…" : "Debrief"
+                visible: meetingCard.past
+                enabled: root.dataView.unlocked && !backend.history.finishing
+                prominent: true
+                onClicked: recap.show(meetingCard.m)
+            }
+            Action { text: meetingCard.m.status==="Scheduled"?"Set up live":"Resume call"; prominent: meetingCard.m.status==="Scheduled"; visible: !root.current.archived; onClicked: { const id = meetingCard.m.id; detail.close(); root.tracker.prepareSession(id) } }
+            Action { text: "Link calendar event"; visible: !meetingCard.m.hasCalendar && meetingCard.m.status!=="Interrupted" && !root.current.archived; onClicked: calendarPanel.show(meetingCard.m,false) }
+            Action { text: "Edit details"; visible: meetingCard.m.status!=="Interrupted"; enabled: !meetingCard.m.secured || root.dataView.unlocked; onClicked: dialogs.meeting(meetingCard.m,meetingCard.past) }
+            Action { text: meetingCard.past ? "Set follow-up time" : "Mark completed"; onClicked: dialogs.complete(meetingCard.m) }
+            Action { text: "No-show"; visible: !meetingCard.past; onClicked: root.tracker.meetingState(meetingCard.m.id,"No-show",0) }
+            Action { text: "Cancel meeting"; visible: !meetingCard.past; onClicked: root.tracker.meetingState(meetingCard.m.id,"Canceled",0) }
+            Action { text: "Link earlier call"; visible: meetingCard.past && (root.dataView.unassigned||[]).length>0; onClicked: dialogs.link(meetingCard.m) }
+        }
+        Caption { visible: !!text; text: m.takeaway ? "SAVED TAKEAWAY" : ""; color: Theme.live; font.pixelSize: 11 }
+        Caption { visible: !!text; text: m.takeaway||""; color: Theme.text; font.pixelSize: 14 }
+        Caption { visible: !!text; text: m.notes||""; color: Theme.text; font.pixelSize: 13 }
+        Repeater {
+            model: meetingCard.m.sessions || []
+            ColumnLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                RowLayout {
+                    Layout.fillWidth: true
+                    Caption { text: "Session  ·  "+Qt.formatDateTime(new Date(modelData.started_at),"MMM d, h:mm ap") }
+                    Action {
+                        visible: !!modelData.transcriptState
+                        enabled: !backend.sessionOpen
+                        text: "Transcript   ·   "+(backend.history.finishing && modelData.transcriptState==="Interrupted"?"Finishing":modelData.transcriptState||"")+"   ›"
+                        onClicked: transcript.show(modelData.id)
+                    }
+                }
+                TextEdit {
+                    visible: !!text
+                    readOnly: true
+                    selectByMouse: true
+                    textFormat: TextEdit.RichText
+                    text: modelData.html || ""
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    wrapMode: TextEdit.Wrap
+                    color: Theme.text
+                    font.pixelSize: 13
+                }
+            }
+        }
+        Action {
+            visible: !backend.sessionOpen
+            enabled: !backend.history.finishing
+            text: "Delete interview"
+            quiet: true
+            textColor: Theme.danger
+            onClicked: { root.deleteRequested(meetingCard.m.id,meetingCard.m.round,meetingCard.m.sessions.length); detail.close() }
+        }
+    }
+
+    Dialog {
+        id: detail
+        property double meetingId: 0
+        readonly property var meeting: root.meetingFor(meetingId)
+        onMeetingChanged: if (visible && !meeting.id) close()
+        onClosed: meetingId=0
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(765,parent.width-50)
+        height: Math.min(detailLayout.implicitHeight+44,parent.height-48)
+        modal: true
+        padding: 22
+        background: Rectangle { radius: 14; color: Theme.surface; border.color: Theme.line }
+        contentItem: ColumnLayout {
+            id: detailLayout
+            spacing: 14
+            RowLayout {
+                Layout.fillWidth: true
+                Title { text: [root.current.company, root.current.title].filter(Boolean).join("   ·   "); font.pixelSize: 17 }
+                Action {
+                    text: "Prepare"
+                    visible: detail.meeting.status==="Scheduled" && !root.current.archived
+                    onClicked: { detail.close(); root.go(root.current.id,0) }
+                }
+                Action { text: "Close"; onClicked: detail.close() }
+            }
+            Flickable {
+                id: detailScroll
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                implicitHeight: detailPanel.implicitHeight
+                contentWidth: width
+                contentHeight: detailPanel.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                ColumnLayout {
+                    id: detailPanel
+                    width: detailScroll.width - (detailScroll.height < implicitHeight ? 12 : 0)
+                    MeetingPanel { m: detail.meeting }
+                }
+            }
+        }
+        onOpened: detailScroll.contentY = 0
+    }
+    CalendarDialog { id: calendarPanel; onPrivacyRequested: dialogs.privacy(); onScheduled: at => root.revealSaved(at) }
     DebriefDialog { id: recap; onShowSource: (session,segment) => transcript.show(session,segment) }
     TranscriptDialog { id: transcript }
     TrackerDialogs { id: dialogs; dashboard: root }

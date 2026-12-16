@@ -346,13 +346,15 @@ void CalendarController::refresh()
         setState(e.message);
     }
 }
-bool CalendarController::link(qint64 meeting, const QString &round, const QVariantList &contacts)
+bool CalendarController::link(qint64 meeting, const QString &round, const QVariantList &contacts,
+                              qint64 application)
 {
-    if (!ready() || selection_.isEmpty() || !app_)
+    const auto destination = meeting || !application ? app_ : application;
+    if (!ready() || selection_.isEmpty() || !destination)
         return false;
     try
     {
-        store().linkCalendar(profile_, app_, meeting, client_.subject(), selection_, round, contacts);
+        store().linkCalendar(profile_, destination, meeting, client_.subject(), selection_, round, contacts);
         clearResults();
         b->tracker_.refresh();
         setState("Calendar event linked.");

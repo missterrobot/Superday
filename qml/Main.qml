@@ -141,6 +141,8 @@ ApplicationWindow {
     readonly property var downloadStatus: backend.modelDownload
 
     function switchSection(page) {
+        if (page === "dashboard" && dashboardHost.item && dashboardHost.item.toCalendar)
+            dashboardHost.item.toCalendar()
         if (page === "settings" && settingsIndex === 6)
             backend.page = "diagnostics"
         else
@@ -316,7 +318,7 @@ ApplicationWindow {
                             if (window.section === "settings")
                                 window.switchSetting(index)
                             else
-                                backend.page = modelData.page
+                                window.switchSection(modelData.page)
                         }
                     }
                 }

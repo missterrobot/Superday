@@ -106,6 +106,16 @@ void OpportunityTracker::refresh()
                 }
             }
             next["applications"] = apps;
+            auto schedule = store_.schedule(profile);
+            // Refresh only runs outside a session. A leftover Live row is an interrupted call.
+            for (auto &entry : schedule) {
+                auto item = entry.toMap();
+                if (item["status"] == "Live") {
+                    item["status"] = "Interrupted";
+                    entry = item;
+                }
+            }
+            next["schedule"] = schedule;
             next["current"] = current;
             next["unlocked"] = store_.vault.unlocked();
             next["initialized"] = store_.vault.initialized();
@@ -407,8 +417,13 @@ bool OpportunityTracker::saveMeeting(const QVariantMap &meeting)
 {
     return run([&] {
         ensure(!b->sessionOpen(), "Finish the session first.");
+        const auto destination = meeting.value("applicationId", app_).toLongLong();
+        if (destination != app_) {
+            ensure(!meeting["id"].toLongLong() && !store_.application(b->profileId_, destination)["archived"].toBool(),
+                   "Choose an active application for this interview.");
+        }
         requirePrivate();
-        store_.saveMeeting(b->profileId_, app_, meeting);
+        store_.saveMeeting(b->profileId_, destination, meeting);
         b->setStatus("Interview saved locally.");
     });
 }

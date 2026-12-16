@@ -134,6 +134,8 @@ set_source_files_properties(
     ../qml/DiagRow.qml PROPERTIES QT_RESOURCE_ALIAS DiagRow.qml)
 
 set_source_files_properties(../qml/OpportunityDashboard.qml PROPERTIES QT_RESOURCE_ALIAS OpportunityDashboard.qml)
+set_source_files_properties(../qml/InterviewCalendar.qml PROPERTIES QT_RESOURCE_ALIAS InterviewCalendar.qml)
+set_source_files_properties(../qml/InterviewRoles.qml PROPERTIES QT_RESOURCE_ALIAS InterviewRoles.qml)
 set_source_files_properties(../qml/TrackerDialogs.qml PROPERTIES QT_RESOURCE_ALIAS TrackerDialogs.qml)
 set_source_files_properties(../qml/TranscriptCapture.qml PROPERTIES QT_RESOURCE_ALIAS TranscriptCapture.qml)
 set_source_files_properties(../qml/CalendarDialog.qml PROPERTIES QT_RESOURCE_ALIAS CalendarDialog.qml)
@@ -145,6 +147,8 @@ qt_add_qml_module(superday
     NO_CACHEGEN
     QML_FILES
         ../qml/Main.qml
+        ../qml/InterviewCalendar.qml
+        ../qml/InterviewRoles.qml
         ../qml/CalendarDialog.qml
         ../qml/DebriefDialog.qml
         ../qml/TranscriptDialog.qml

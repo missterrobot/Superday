@@ -36,6 +36,7 @@ class TrackerStore
     QVariantList commitments(qint64 profile) const;
     InterviewVault vault;
     QVariantList applications(qint64 profile) const;
+    QVariantList schedule(qint64 profile) const;
     QVariantMap application(qint64 profile, qint64 id) const;
     qint64 track(qint64 profile, qint64 job);
     void select(qint64 profile, qint64 id);

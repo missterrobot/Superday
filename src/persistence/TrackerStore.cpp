@@ -152,6 +152,18 @@ QVariantList TrackerStore::applications(qint64 profile) const
                 {profile});
 }
 
+QVariantList TrackerStore::schedule(qint64 profile) const
+{
+    // Keep the month view independent of the open role. Private notes, contacts and
+    // Google identifiers are only needed when the user opens an interview.
+    return rows("SELECT i.id,i.app_id,i.round,i.status,coalesce(i.started,i.scheduled,i.ended) AS at, "
+                "a.cycle,a.archived,j.company,j.title,c.interview_id IS NOT NULL AS linked "
+                "FROM interviews i JOIN applications a ON a.id=i.app_id "
+                "JOIN job_profiles j ON j.id=a.job_id LEFT JOIN calendar_links c ON c.interview_id=i.id "
+                "WHERE a.profile_id=? AND coalesce(i.started,i.scheduled,i.ended) IS NOT NULL "
+                "ORDER BY at,i.id", {profile});
+}
+
 qint64 TrackerStore::track(qint64 profile, qint64 job)
 {
     qint64 id = 0;

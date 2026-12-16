@@ -50,7 +50,8 @@ Dialog {
     }
     function meeting(m,wasPast) {
         past=wasPast
-        meetingRound.text=m.round || current.round || "Round 1"
+        roles.reset()
+        meetingRound.text=m.round || roles.selected.round || "Round 1"
         time.text=Qt.formatDateTime(new Date((m.ended||m.scheduled||Date.now()/1000+(past?-3600:86400))*1000),"yyyy-MM-dd HH:mm")
         notes.text=m.notes||""
         attendees=(m.people || []).map(p=>({name:p.name,email:p.email,role:p.role}))
@@ -86,9 +87,12 @@ Dialog {
             ok=tracker.unlock(phrase.text)
         }
         if(mode==="meeting") {
+            if (!selected.id && !roles.selected.id) { problem="Choose an active application."; return }
             let people=[]
             for(let i=0;i<panel.count;++i)people.push(panel.itemAt(i).value())
-            ok=tracker.saveMeeting({id:selected.id||0,round:meetingRound.text,when:seconds(time.text),status:past?"Completed":"Scheduled",notes:notes.text,people:people})
+            const when = seconds(time.text)
+            ok=tracker.saveMeeting({id:selected.id||0,applicationId:selected.id ? context : roles.selectedId,round:meetingRound.text,when:when,status:past?"Completed":"Scheduled",notes:notes.text,people:people})
+            if (ok && !selected.id) dashboard.revealSaved(when)
         }
         if(mode==="draft")ok=tracker.saveDraft(selected.id,subject.text,message.text,copy)
         if(mode==="end") {
@@ -182,6 +186,11 @@ Dialog {
                     visible: pop.mode==="meeting"
                     Layout.fillWidth: true
                     spacing: 12
+                    InterviewRoles {
+                        id: roles
+                        visible: !pop.selected.id
+                        onPicked: application => meetingRound.text=application.round || "Round 1"
+                    }
                     Note { text: "Round" }
                     Field { id: meetingRound; maximumLength:80 }
                     Note { text: (pop.past?"Actual end":"Scheduled start")+"  ·  Local time YYYY-MM-DD HH:MM" }

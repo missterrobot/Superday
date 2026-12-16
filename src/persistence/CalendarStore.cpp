@@ -103,11 +103,13 @@ QVariantList TrackerStore::calendarLinks(qint64 profile, bool scheduledOnly) con
     return result;
 }
 qint64 TrackerStore::linkCalendar(qint64 profile, qint64 app, qint64 meeting, const QString &subject,
-                                  const QVariantMap &event, const QString &round, const QVariantList &contacts)
+                                  const QVariantMap &event, const QString &round, const QVariantList &contacts,
+                                  const QVariantMap &firm)
 {
     ensure(vault.unlocked(), "Unlock interview storage in Privacy first.");
-    auto applicationRow = application(profile, app);
-    ensure(!subject.isEmpty() && !applicationRow["archived"].toBool() && !event["cancelled"].toBool() &&
+    if (app || meeting)
+        ensure(!application(profile, app)["archived"].toBool(), "Choose an active application.");
+    ensure(!subject.isEmpty() && !event["cancelled"].toBool() &&
                CalendarClient::sameOccurrence(event, event) && !round.trimmed().isEmpty(),
            "Choose an active application, round and confirmed event.");
     auto start = event["start"].toLongLong(), end = event["end"].toLongLong(),
@@ -127,6 +129,8 @@ qint64 TrackerStore::linkCalendar(qint64 profile, qint64 app, qint64 meeting, co
                 "SELECT interview_id FROM calendar_links WHERE profile_id=? AND (event_key=? OR occurrence_key=?)",
                 {profile, key, occurrence});
             ensure(!dupe.next(), "This event is already linked to an interview in this profile.");
+            if (!app)
+                app = calendarApplication(profile, firm, round);
             if (meeting)
             {
                 auto existing = one("SELECT status FROM interviews WHERE id=? AND app_id=? AND NOT EXISTS "
@@ -148,6 +152,8 @@ qint64 TrackerStore::linkCalendar(qint64 profile, qint64 app, qint64 meeting, co
                         .lastInsertId()
                         .toLongLong();
             }
+            query("UPDATE interviews SET minutes=? WHERE id=?", {qBound(1LL, (end - start) / 60, 1440LL), meeting});
+            query("DELETE FROM calendar_posts WHERE interview_id=?", {meeting});
             if (!contacts.isEmpty())
             {
                 auto data = privateData(meeting);

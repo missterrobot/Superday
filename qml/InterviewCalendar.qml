@@ -9,14 +9,12 @@ ColumnLayout {
     required property double now
     required property var pending
     required property var entries
-    required property bool hasRoles
     signal openRound(var entry, string action)
     signal scheduleAt(double at, bool past)
     signal showApplications()
     signal showFollowUps()
     signal openTask(var task)
     signal google(bool settings)
-    signal addRole()
     signal showDay()
     readonly property bool compact: width < 950
     readonly property date today: new Date(todayKey + "T12:00:00")
@@ -51,6 +49,7 @@ ColumnLayout {
     readonly property bool dayMode: chosen.length > 0
     property bool tasksRequested: false
     readonly property bool tasksMode: tasksRequested && pending.length>0
+    readonly property string taskLabel: pending.some(t => t.kind==="Reminder") ? "Reminders" : "Follow-ups"
     readonly property var activeMonth: entries.filter(e => inMonth(new Date(e.at*1000)))
     readonly property bool connected: !!backend.calendar.email && !backend.calendar.reconnect
     spacing: 14
@@ -82,7 +81,6 @@ ColumnLayout {
         selectedDay = key(date)
     }
     function add(date) {
-        if (!hasRoles) { showApplications(); return }
         const past = key(date) < todayKey
         let when = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 10)
         if (!past && when.getTime() < now*1000) {
@@ -100,15 +98,18 @@ ColumnLayout {
         agendaScroll.contentY = 0
         if (compact) showDay()
     }
-    function company(e) { return e.company || e.title || "Interview" }
+    function company(e) { return e.kind ? e.title : e.company || e.title || "Interview" }
     function clockTime(e) { return Qt.formatTime(new Date(e.at*1000), "h:mm ap") }
     function tone(e) {
         if (e.status === "Completed") return Theme.good
+        if (e.kind === "Reminder") return "#c7afff"
+        if (e.kind === "Networking") return "#7dcde5"
+        if (e.kind === "Personal") return "#f3a6bc"
         if (e.status === "Scheduled") return Theme.accent
         return e.status === "Interrupted" ? Theme.danger : Theme.muted
     }
     function title(e) {
-        return company(e) + "  ·  " + e.round + "  ·  " + clockTime(e) + "  ·  " + e.status
+        return company(e) + "  ·  " + (e.kind || e.round) + "  ·  " + clockTime(e) + "  ·  " + e.status
     }
 
     component Copy: Label {
@@ -146,16 +147,15 @@ ColumnLayout {
         Item { Layout.fillWidth: true }
         ButtonSmall { text: "Applications  ↓"; quiet: true; onClicked: month.showApplications() }
         ButtonSmall {
-            visible: month.hasRoles
             text: month.connected ? "Import from Google" : "Connect Google"
             enabled: !backend.sessionOpen
             onClicked: month.google(!month.connected)
         }
         ButtonSmall {
-            text: month.hasRoles ? "+ Interview" : "+ Add role"
+            text: "+ Event"
             prominent: true
             enabled: !backend.sessionOpen
-            onClicked: month.hasRoles ? month.scheduleAt(0,false) : month.addRole()
+            onClicked: month.scheduleAt(0,false)
         }
     }
     GridLayout {
@@ -219,7 +219,7 @@ ColumnLayout {
                         bottomLeftRadius: index === cells.count-7 ? 10 : 0
                         bottomRightRadius: index === cells.count-1 ? 10 : 0
                         Accessible.role: Accessible.Button
-                        Accessible.name: Qt.formatDate(date,"dddd, MMMM d, yyyy") + (items.length ? ", "+items.map(e=>month.title(e)).join(", ") : ", Add interview")
+                        Accessible.name: Qt.formatDate(date,"dddd, MMMM d, yyyy") + (items.length ? ", "+items.map(e=>month.title(e)).join(", ") : ", Add event")
                         activeFocusOnTab: today || !!items.length || index===month.first.getDay()
                         function activate() { month.pick(date, items) }
                         Accessible.onPressAction: activate()
@@ -273,8 +273,8 @@ ColumnLayout {
                             id: addSlot
                             anchors.right: parent.right; anchors.rightMargin: 3; y: day.tight ? 1 : 3
                             width: 24; height: day.tight ? 20 : 23; leftPadding: 0; rightPadding: 0
-                            text: "+"; Accessible.name: "Add interview on " + Qt.formatDate(day.date,"MMMM d")
-                            visible: !backend.sessionOpen && month.hasRoles && dayHover.hovered && (!day.tight || day.items.length<2)
+                            text: "+"; Accessible.name: "Add event on " + Qt.formatDate(day.date,"MMMM d")
+                            visible: !backend.sessionOpen && dayHover.hovered && (!day.tight || day.items.length<2)
                             textColor: Theme.accent; font.pixelSize: 16; quiet: true
                             onClicked: month.add(day.date)
                         }
@@ -304,7 +304,7 @@ ColumnLayout {
                                             width: parent.width; textFormat: Text.PlainText
                                             color: chip.accent; font.pixelSize: 11; font.weight: Font.DemiBold
                                             elide: Text.ElideRight; font.strikeout: chip.inactive
-                                            text: chip.roomy ? chip.e.round : month.clockTime(chip.e).replace(" ","")+"  "+month.company(chip.e)
+                                            text: chip.roomy ? (chip.e.kind || chip.e.round) : month.clockTime(chip.e).replace(" ","")+"  "+month.company(chip.e)
                                         }
                                         Text {
                                             visible: chip.roomy
@@ -379,7 +379,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Copy {
                     font.pixelSize: 17; font.weight: Font.DemiBold; color: Theme.text
-                    text: month.tasksMode ? "Follow-ups" : month.dayMode ? Qt.formatDate(new Date(month.chosen[0].at*1000),"ddd, MMM d")
+                    text: month.tasksMode ? month.taskLabel : month.dayMode ? Qt.formatDate(new Date(month.chosen[0].at*1000),"ddd, MMM d")
                         : month.thisMonth ? "Agenda" : Qt.formatDate(month.first,"MMMM") + " agenda"
                 }
                 ButtonSmall {
@@ -389,7 +389,7 @@ ColumnLayout {
                 }
                 ButtonSmall {
                     visible: !month.dayMode && !month.tasksMode
-                    text: "Follow-ups  " + month.pending.length
+                    text: month.taskLabel + "  " + month.pending.length
                     textColor: month.pending.length ? Theme.accent : Theme.muted
                     implicitHeight: 27; quiet: true
                     enabled: !backend.sessionOpen
@@ -411,9 +411,9 @@ ColumnLayout {
                     width: parent.width - (parent.contentHeight > parent.height ? 12 : 0)
                     spacing: 15
                     ButtonSmall {
-                        visible: month.dayMode && month.hasRoles
+                        visible: month.dayMode
                         enabled: !backend.sessionOpen
-                        text: "+ Add another interview"
+                        text: "+ Add another event"
                         onClicked: month.add(new Date(month.chosen[0].at*1000))
                     }
                     ButtonSmall {
@@ -421,7 +421,7 @@ ColumnLayout {
                         Layout.fillWidth: true
                         enabled: !backend.sessionOpen
                         selected: true
-                        text: "Follow-up due  ·  Review  ›"
+                        text: "Reminder due  ·  Review  ›"
                         onClicked: month.showFollowUps()
                     }
                     Repeater {
@@ -432,14 +432,14 @@ ColumnLayout {
                             readonly property var t: modelData
                             Layout.fillWidth: true
                             spacing: 8
-                            Copy { text: [month.company(taskCard.t),taskCard.t.round].join("  ·  "); font.weight: Font.DemiBold; font.pixelSize: 14; color: Theme.text }
-                            Copy { text: taskCard.t.key ? taskCard.t.text : "Thank " + (taskCard.t.name || "your interviewer"); wrapMode: Text.Wrap }
+                            Copy { text: [month.company(taskCard.t),taskCard.t.kind || taskCard.t.round].join("  ·  "); font.weight: Font.DemiBold; font.pixelSize: 14; color: Theme.text }
+                            Copy { text: taskCard.t.kind ? "Personal reminder" : taskCard.t.key ? taskCard.t.text : "Thank " + (taskCard.t.name || "your interviewer"); wrapMode: Text.Wrap }
                             Copy {
                                 text: taskCard.t.due ? Qt.formatDateTime(new Date(taskCard.t.due*1000),"ddd, MMM d  ·  h:mm ap") : "No reminder"
                                 color: taskCard.t.due && taskCard.t.due <= month.now ? Theme.accent : Theme.muted
                             }
                             ButtonSmall {
-                                text: taskCard.t.key ? "Open debrief" : "Review thank-you"
+                                text: taskCard.t.kind ? "Review reminder" : taskCard.t.key ? "Open debrief" : "Review thank-you"
                                 enabled: !backend.sessionOpen
                                 onClicked: month.openTask(taskCard.t)
                             }
@@ -472,6 +472,7 @@ ColumnLayout {
                                     readonly property bool planned: e.status==="Scheduled" && !e.archived
                                     readonly property bool done: e.status==="Completed"
                                     readonly property date when: new Date(e.at*1000)
+                                    readonly property bool standalone: !!e.kind
                                     objectName: "agendaInterview-" + e.id
                                     Layout.fillWidth: true
                                     implicitHeight: summary.implicitHeight+28
@@ -511,24 +512,24 @@ ColumnLayout {
                                             font.pixelSize: 16; font.weight: Font.DemiBold; color: Theme.text
                                             maximumLineCount: 2; wrapMode: Text.Wrap
                                         }
-                                        Copy { text: [card.e.round, card.e.company ? card.e.title : ""].filter(Boolean).join("  ·  "); color: Theme.text }
-                                        Copy { text: [card.e.status,card.e.linked ? "Google Calendar" : "",card.e.archived ? "Archived" : ""].filter(Boolean).join("  ·  "); font.pixelSize: 11 }
+                                        Copy { text: [card.e.kind || card.e.round, card.standalone ? card.e.company : card.e.company ? card.e.title : ""].filter(Boolean).join("  ·  "); color: Theme.text }
+                                        Copy { text: [card.e.status,card.e.linked ? (card.standalone ? "Google copy" : "Google Calendar") : card.e.pendingPost ? "Google unconfirmed" : "",card.e.archived ? "Archived" : ""].filter(Boolean).join("  ·  "); font.pixelSize: 11 }
                                         Flow {
                                             Layout.fillWidth: true
                                             Layout.topMargin: 6
                                             spacing: 6
                                             ButtonSmall {
-                                                text: card.planned ? "Prepare" : card.done ? "Debrief" : "Details"
+                                                text: card.standalone ? "Edit" : card.planned ? "Prepare" : card.done ? "Debrief" : "Details"
                                                 selected: card.planned
                                                 implicitHeight: 29
-                                                enabled: !card.done || !backend.history.finishing
-                                                onClicked: month.openRound(card.e,card.planned ? "prepare" : card.done ? "debrief" : "details")
+                                                enabled: card.standalone || !card.done || !backend.history.finishing
+                                                onClicked: month.openRound(card.e,card.standalone ? "details" : card.planned ? "prepare" : card.done ? "debrief" : "details")
                                             }
                                             ButtonSmall {
                                                 visible: card.planned || card.done
-                                                text: card.planned ? "Set up live" : "Edit notes"
+                                                text: card.standalone ? (card.done ? "Reopen" : "Mark done") : card.planned ? "Set up live" : "Edit notes"
                                                 implicitHeight: 29
-                                                onClicked: month.openRound(card.e,card.planned ? "live" : "notes")
+                                                onClicked: month.openRound(card.e,card.standalone ? (card.done ? "reopen" : "done") : card.planned ? "live" : "notes")
                                             }
                                         }
                                     }
@@ -539,8 +540,7 @@ ColumnLayout {
                     Copy {
                         visible: !month.tasksMode && !month.dayMode && !month.upNext.length && !month.recent.length && !month.outstanding.length
                         wrapMode: Text.Wrap
-                        text: !month.hasRoles ? "Track an application below to schedule your first round."
-                              : month.thisMonth ? "Choose a date to add an interview, or import one from Google Calendar."
+                        text: month.thisMonth ? "Choose a date to add an interview, networking call, reminder or personal event."
                               : "No upcoming or completed interviews this month."
                     }
                 }

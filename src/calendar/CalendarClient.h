@@ -23,7 +23,9 @@ class CalendarClient final : public QObject
     QString email() const { return account_.value("email").toString(); }
     QString subject() const { return account_.value("sub").toString(); }
     bool connected() const { return !subject().isEmpty() && !account_.value("refresh_token").toString().isEmpty(); }
-    void authorize(const QJsonObject &config);
+    bool canCreate() const { return connected() && account_.value("calendarWrite").toBool(); }
+    void authorize(const QJsonObject &config, bool write = false);
+    void createEvent(const QVariantMap &draft);
     void list();
     void select(const QVariantMap &entry);
     void refresh(const QVariantList &links);
@@ -35,6 +37,7 @@ class CalendarClient final : public QObject
     void failed(const QString &message, bool reconnect);
     void listed(const QVariantList &events);
     void selected(const QVariantMap &event);
+    void created(const QVariantMap &event);
     void checked(const QVariantMap &link, const QVariantMap &event);
     void refreshed(int verified, int unavailable);
     void revoked();
@@ -56,7 +59,7 @@ class CalendarClient final : public QObject
     void exchange(const QString &code, const std::function<void()> &done);
     void withToken(const std::function<void()> &done);
     void request(const QUrl &url, const QByteArray &post, const std::function<void(int, const QJsonObject &)> &done,
-                 const QString &identityToken = {});
+                 const QString &identityToken = {}, bool json = false);
     void listPage(const QString &page);
     void checkNext();
 };

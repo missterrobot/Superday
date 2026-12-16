@@ -264,7 +264,7 @@ public:
     Q_INVOKABLE bool addSupplementaryNote(const QString &text);
     Q_INVOKABLE void updateFact(qint64 id, const QString &content, const QString &status);
     Q_INVOKABLE bool saveJob(const QString &url, const QString &company, const QString &title,
-                             const QString &location, const QString &notes, const QString &description);
+                             const QString &location, const QString &notes, const QString &description, qint64 editId = 0);
     Q_INVOKABLE void fetchJob(const QString &url);
     Q_INVOKABLE void deleteJob(qint64 id);
     Q_INVOKABLE void openJobUrl();

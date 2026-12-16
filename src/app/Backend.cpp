@@ -1023,23 +1023,29 @@ void Backend::updateFact(qint64 id, const QString &content, const QString &statu
 }
 
 bool Backend::saveJob(const QString &url, const QString &company, const QString &title, const QString &location,
-                      const QString &notes, const QString &description)
+                      const QString &notes, const QString &description, qint64 editId)
 {
     if (!canChangeWorkspace())
         return false;
     const QString normalized = normalizeUrl(url);
     const QString body = description.trimmed();
-    if (normalized.isEmpty() && body.isEmpty()) {
-        setStatus(QStringLiteral("Paste a job description or enter a public URL."));
+    if (editId && (editId != jobId_ || currentJob().isEmpty())) {
+        setStatus("Reopen the selected opportunity before editing.");
         return false;
     }
-    if (!normalized.isEmpty()) {
-        const qint64 existing = db_->jobIdForUrl(normalized);
-        if (existing > 0 && body.isEmpty()) {
-            setJobId(existing);
-            setStatus(QStringLiteral("That posting is already saved. Opened the existing opportunity."));
-            return true;
-        }
+    if (normalized.isEmpty() && body.isEmpty() && company.trimmed().isEmpty()) {
+        setStatus(QStringLiteral("Enter a firm, a description or a public URL."));
+        return false;
+    }
+    const qint64 byUrl = db_->jobIdForUrl(normalized);
+    if (byUrl && editId && byUrl != editId) {
+        setStatus("Another opportunity already uses this posting URL.");
+        return false;
+    }
+    if (!editId && byUrl && body.isEmpty()) {
+        setJobId(byUrl);
+        setStatus(QStringLiteral("That posting is already saved. Opened the existing opportunity."));
+        return true;
     }
     const auto parsed = JobText::interpret(body.isEmpty() ? description : body, normalized);
     const QString savedCompany = company.trimmed().isEmpty() ? parsed.value(QStringLiteral("company")).toString() : company.trimmed();
@@ -1047,7 +1053,7 @@ bool Backend::saveJob(const QString &url, const QString &company, const QString 
     const QString savedLocation = location.trimmed().isEmpty() ? parsed.value(QStringLiteral("location")).toString() : location.trimmed();
     const QString source = parsed.value(QStringLiteral("sourceText")).toString();
     const QString json = QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(parsed)).toJson(QJsonDocument::Compact));
-    const qint64 existing = normalized.isEmpty() ? 0 : db_->jobIdForUrl(normalized);
+    const qint64 existing = editId ? editId : byUrl;
     qint64 id = 0;
     if (existing > 0) {
         if (!db_->updateJob(existing, normalized, savedCompany, savedTitle, savedLocation, notes.trimmed(), source, json)) {

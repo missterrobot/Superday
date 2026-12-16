@@ -48,7 +48,7 @@ Dialog {
             if (contacts.itemAt(i).checked) selected.push(i)
         const at = choice.start
         const existing = !!target.id
-        if (service.link(target.id || 0, round.text, selected, roles.selectedId)) {
+        if (service.link(target.id || 0, round.text, selected, roles.selectedId, existing ? {} : roles.newFirm)) {
             close()
             if (!existing) scheduled(at)
         }
@@ -95,7 +95,7 @@ Dialog {
                 spacing: 6
                 Heading { font.pixelSize: 21; text: panel.choice.id ? "Confirm interview" : "Google Calendar" }
                 Copy {
-                    text: [backend.profileName, panel.service.email, "Read-only"].filter(Boolean).join("    ·    ")
+                    text: [backend.profileName, panel.service.email, panel.service.canCreate ? "Read + create" : "Read-only"].filter(Boolean).join("    ·    ")
                     color: panel.linked ? Theme.good : Theme.muted
                 }
             }
@@ -116,7 +116,9 @@ Dialog {
                 width: parent.width - 16
                 spacing: 16
                 Heading { text: panel.linked ? "Connection settings" : "Connect your personal Google account" }
-                Copy { text: "Superday reads your primary calendar. Google’s permission allows viewing events on all calendars you own. Superday cannot edit events, RSVP or read Gmail." }
+                Copy { text: panel.service.canCreate ? "Event creation enabled. Superday adds only events you choose to your primary calendar. Local edits and deletions stay local."
+                    : "The standard connection reads your primary calendar. To add events, enable creation below." }
+                Copy { text: "Google’s creation permission allows reading, creating, changing and deleting events on calendars you own. Superday only reads and creates events. It never invites guests or reads Gmail." }
                 Copy { text: "Choose which interviews and contacts to save. Other events stay in memory while you browse. Calendar data is excluded from AI prompts." }
                 ColumnLayout {
                     visible: !panel.linked && !panel.service.saved
@@ -140,7 +142,12 @@ Dialog {
                     }
                 }
                 Copy { text: "Superday tries to save your connection in the system keyring. While the Google project is in Testing, expect to reconnect after seven days." }
-                Copy { visible: panel.linked && !roles.choices.length; text: "Track an application to browse events." }
+                Action {
+                    visible: panel.linked && !panel.service.canCreate && !panel.confirming
+                    enabled: !panel.service.busy
+                    text: "Enable Google event creation"
+                    onClicked: panel.service.signIn(true)
+                }
                 Flow {
                     Layout.fillWidth: true
                     visible: panel.linked && !panel.confirming
@@ -149,11 +156,11 @@ Dialog {
                     Action {
                         text: "Browse events"
                         prominent: true
-                        enabled: panel.canBrowse && !!roles.choices.length
+                        enabled: panel.canBrowse
                         onClicked: { panel.manage = false; panel.service.browse() }
                     }
                     Action { text: "Check linked interviews"; enabled: panel.canBrowse; onClicked: panel.service.refresh() }
-                    Action { text: "Reconnect"; onClicked: panel.service.signIn() }
+                    Action { text: "Reconnect"; onClicked: panel.service.signIn(panel.service.canCreate) }
                 }
                 Copy { visible: !panel.unlocked; text: "Unlock interview storage before browsing or linking events."; color: Theme.warn }
                 Action { visible: !panel.unlocked; text: "Open Privacy"; onClicked: { panel.close(); panel.privacyRequested() } }
@@ -273,7 +280,7 @@ Dialog {
             Action {
                 text: panel.target.id ? "Link event" : panel.isPast ? "Confirm past interview" : "Schedule locally"
                 prominent: true
-                enabled: panel.canBrowse && !!round.text.trim() && (!!panel.target.id || !!roles.selected.id)
+                enabled: panel.canBrowse && !!round.text.trim() && (!!panel.target.id || roles.valid)
                 onClicked: panel.save()
             }
         }

@@ -37,7 +37,7 @@ ApplicationWindow {
         padding: 15
         background: Rectangle { color: Theme.panel; radius: 10; border.color: Theme.accent }
         RowLayout {
-            Label { text: "Interview follow-up due"; color: Theme.text }
+            Label { text: "Reminder due"; color: Theme.text }
             AppButton {
                 text: "Review"
                 prominent: true
@@ -333,11 +333,12 @@ ApplicationWindow {
 
             PageHost {
                 id: dashboardHost
-                sourceComponent: backend.profileId && backend.jobs.length ? trackedDashboard : setupDashboard
+                sourceComponent: backend.profileId ? trackedDashboard : setupDashboard
                 Component {
                     id: trackedDashboard
                     OpportunityDashboard {
                         onAddRole: jobDialog.open()
+                        onEditRole: jobDialog.editSelected()
                         onDeleteRequested: function(id, roundName, sessionCount) {
                             window.ask("Delete interview", "Delete " + roundName + " and its " + sessionCount
                                        + " linked session(s), including transcripts, corrections, debriefs, saved takeaways, tasks, notes, contacts, drafts and reminders? Backups and exported files will remain.",
@@ -483,7 +484,7 @@ ApplicationWindow {
                                 AppButton {
                                     text: "Delete"
                                     enabled: backend.profileId > 0
-                                    onClicked: window.ask("Delete profile", "Delete " + (backend.profileName || "this profile") + " and all associated resumes, applications, interviews, transcripts, notes, reminders and drafts? Job opportunities stay in the library.", "Delete", function() { backend.deleteProfile() })
+                                    onClicked: window.ask("Delete profile", "Delete " + (backend.profileName || "this profile") + " and all associated resumes, applications, interviews, transcripts, notes, calendar entries, reminders and drafts? Job opportunities and Google events stay in place.", "Delete", function() { backend.deleteProfile() })
                                 }
                             }
                         }
@@ -752,6 +753,7 @@ ApplicationWindow {
                                 width: parent.width
                                 spacing: 8
                                 AppButton { text: "Add job opportunity"; onClicked: jobDialog.open() }
+                                AppButton { text: "Edit role"; enabled: !!backend.jobId; onClicked: jobDialog.editSelected() }
                                 AppButton {
                                     text: backend.tracker.view.current?.id ? "View application" : "Track application"
                                     enabled: backend.jobId > 0 && backend.profileId > 0 && !backend.sessionOpen
@@ -1853,17 +1855,23 @@ ApplicationWindow {
 
     Dialog {
         id: jobDialog
-        title: "Add job opportunity"
+        property var editing: ({})
+        title: editing.id ? "Edit shared opportunity" : "Add job opportunity"
+        function editSelected() {
+            editing=backend.jobs.find(j => j.id===backend.jobId) || ({})
+            if (editing.id) open()
+        }
+        onClosed: editing=({})
         modal: true
         anchors.centerIn: parent
         standardButtons: Dialog.NoButton
         width: 520
         onOpened: {
-            jobUrlField.text = ""
-            jobCompanyField.text = ""
-            jobTitleField.text = ""
-            jobLocationField.text = ""
-            jobBodyField.text = ""
+            jobUrlField.text = editing.url || ""
+            jobCompanyField.text = editing.company || ""
+            jobTitleField.text = editing.title || ""
+            jobLocationField.text = editing.location || ""
+            jobBodyField.text = editing.id ? backend.jobDescription : ""
         }
         ColumnLayout {
             width: parent.width
@@ -1872,16 +1880,18 @@ ApplicationWindow {
             TextField { id: jobCompanyField; placeholderText: "Company"; Layout.fillWidth: true; implicitHeight: Theme.controlHeight; font.pixelSize: Theme.fontBody }
             TextField { id: jobTitleField; placeholderText: "Position"; Layout.fillWidth: true; implicitHeight: Theme.controlHeight; font.pixelSize: Theme.fontBody }
             TextField { id: jobLocationField; placeholderText: "Location"; Layout.fillWidth: true; implicitHeight: Theme.controlHeight; font.pixelSize: Theme.fontBody }
-            TextArea { id: jobBodyField; placeholderText: "Paste the job description"; Layout.fillWidth: true; Layout.preferredHeight: 140; wrapMode: TextArea.Wrap; font.pixelSize: Theme.fontBody }
+            ScrollView {
+                Layout.fillWidth: true; Layout.preferredHeight: 140; clip: true
+                TextArea { id: jobBodyField; objectName:"jobDescriptionField"; placeholderText: "Paste the job description"; wrapMode: TextArea.Wrap; textFormat: TextEdit.PlainText; font.pixelSize: Theme.fontBody }
+            }
         }
         footer: DialogButtonBox {
             AppButton { text: "Cancel"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; onClicked: jobDialog.close() }
-            AppButton { text: "Fetch URL"; onClicked: backend.fetchJob(jobUrlField.text) }
+            AppButton { text: "Fetch URL"; visible: !jobDialog.editing.id; onClicked: backend.fetchJob(jobUrlField.text) }
             AppButton {
-                text: "Save"
-                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+                text: jobDialog.editing.id ? "Save changes" : "Save"
                 onClicked: {
-                    if (backend.saveJob(jobUrlField.text, jobCompanyField.text, jobTitleField.text, jobLocationField.text, "", jobBodyField.text))
+                    if (backend.saveJob(jobUrlField.text, jobCompanyField.text, jobTitleField.text, jobLocationField.text, jobDialog.editing.notes || "", jobBodyField.text, jobDialog.editing.id || 0))
                         jobDialog.close()
                 }
             }

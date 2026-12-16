@@ -28,6 +28,13 @@ void CalendarController::initialize()
             [this](const QString &s, bool reconnect)
             {
                 reconnect_ |= reconnect;
+                if (posting_)
+                {
+                    posting_ = 0;
+                    setState("Saved locally. " + s);
+                    b->setStatus(status_);
+                    return;
+                }
                 setState(s);
             });
     connect(&client_, &CalendarClient::authenticated, this,
@@ -36,11 +43,26 @@ void CalendarController::initialize()
                 saveAccount(account);
                 if (operation_ == "login")
                 {
-                    setState("Connected. You can now choose an interview from your primary calendar.");
+                    setState(canCreate() ? "Connected. You can now add events to your primary calendar."
+                                         : "Connected. You can now choose an interview from your primary calendar.");
                     autoCheck_ = true;
                     workspace();
                 }
             });
+    connect(&client_, &CalendarClient::created, this, [this](const QVariantMap &event) {
+        const auto key = posting_;
+        posting_ = 0;
+        if (!key || !usable())
+            return;
+        try {
+            store().confirmPost(profile_, key, client_.subject(), event);
+            setState("Added to your primary Google Calendar.");
+        } catch (const TrackerError &) {
+            setState("Created on Google. Could not confirm the local link. Check the event before retrying.");
+        }
+        b->tracker_.refresh();
+        b->setStatus(status_);
+    });
     connect(&client_, &CalendarClient::listed, this,
             [this](const QVariantList &events)
             {
@@ -106,6 +128,9 @@ void CalendarController::clearResults()
 void CalendarController::cancel()
 {
     ++serial_;
+    if (posting_)
+        b->setStatus("Saved locally. Google confirmation interrupted. Check Calendar before retrying.");
+    posting_ = 0;
     client_.cancel();
     clearResults();
     setState({});
@@ -124,7 +149,7 @@ void CalendarController::workspace()
     if (b->sessionOpen())
         return;
     const auto profile = b->profileId_, app = b->tracker_.app_;
-    if (profile_ != profile || app_ != app)
+    if (profile_ != profile || (app_ != app && !posting_))
         cancel();
     app_ = app;
     if (profile_ != profile)
@@ -242,7 +267,7 @@ void CalendarController::disconnectCalendar(bool revoke)
     setState("Revoking Google access…", "revoke");
     client_.revoke();
 }
-void CalendarController::signIn()
+void CalendarController::signIn(bool write)
 {
     if (!usable() || busy())
         return;
@@ -250,7 +275,7 @@ void CalendarController::signIn()
     if (client_.connected())
     {
         setState("Complete sign-in in your browser.", "login");
-        client_.authorize(credentials_);
+        client_.authorize(credentials_, write);
         return;
     }
     if (saved())
@@ -265,7 +290,7 @@ void CalendarController::signIn()
                     QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
                     "Google desktop client",
                     {"*.json"}},
-                   [this, serial](const QList<QUrl> &urls, const QString &error)
+                   [this, serial, write](const QList<QUrl> &urls, const QString &error)
                    {
                        if (serial != serial_ || !usable())
                            return;
@@ -287,8 +312,30 @@ void CalendarController::signIn()
                            return;
                        }
                        setState("Complete Google sign-in in your browser.", "login");
-                       client_.authorize(cfg);
+                       client_.authorize(cfg, write);
                    });
+}
+void CalendarController::publish(qint64 key)
+{
+    if (!key || !ready() || !canCreate())
+    {
+        b->setStatus("Saved locally. Enable Google event creation and retry from Edit.");
+        return;
+    }
+    try
+    {
+        const auto draft = store().preparePost(profile_, key, client_.subject());
+        posting_ = key;
+        setState("Adding to Google Calendar…", "create");
+        b->setStatus(status_);
+        b->tracker_.refresh();
+        client_.createEvent(draft);
+    }
+    catch (const TrackerError &e)
+    {
+        setState("Saved locally. " + e.message);
+        b->setStatus(status_);
+    }
 }
 bool CalendarController::ready()
 {
@@ -347,16 +394,19 @@ void CalendarController::refresh()
     }
 }
 bool CalendarController::link(qint64 meeting, const QString &round, const QVariantList &contacts,
-                              qint64 application)
+                              qint64 application, const QVariantMap &firm)
 {
-    const auto destination = meeting || !application ? app_ : application;
-    if (!ready() || selection_.isEmpty() || !destination)
+    const auto destination = meeting || (!application && firm.isEmpty()) ? app_ : application;
+    if (!ready() || selection_.isEmpty() || (!destination && firm.isEmpty()))
         return false;
     try
     {
-        store().linkCalendar(profile_, destination, meeting, client_.subject(), selection_, round, contacts);
+        store().linkCalendar(profile_, destination, meeting, client_.subject(), selection_, round, contacts, firm);
         clearResults();
-        b->tracker_.refresh();
+        if (firm.isEmpty())
+            b->tracker_.refresh();
+        else
+            emit b->dataChanged();
         setState("Calendar event linked.");
         return true;
     }

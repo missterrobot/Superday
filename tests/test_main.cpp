@@ -44,6 +44,9 @@ private slots:
     void stabilizerHysteresis();
     void calendarSignIn();
     void calendarReadOnly();
+    void calendarCreate();
+    void calendarQuickAdd();
+    void calendarPersonalItems();
     void calendarStorage();
     void debriefSources();
     void debriefRetention();
@@ -1559,10 +1562,211 @@ void CoreTests::calendarSignIn()
     send(q, q.queryItemValue("state"));
     QTRY_COMPARE(failed.size(), 1);
     QCOMPARE(authorized.size(), 1);
+    QVERIFY(!client.canCreate());
+    client.authorize(fixture::credentials(), true);
+    q = QUrlQuery(browser.takeFirst().first().toUrl());
+    QCOMPARE(q.queryItemValue("scope", QUrl::FullyDecoded),
+             "openid email https://www.googleapis.com/auth/calendar.events.owned");
+    network.queue(fixture::token()); // A read grant alone cannot upgrade a session.
+    send(q, q.queryItemValue("state"));
+    QTRY_COMPARE(failed.size(), 2);
+    QVERIFY(client.connected() && !client.canCreate());
+    client.authorize(fixture::credentials(), true);
+    q = QUrlQuery(browser.takeFirst().first().toUrl());
+    token["scope"] = "openid email https://www.googleapis.com/auth/calendar.events.owned";
+    network.queue(token);
+    network.queue(fixture::identity());
+    send(q, q.queryItemValue("state"));
+    QTRY_COMPARE(authorized.size(), 2);
+    QVERIFY(client.canCreate());
     client.authorize(config);
     client.cancel();
     QVERIFY(!client.email().isEmpty());
 }
+void CoreTests::calendarCreate()
+{
+    fixture::Network network;
+    ic::CalendarClient client(&network);
+    auto credentials = fixture::credentials();
+    client.restore(credentials);
+    QSignalSpy created(&client, &ic::CalendarClient::created), failed(&client, &ic::CalendarClient::failed);
+    const auto start = QDateTime::fromString("2030-03-11T16:00:00Z", Qt::ISODate).toSecsSinceEpoch();
+    const QString id("487cf3ffcf3245d48db40ecaf8378ac4");
+    QVariantMap draft{{"subject",client.subject()}, {"id",id}, {"title","Check in"}, {"start",start},
+                      {"end",start+900}, {"reminder",true}, {"notes","do not share"}, {"people","no guests"}};
+    client.createEvent(draft);
+    QCOMPARE(failed.size(), 1);
+    QVERIFY(network.calls.isEmpty());
+    credentials["calendarWrite"] = true;
+    client.restore(credentials);
+    auto token = fixture::token();
+    token["scope"] = "openid email https://www.googleapis.com/auth/calendar.events.owned";
+    network.queue(token);
+    network.queue(fixture::identity());
+    QJsonObject response{{"id",id}, {"summary","Check in"}, {"status","confirmed"},
+                         {"start",QJsonObject{{"dateTime","2030-03-11T12:00:00-04:00"}}},
+                         {"end",QJsonObject{{"dateTime","2030-03-11T12:15:00-04:00"}}}};
+    network.queue(response, 201);
+    client.createEvent(draft);
+    QTRY_COMPARE(created.size(), 1);
+    QCOMPARE(network.calls.size(), 3);
+    const auto post = network.calls.last();
+    QCOMPARE(post.method, QNetworkAccessManager::PostOperation);
+    QCOMPARE(post.request.url().host(), "www.googleapis.com");
+    QCOMPARE(post.request.url().path(), "/calendar/v3/calendars/primary/events");
+    QCOMPARE(post.request.rawHeader("Authorization"), "Bearer fictional-access");
+    QCOMPARE(post.request.rawHeader("Content-Type"), "application/json");
+    const auto body = QJsonDocument::fromJson(post.body).object();
+    QCOMPARE(body["id"], id);
+    QCOMPARE(body["visibility"], "private");
+    QCOMPARE(body["transparency"], "transparent");
+    QCOMPARE(body["start"].toObject()["dateTime"], "2030-03-11T16:00:00Z");
+    QCOMPARE(body["reminders"].toObject()["overrides"].toArray().first().toObject()["minutes"].toInt(-1), 0);
+    QVERIFY(!post.body.contains("do not share") && !post.body.contains("no guests") && !body.contains("attendees"));
+    network.queue({}, 409);
+    network.queue(response);
+    client.createEvent(draft);
+    QTRY_COMPARE(created.size(), 2);
+    QCOMPARE(network.calls.size(), 5);
+    QCOMPARE(network.calls.last().method, QNetworkAccessManager::GetOperation);
+    QVERIFY(network.calls.last().request.url().path().endsWith("/"+id));
+    response["summary"] = "Not this event";
+    network.queue({}, 409);
+    network.queue(response);
+    client.createEvent(draft);
+    QTRY_COMPARE(failed.size(), 2);
+    QCOMPARE(created.size(), 2);
+    const auto before = network.calls.size();
+    draft["subject"] = "wrong-account";
+    client.createEvent(draft);
+    QCOMPARE(network.calls.size(), before);
+    draft["subject"] = client.subject();
+    client.restore(credentials);
+    network.queue(fixture::token()); // The new access token no longer grants creation.
+    network.queue(fixture::identity());
+    client.createEvent(draft);
+    QTRY_COMPARE(failed.size(), 4);
+    QVERIFY(!client.canCreate());
+    QCOMPARE(network.calls.size(), before+2);
+}
+
+void CoreTests::calendarQuickAdd()
+{
+    QTemporaryDir folder;
+    ic::Database db(folder.filePath("events.sqlite"));
+    ic::TrackerStore store(db);
+    const auto p = db.createProfile("Candidate"), other = db.createProfile("Other");
+    QVERIFY(store.vault.usePassphrase("sample calendar passphrase"));
+    const auto start = QDateTime::currentSecsSinceEpoch()+7200;
+    QVariantMap entry{{"firm",QVariantMap{{"company","Pine  Capital"},{"title","Associate"}}},
+                      {"status","Scheduled"},{"round","Round 2"},{"when",start},{"minutes",0},
+                      {"notes","Local only"},{"people",QVariantList{QVariantMap{{"name","Alex"}}}}};
+    QVERIFY_EXCEPTION_THROWN(store.saveMeeting(p,0,entry), ic::TrackerError);
+    QVERIFY(db.jobs().isEmpty() && store.applications(p).isEmpty());
+    entry["minutes"] = 30;
+    auto id = store.saveMeeting(p,0,entry);
+    auto app = store.applications(p).first().toMap();
+    QCOMPARE(app["company"], "Pine Capital");
+    QCOMPARE(app["stage"], "Interviewing");
+    QCOMPARE(app["round"], "Round 2");
+    entry["firm"] = QVariantMap{{"company","pine capital"}};
+    store.saveMeeting(p,0,entry);
+    QCOMPARE(store.applications(p).size(), 1);
+    QCOMPARE(db.jobs().size(), 1);
+    QVERIFY_EXCEPTION_THROWN(store.saveMeeting(other,app["id"].toLongLong(),entry), ic::TrackerError);
+    const auto draft = store.preparePost(p,id,"owner");
+    QCOMPARE(draft["title"], "Pine Capital · Round 2");
+    QCOMPARE(draft["end"], start+1800);
+    QVERIFY(!draft.contains("notes") && !draft.contains("people"));
+    QVERIFY_EXCEPTION_THROWN(store.preparePost(other,id,"owner"), ic::TrackerError);
+    QVERIFY_EXCEPTION_THROWN(store.preparePost(p,id,"someone else"), ic::TrackerError);
+    store.confirmPost(p,id,"owner",draft);
+    QCOMPARE(store.calendarLinks(p).size(), 1);
+    QVERIFY_EXCEPTION_THROWN(store.preparePost(p,id,"owner"), ic::TrackerError);
+    const auto info = store.meetings(p,app["id"].toLongLong()).first().toMap();
+    QCOMPARE(info["notes"], "Local only");
+    QCOMPARE(info["people"].toList().size(),1);
+    auto event = ic::CalendarClient::event(fixture::event(), {});
+    const auto savedJob = db.insertJob({},"Coast", "Analyst", {}, {}, {}, "Saved job", {});
+    store.linkCalendar(p,0,0,"owner",event,"Round 1",{},{{"jobId",savedJob}});
+    QCOMPARE(db.jobs().size(),2);
+    QCOMPARE(store.applications(p).size(),2);
+    QVERIFY_EXCEPTION_THROWN(store.linkCalendar(p,0,0,"owner",event,"Round 1",{},{{"company","Duplicate"}}),
+                             ic::TrackerError);
+    QCOMPARE(db.jobs().size(),2);
+    event["id"] = "newEvent";
+    event["series"] = "";
+    store.linkCalendar(p,0,0,"owner",event,"Round 1",{},{{"company","New company"}});
+    QCOMPARE(store.applications(p).size(),3);
+    QCOMPARE(db.jobs().size(),3);
+}
+
+void CoreTests::calendarPersonalItems()
+{
+    QTemporaryDir folder;
+    const auto path = folder.filePath("personal.sqlite");
+    const auto time = QDateTime::currentSecsSinceEpoch()+3600;
+    const QString passphrase("local test passphrase");
+    qint64 profile, key;
+    QVariantMap draft;
+    QVariantMap item{{"kind","Reminder"},{"title","Private afternoon reminder"},{"notes","My appointment notes"},
+                     {"when",time},{"minutes",15}};
+    {
+        ic::Database db(path);
+        ic::TrackerStore store(db);
+        profile = db.createProfile("Candidate");
+        const auto other = db.createProfile("Other");
+        QVERIFY(store.vault.usePassphrase(passphrase));
+        key = store.saveItem(profile,item);
+        QVERIFY(key < 0 && db.jobs().isEmpty() && store.applications(profile).isEmpty());
+        item["id"] = key;
+        QVERIFY(store.schedule(other).isEmpty());
+        QVERIFY_EXCEPTION_THROWN(store.saveItem(other,item),ic::TrackerError);
+        QVERIFY_EXCEPTION_THROWN(store.completeItem(other,key,true),ic::TrackerError);
+        QVERIFY_EXCEPTION_THROWN(store.removeItem(other,key),ic::TrackerError);
+        draft = store.preparePost(profile,key,"fictional-account");
+        QVERIFY(draft["reminder"].toBool());
+        QVERIFY(!draft.contains("notes"));
+    }
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const auto content = file.readAll();
+    file.close();
+    QVERIFY(!content.contains("My appointment notes") && !content.contains("Private afternoon reminder"));
+    QVERIFY(!content.contains("fictional-account") && !content.contains(draft["id"].toString().toUtf8()));
+    ic::Database db(path);
+    ic::TrackerStore store(db);
+    QVERIFY(store.schedule(profile).first().toMap()["locked"].toBool());
+    QVERIFY(store.vault.usePassphrase(passphrase));
+    QCOMPARE(store.preparePost(profile,key,"fictional-account")["id"],draft["id"]);
+    store.confirmPost(profile,key,"fictional-account",draft);
+    auto event = store.schedule(profile).first().toMap();
+    QCOMPARE(event["notes"], item["notes"]);
+    QVERIFY(event["linked"].toBool());
+    QVERIFY_EXCEPTION_THROWN(store.preparePost(profile,key,"fictional-account"), ic::TrackerError);
+    store.completeItem(profile,key,true);
+    QCOMPARE(store.schedule(profile).first().toMap()["status"],"Completed");
+    store.completeItem(profile,key,false);
+    item["when"] = time+600;
+    QCOMPARE(store.saveItem(profile,item),key);
+    QCOMPARE(store.schedule(profile).first().toMap()["at"], time+600);
+    store.removeItem(profile,key);
+    QVERIFY(store.schedule(profile).isEmpty());
+    item.remove("id");
+    item["kind"]="Networking";
+    item["firm"]=QVariantMap{{"company","River Partners"}};
+    store.saveItem(profile,item);
+    QCOMPARE(store.applications(profile).size(),1);
+    QVERIFY(store.meetings(profile,store.applications(profile).first().toMap()["id"].toLongLong()).isEmpty());
+    item["kind"]="Personal";
+    item.remove("firm");
+    store.saveItem(profile,item);
+    QCOMPARE(store.schedule(profile).size(),2);
+    QVERIFY(store.tasks(profile).isEmpty());
+    QSqlQuery q(db.sql());
+    QVERIFY(q.exec("PRAGMA foreign_key_check") && !q.next());
+}
+
 void CoreTests::calendarReadOnly()
 {
     fixture::Network network;

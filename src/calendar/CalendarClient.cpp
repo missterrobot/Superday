@@ -16,6 +16,7 @@ namespace ic
 namespace
 {
 const QString scope = "https://www.googleapis.com/auth/calendar.events.owned.readonly";
+const QString writeScope = "https://www.googleapis.com/auth/calendar.events.owned";
 const QString eventsUrl = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
 const QString dates = "id,status,start(date,dateTime,timeZone),end(date,dateTime,timeZone),recurringEventId,"
                       "originalStartTime(date,dateTime,timeZone)";
@@ -168,7 +169,7 @@ void CalendarClient::fail(const QString &s, bool reconnect)
     }
     emit failed(s, reconnect);
 }
-void CalendarClient::authorize(const QJsonObject &config)
+void CalendarClient::authorize(const QJsonObject &config, bool write)
 {
     cancel();
     if (config.isEmpty() || !server_.listen(QHostAddress::LocalHost, 0))
@@ -177,6 +178,7 @@ void CalendarClient::authorize(const QJsonObject &config)
         return;
     }
     pending_ = config;
+    pending_["calendarWrite"] = write;
     verifier_ = randomString();
     state_ = randomString();
     if (verifier_.isEmpty() || state_.isEmpty())
@@ -190,7 +192,7 @@ void CalendarClient::authorize(const QJsonObject &config)
     auto query = form({{"client_id", config["client_id"].toString()},
                        {"redirect_uri", redirect_},
                        {"response_type", "code"},
-                       {"scope", "openid email " + scope},
+                       {"scope", "openid email " + (write ? writeScope : scope)},
                        {"state", state_},
                        {"code_challenge", QString::fromLatin1(challenge)},
                        {"code_challenge_method", "S256"},
@@ -243,16 +245,16 @@ void CalendarClient::callback()
 }
 void CalendarClient::request(const QUrl &url, const QByteArray &post,
                              const std::function<void(int, const QJsonObject &)> &done,
-                             const QString &identityToken)
+                             const QString &identityToken, bool json)
 {
     QNetworkRequest req(url);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     req.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
     req.setTransferTimeout(20000);
-    if (post.isEmpty())
+    if (post.isEmpty() || json)
         req.setRawHeader("Authorization", "Bearer " + (identityToken.isEmpty() ? access_ : identityToken).toUtf8());
-    else
-        req.setHeader(QNetworkRequest::ContentTypeHeader, "application/x-www-form-urlencoded");
+    if (!post.isEmpty())
+        req.setHeader(QNetworkRequest::ContentTypeHeader, json ? "application/json" : "application/x-www-form-urlencoded");
     auto *reply = post.isEmpty() ? network_->get(req) : network_->post(req, post);
     active_ = reply;
     const int serial = serial_;
@@ -264,6 +266,8 @@ void CalendarClient::request(const QUrl &url, const QByteArray &post,
                     return;
                 active_.clear();
                 int http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                if (http == 201)
+                    http = 200;
                 if (reply->error() != QNetworkReply::NoError && http == 200)
                     http = 0;
                 const auto data = reply->isOpen() ? reply->readAll() : QByteArray();
@@ -302,11 +306,19 @@ void CalendarClient::exchange(const QString &code, const std::function<void()> &
                     return;
                 }
                 const auto scopes = result["scope"].toString().split(' ', Qt::SkipEmptyParts);
-                if ((login || !scopes.isEmpty()) && !scopes.contains(scope))
+                if ((login || !scopes.isEmpty()) && !scopes.contains(scope) && !scopes.contains(writeScope))
                 {
-                    fail("Read-only Calendar permission was not granted. Reconnect to allow it.", true);
+                    fail("Calendar permission was not granted.", !login || !connected());
                     return;
                 }
+                if (login && config["calendarWrite"].toBool() &&
+                    (!scopes.contains(writeScope) || result["refresh_token"].toString().isEmpty()))
+                {
+                    fail("Event creation was not authorized for offline use. Your previous connection is unchanged.");
+                    return;
+                }
+                if (!scopes.isEmpty() && !scopes.contains(writeScope))
+                    config.remove("calendarWrite");
                 const auto access = result["access_token"].toString();
                 if (access.contains('\r') || access.contains('\n') ||
                     result["token_type"].toString().compare("Bearer", Qt::CaseInsensitive))
@@ -364,6 +376,59 @@ void CalendarClient::withToken(const std::function<void()> &done)
         exchange({}, done);
     else
         done();
+}
+void CalendarClient::createEvent(const QVariantMap &draft)
+{
+    cancel();
+    static const QRegularExpression validId("^[0-9a-f]{32}$");
+    const auto id = draft["id"].toString(), title = draft["title"].toString().simplified();
+    const auto start = draft["start"].toLongLong(), end = draft["end"].toLongLong();
+    if (!canCreate() || draft["subject"] != subject() || !validId.match(id).hasMatch() ||
+        title.isEmpty() || title.size() > 260 || start <= 0 || end <= start || end - start > 86400)
+    {
+        fail("Check the event and authorize creation with the connected account.");
+        return;
+    }
+    auto time = [](qint64 seconds) {
+        return QJsonObject{{"dateTime", QDateTime::fromSecsSinceEpoch(seconds, QTimeZone::UTC).toString(Qt::ISODate)}};
+    };
+    // Build a strict allowlist. Never serialize a meeting, its notes or its attendees.
+    QJsonObject body{{"id", id}, {"summary", title}, {"start", time(start)}, {"end", time(end)},
+                     {"visibility", "private"}};
+    if (draft["reminder"].toBool())
+    {
+        body["transparency"] = "transparent";
+        body["reminders"] = QJsonObject{{"useDefault", false},
+            {"overrides", QJsonArray{QJsonObject{{"method", "popup"}, {"minutes", 0}}}}};
+    }
+    withToken([this, body, draft, id, title, start, end] {
+        if (!canCreate() || draft["subject"] != subject())
+        {
+            fail("Allow event creation with this Google account first.");
+            return;
+        }
+        auto verify = [this, id, title, start, end](int code, const QJsonObject &data) {
+            const auto e = event(data, email());
+            if (code != 200 || e["id"] != id || e["cancelled"].toBool() || e["title"] != title ||
+                e["start"] != start || e["end"] != end || !e["series"].toString().isEmpty())
+            {
+                fail(code == 401 || code == 403 ? "Check Google Calendar permissions and reconnect."
+                                                : "Could not confirm creation. Check Google before retrying.",
+                     code == 401);
+                return;
+            }
+            emit created(e);
+        };
+        const auto fields = "?" + form({{"fields", dates + ",summary"}});
+        request(QUrl::fromEncoded(eventsUrl.toUtf8() + fields), QJsonDocument(body).toJson(QJsonDocument::Compact),
+                [this, fields, id, verify](int code, const QJsonObject &data) {
+                    // A prior POST may have reached Google even if the response was lost.
+                    if (code == 409)
+                        request(QUrl::fromEncoded(eventsUrl.toUtf8() + "/" + id.toLatin1() + fields), {}, verify);
+                    else
+                        verify(code, data);
+                }, {}, true);
+    });
 }
 void CalendarClient::list()
 {

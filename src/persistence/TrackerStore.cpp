@@ -156,27 +156,41 @@ QVariantList TrackerStore::schedule(qint64 profile) const
 {
     // Keep the month view independent of the open role. Private notes, contacts and
     // Google identifiers are only needed when the user opens an interview.
-    return rows("SELECT i.id,i.app_id,i.round,i.status,coalesce(i.started,i.scheduled,i.ended) AS at, "
-                "a.cycle,a.archived,j.company,j.title,c.interview_id IS NOT NULL AS linked "
+    auto result = rows("SELECT i.id,i.app_id,i.round,i.status,coalesce(i.started,i.scheduled,i.ended) AS at, "
+                "a.cycle,a.archived,j.company,j.title,c.interview_id IS NOT NULL AS linked, "
+                "p.interview_id IS NOT NULL AS pendingPost,i.minutes "
                 "FROM interviews i JOIN applications a ON a.id=i.app_id "
                 "JOIN job_profiles j ON j.id=a.job_id LEFT JOIN calendar_links c ON c.interview_id=i.id "
+                "LEFT JOIN calendar_posts p ON p.interview_id=i.id "
                 "WHERE a.profile_id=? AND coalesce(i.started,i.scheduled,i.ended) IS NOT NULL "
                 "ORDER BY at,i.id", {profile});
+    const auto other = plannerItems(profile);
+    if (!other.isEmpty()) {
+        result.append(other);
+        std::stable_sort(result.begin(), result.end(), [](const QVariant &a, const QVariant &b) {
+            return a.toMap()["at"].toLongLong() < b.toMap()["at"].toLongLong();
+        });
+    }
+    return result;
 }
 
 qint64 TrackerStore::track(qint64 profile, qint64 job)
 {
     qint64 id = 0;
-    transaction([&] {
-        query("UPDATE applications SET selected=0 WHERE profile_id=? AND job_id=?", {profile, job});
-        auto q = query("INSERT INTO applications(profile_id,job_id,cycle) SELECT ?,?,coalesce(max(cycle),0)+1 "
-                       "FROM applications WHERE profile_id=? AND job_id=?",
-                       {profile, job, profile, job});
-        id = q.lastInsertId().toLongLong();
-        query("UPDATE interview_preparations SET application_id=? WHERE profile_id=? AND job_id=? AND application_id "
-              "IS NULL",
-              {id, profile, job});
-    });
+    transaction([&] { id = trackJob(profile, job); });
+    return id;
+}
+
+qint64 TrackerStore::trackJob(qint64 profile, qint64 job)
+{
+    query("UPDATE applications SET selected=0 WHERE profile_id=? AND job_id=?", {profile, job});
+    auto q = query("INSERT INTO applications(profile_id,job_id,cycle) SELECT ?,?,coalesce(max(cycle),0)+1 "
+                   "FROM applications WHERE profile_id=? AND job_id=?",
+                   {profile, job, profile, job});
+    const auto id = q.lastInsertId().toLongLong();
+    query("UPDATE interview_preparations SET application_id=? WHERE profile_id=? AND job_id=? AND application_id "
+          "IS NULL",
+          {id, profile, job});
     return id;
 }
 
@@ -217,7 +231,8 @@ QVariantMap TrackerStore::privateData(qint64 id) const
 QVariantList TrackerStore::meetings(qint64 profile, qint64 app) const
 {
     application(profile, app);
-    auto result = rows("SELECT i.id,round,status,scheduled,started,ended,zone,private_data IS NOT NULL AS secured, "
+    auto result = rows("SELECT i.id,round,status,scheduled,started,ended,zone,minutes,private_data IS NOT NULL AS secured, "
+                       "EXISTS(SELECT 1 FROM calendar_posts WHERE interview_id=i.id) AS pendingPost, "
                        "c.payload AS linked FROM interviews i LEFT JOIN calendar_links c ON c.interview_id=i.id "
                        "WHERE app_id=? ORDER BY coalesce(started,scheduled,ended) DESC,i.id DESC",
                        {app});
@@ -284,8 +299,11 @@ void TrackerStore::schedule(qint64 id, qint64 ended)
 
 qint64 TrackerStore::saveMeeting(qint64 profile, qint64 app, const QVariantMap &data)
 {
-    application(profile, app);
     auto id = data["id"].toLongLong();
+    if (app || id) {
+        auto role = application(profile, app);
+        require(id || !role["archived"].toBool(), "Choose an active opportunity.");
+    }
     const QString round = data["round"].toString().trimmed(), state = data["status"].toString();
     const auto when = data["when"].toLongLong();
     const auto now = QDateTime::currentSecsSinceEpoch();
@@ -305,6 +323,8 @@ qint64 TrackerStore::saveMeeting(qint64 profile, qint64 app, const QVariantMap &
         people.append(QVariantMap{{"name", name}, {"email", email}, {"role", p["role"].toString().trimmed()}});
     }
     transaction([&] {
+        if (!app)
+            app = calendarApplication(profile, data["firm"].toMap(), round);
         if (!id) {
             id = query("INSERT INTO interviews(app_id,round,status,scheduled,ended,zone) VALUES(?,?,?,?,?,?)",
                        {app, round, state, state == "Scheduled" ? QVariant(when) : QVariant(),
@@ -338,6 +358,11 @@ qint64 TrackerStore::saveMeeting(qint64 profile, qint64 app, const QVariantMap &
             query("UPDATE interviews SET round=?, scheduled=CASE WHEN status='Scheduled' THEN ? ELSE scheduled END "
                   "WHERE id=?",
                   {round, when, id});
+        }
+        if (data.contains("minutes")) {
+            const int minutes = data["minutes"].toInt();
+            require(minutes > 0 && minutes <= 1440, "Choose a duration between 1 and 1440 minutes.");
+            query("UPDATE interviews SET minutes=? WHERE id=?", {minutes, id});
         }
         savePrivate(id, {{"people", people}, {"notes", data["notes"].toString()}});
         if (state == "Completed") {

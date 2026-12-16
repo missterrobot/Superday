@@ -20,11 +20,18 @@ class TrackerStore
     explicit TrackerStore(Database &db) : vault(db), db_(db) {}
     static bool migrate(QSqlDatabase db, QString &error);
     static bool migrateCalendar(QSqlDatabase db, QString &error);
+    static bool migratePlanner(QSqlDatabase db, QString &error);
+    // Positive keys are interviews. Negative keys identify independent calendar entries.
+    qint64 saveItem(qint64 profile, const QVariantMap &data);
+    void removeItem(qint64 profile, qint64 key);
+    void completeItem(qint64 profile, qint64 key, bool done);
+    QVariantMap preparePost(qint64 profile, qint64 key, const QString &subject);
+    void confirmPost(qint64 profile, qint64 key, const QString &subject, const QVariantMap &event);
     QString calendarSlot(qint64 profile, bool create = false);
     void removeCalendarSlot(qint64 profile);
     QVariantList calendarLinks(qint64 profile, bool scheduledOnly = false) const;
     qint64 linkCalendar(qint64 profile, qint64 app, qint64 meeting, const QString &subject, const QVariantMap &event,
-                         const QString &round, const QVariantList &contacts);
+                         const QString &round, const QVariantList &contacts, const QVariantMap &firm = {});
     void calendarCheck(qint64 profile, const QString &subject, const QVariantMap &expected, const QVariantMap &event);
     void resolveCalendar(qint64 profile, qint64 app, qint64 meeting, const QString &subject, const QString &action,
                          const QString &revision);
@@ -62,6 +69,10 @@ class TrackerStore
     static bool matches(const QuestionRecord &q, const QString &text);
 
   private:
+    qint64 trackJob(qint64 profile, qint64 job);
+    qint64 calendarApplication(qint64 profile, const QVariantMap &firm, const QString &round);
+    QVariantList plannerItems(qint64 profile) const;
+    QVariantMap postDraft(qint64 profile, qint64 key, const QString &subject, bool reserve);
     QVariantMap calendarLink(qint64 profile, qint64 meeting, const QByteArray &payload) const;
     QByteArray sealCalendar(qint64 profile, qint64 meeting, const QVariantMap &data) const;
     QVariantMap reviewData(qint64 meeting, bool draft) const;

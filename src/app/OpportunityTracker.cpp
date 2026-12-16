@@ -137,6 +137,14 @@ void OpportunityTracker::refresh()
                 value = t;
             }
             tasks.append(store_.commitments(profile));
+            for (const auto &entry : schedule) {
+                auto item = entry.toMap();
+                if (item["kind"] != "Reminder" || item["status"] != "Scheduled")
+                    continue;
+                item["state"] = "Pending";
+                item["due"] = item["at"];
+                tasks.append(item);
+            }
             std::stable_sort(tasks.begin(), tasks.end(), [](const QVariant &a, const QVariant &b) {
                 auto left = a.toMap()["due"].toLongLong(), right = b.toMap()["due"].toLongLong();
                 return left && (!right || left < right);
@@ -413,18 +421,41 @@ bool OpportunityTracker::unlock(const QString &phrase)
     });
 }
 
-bool OpportunityTracker::saveMeeting(const QVariantMap &meeting)
+qint64 OpportunityTracker::saveMeeting(const QVariantMap &meeting)
+{
+    qint64 key = 0;
+    run([&] {
+        ensure(b->profileId_ && !b->sessionOpen(), "Choose a profile outside a live session.");
+        requirePrivate();
+        if (meeting.value("kind", "Interview") == "Interview") {
+            const auto destination = meeting.value("applicationId", app_).toLongLong();
+            ensure(destination == app_ || !meeting["id"].toLongLong(), "Reopen this interview first.");
+            key = store_.saveMeeting(b->profileId_, destination, meeting);
+        } else {
+            key = store_.saveItem(b->profileId_, meeting);
+        }
+        if (!meeting["firm"].toMap().isEmpty())
+            emit b->dataChanged();
+        else
+            refresh();
+        b->setStatus("Saved in Superday.");
+        QTimer::singleShot(0, this, &OpportunityTracker::checkReminders);
+    }, false);
+    return key;
+}
+
+bool OpportunityTracker::changeItem(qint64 key, const QString &action)
 {
     return run([&] {
-        ensure(!b->sessionOpen(), "Finish the session first.");
-        const auto destination = meeting.value("applicationId", app_).toLongLong();
-        if (destination != app_) {
-            ensure(!meeting["id"].toLongLong() && !store_.application(b->profileId_, destination)["archived"].toBool(),
-                   "Choose an active application for this interview.");
-        }
+        ensure(!b->sessionOpen() && key < 0, "Finish the session first.");
         requirePrivate();
-        store_.saveMeeting(b->profileId_, destination, meeting);
-        b->setStatus("Interview saved locally.");
+        if (action == "delete")
+            store_.removeItem(b->profileId_, key);
+        else {
+            ensure(action == "done" || action == "reopen", "Choose a calendar action.");
+            store_.completeItem(b->profileId_, key, action == "done");
+        }
+        b->setStatus("Updated in Superday.");
     });
 }
 

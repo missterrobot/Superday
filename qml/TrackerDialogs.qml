@@ -11,8 +11,6 @@ Dialog {
     readonly property var current: dataView.current || ({})
     property string mode: ""
     property var selected: ({})
-    property bool past: false
-    property var attendees: []
     property string problem: ""
     property double context: 0
     parent: Overlay.overlay
@@ -48,16 +46,6 @@ Dialog {
         topic.text=""
         begin("suggest","Questions for "+current.round)
     }
-    function meeting(m,wasPast) {
-        past=wasPast
-        roles.reset()
-        meetingRound.text=m.round || roles.selected.round || "Round 1"
-        time.text=Qt.formatDateTime(new Date((m.ended||m.scheduled||Date.now()/1000+(past?-3600:86400))*1000),"yyyy-MM-dd HH:mm")
-        notes.text=m.notes||""
-        attendees=(m.people || []).map(p=>({name:p.name,email:p.email,role:p.role}))
-        if(!attendees.length)attendees=[{}]
-        begin("meeting",m.id?"Interview details":past?"Log a past call":"Schedule an interview",m)
-    }
     function draft(t) {
         subject.text=t.subject
         message.text=t.body
@@ -86,14 +74,6 @@ Dialog {
             }
             ok=tracker.unlock(phrase.text)
         }
-        if(mode==="meeting") {
-            if (!selected.id && !roles.selected.id) { problem="Choose an active application."; return }
-            let people=[]
-            for(let i=0;i<panel.count;++i)people.push(panel.itemAt(i).value())
-            const when = seconds(time.text)
-            ok=tracker.saveMeeting({id:selected.id||0,applicationId:selected.id ? context : roles.selectedId,round:meetingRound.text,when:when,status:past?"Completed":"Scheduled",notes:notes.text,people:people})
-            if (ok && !selected.id) dashboard.revealSaved(when)
-        }
         if(mode==="draft")ok=tracker.saveDraft(selected.id,subject.text,message.text,copy)
         if(mode==="end") {
             let end=seconds(endTime.text)
@@ -106,7 +86,7 @@ Dialog {
         if(ok)close()
         else problem=backend.status
     }
-    onClosed: { phrase.text="";repeatPhrase.text="";message.text="";subject.text="";notes.text="";attendees=[];selected={} }
+    onClosed: { phrase.text="";repeatPhrase.text="";message.text="";subject.text="";selected={} }
     component Note: Label {
         Layout.fillWidth: true
         font.pixelSize: 13
@@ -155,7 +135,7 @@ Dialog {
                     visible: pop.mode==="privacy"
                     Layout.fillWidth: true
                     spacing: 14
-                    Note { text: "AES-256-GCM protects new contacts, linked notes, transcript text, debriefs, tasks and drafts. Profiles, jobs, preparation, older notes, meeting times and text exports remain outside this protection." }
+                    Note { text: "AES-256-GCM protects personal event titles and notes, new contacts, linked notes, transcript text, debriefs, tasks and drafts. Profiles, jobs, preparation, older notes, meeting times and text exports remain outside this protection." }
                     Note { text: pop.dataView.unlocked ? (pop.dataView.recoverable?"Storage unlocked. You can replace the recovery passphrase.":"Storage unlocked. Set a recovery passphrase to use a database backup on another computer.") : pop.dataView.initialized ? "Storage locked. Unlock with the system keyring or your recovery passphrase." : "Use the system keyring, or create a passphrase to unlock manually on each launch." }
                     AppButton { visible: !pop.dataView.unlocked; text:"Use system keyring"; onClicked: {if(pop.tracker.unlock(""))pop.close();else pop.problem=backend.status} }
                     Field { id: phrase; placeholderText: "Passphrase · at least 12 characters"; echoMode: TextInput.Password }
@@ -181,45 +161,6 @@ Dialog {
                     CheckBox { id: useResume; text:"Include my active resume"; enabled: !!backend.resumeId }
                     Editor { id: topic; placeholderText:"Optional topic from an earlier call, such as a fee assumption to revisit" }
                     Note { text: "No interview transcripts, contact lists or email drafts are included. Suggestions stay out of live matching until you approve an answer." }
-                }
-                ColumnLayout {
-                    visible: pop.mode==="meeting"
-                    Layout.fillWidth: true
-                    spacing: 12
-                    InterviewRoles {
-                        id: roles
-                        visible: !pop.selected.id
-                        onPicked: application => meetingRound.text=application.round || "Round 1"
-                    }
-                    Note { text: "Round" }
-                    Field { id: meetingRound; maximumLength:80 }
-                    Note { text: (pop.past?"Actual end":"Scheduled start")+"  ·  Local time YYYY-MM-DD HH:MM" }
-                    Field { id: time; readOnly: pop.past && !!pop.selected.id; placeholderText: "2026-12-15 14:30" }
-                    Note { text: "Interviewers  ·  optional" }
-                    Repeater {
-                        id: panel
-                        model: pop.attendees
-                        RowLayout {
-                            required property var modelData
-                            required property int index
-                            readonly property bool fixed: pop.past && !!pop.selected.id && index < (pop.selected.people||[]).length
-                            function value() {return {name:person.text,email:email.text,role:role.text}}
-                            Layout.fillWidth: true
-                            Field { id: person; placeholderText:"Name"; text: parent.modelData.name||""; readOnly: parent.fixed && !!parent.modelData.name }
-                            Field { id: email; placeholderText:"Email"; text:parent.modelData.email||""; readOnly:parent.fixed && !!parent.modelData.email; Layout.preferredWidth: 176 }
-                            Field { id: role; placeholderText:"Title"; text:parent.modelData.role||"" }
-                        }
-                    }
-                    AppButton {
-                        text:"+ Add interviewer"
-                        onClicked: {
-                            let rows=[]
-                            for(let i=0;i<panel.count;++i)rows.push(panel.itemAt(i).value())
-                            pop.attendees=rows.concat([{}])
-                        }
-                    }
-                    Editor { id: notes; placeholderText:"Private notes, takeaways and commitments" }
-                    Note { visible: pop.past; text: "Logging a past meeting creates no reminders. To schedule one, confirm the actual end in Interviews." }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true

@@ -13,7 +13,7 @@ Flickable {
     readonly property var tasks: dataView.tasks || []
     readonly property var questions: dataView.questions || []
     readonly property var suggestions: dataView.suggestions || []
-    readonly property var mine: tasks.filter(t => t.app_id === current.id)
+    readonly property var mine: tasks.filter(t => !t.kind && t.app_id === current.id)
     readonly property var schedule: dataView.schedule || []
     readonly property var available: apps.filter(a => !a.archived)
     readonly property var untracked: backend.jobs.filter(j => !apps.some(a => a.job_id===j.id && !a.archived))
@@ -28,6 +28,7 @@ Flickable {
     property int previousApp: -1
     property double now: Date.now()/1000
     signal addRole()
+    signal editRole()
     signal deleteRequested(double id, string roundName, int sessionCount)
     contentWidth: width
     contentHeight: body.implicitHeight + 60
@@ -71,6 +72,7 @@ Flickable {
         else scrollTo(appHeading)
     }
     function openTask(task) {
+        if (task.kind) { openRound(task,"details"); return }
         if (!activate(task.app_id)) return
         if (!dataView.unlocked) { dialogs.privacy(); return }
         const m = meetingFor(task.interview_id)
@@ -79,6 +81,13 @@ Flickable {
         else dialogs.draft(task)
     }
     function openRound(entry, action) {
+        if (entry.kind) {
+            if (!dataView.unlocked) { dialogs.privacy(); return }
+            if (entry.locked) return
+            if (action==="done" || action==="reopen") tracker.changeItem(entry.id,action)
+            else editor.show(entry,false)
+            return
+        }
         const id = entry.id, application = entry.app_id
         if (!activate(application)) return
         const m = meetingFor(id)
@@ -89,7 +98,7 @@ Flickable {
         if (action === "debrief" || action === "notes") {
             if (!dataView.unlocked) { dialogs.privacy(); return }
             if (action === "debrief") recap.show(m)
-            else dialogs.meeting(m,true)
+            else editor.show(m,true)
             return
         }
         detail.meetingId = id
@@ -192,14 +201,12 @@ Flickable {
             now: root.now
             pending: root.pending
             entries: root.schedule
-            hasRoles: !!root.available.length
             onOpenRound: (entry, action) => root.openRound(entry, action)
             onShowApplications: root.scrollTo(appHeading)
             onShowFollowUps: root.reviewDue()
             onOpenTask: task => root.openTask(task)
             onGoogle: settings => calendarPanel.show({}, settings)
-            onAddRole: root.addRole()
-            onScheduleAt: (at, past) => dialogs.meeting({scheduled:at},past)
+            onScheduleAt: (at, past) => editor.show({scheduled:at},past)
             onShowDay: Qt.callLater(function() { root.contentY = Math.min(root.contentHeight-root.height,planner.agendaY+planner.y) })
         }
         Caption {
@@ -339,6 +346,7 @@ Flickable {
                         RowLayout {
                             Layout.fillWidth: true
                             Caption { text: "FROM THE JOB DESCRIPTION"; color: Theme.accent; font.letterSpacing: 0.8; font.pixelSize: 11 }
+                            Action { text: backend.jobDescription ? "Edit role" : "Add details"; enabled: !backend.sessionOpen; implicitHeight: 29; onClicked: root.editRole() }
                             Action { text: "View role   ›"; quiet: true; implicitHeight: 23; onClicked: backend.page="jobs" }
                         }
                         Caption { text: backend.jobDescription.trim() || "Add role details for more specific suggestions."; maximumLineCount: 3; elide: Text.ElideRight; font.pixelSize: 13; color: Theme.text }
@@ -449,9 +457,9 @@ Flickable {
                     Layout.fillWidth: true
                     spacing: 18
                     Strip {
-                        Action { text: "Schedule interview"; prominent: true; enabled: !backend.sessionOpen; onClicked: dialogs.meeting({},false) }
+                    Action { text: "Schedule interview"; prominent: true; enabled: !backend.sessionOpen; onClicked: editor.show({},false) }
                         Action { text: "From Google Calendar"; enabled: !backend.sessionOpen && !root.current.archived; onClicked: calendarPanel.show({},false) }
-                        Action { text: "Log past call"; enabled: !backend.sessionOpen; onClicked: dialogs.meeting({},true) }
+                    Action { text: "Log past call"; enabled: !backend.sessionOpen; onClicked: editor.show({},true) }
                     }
                     Caption { visible: !!backend.calendar.status && !calendarPanel.visible; text: backend.calendar.status; color: Theme.accent }
                     Caption { visible: !root.meetings.length; text: "Add a meeting or start a linked session. Calls stay here even when you take no notes." }
@@ -539,7 +547,7 @@ Flickable {
             }
             Action { text: meetingCard.m.status==="Scheduled"?"Set up live":"Resume call"; prominent: meetingCard.m.status==="Scheduled"; visible: !root.current.archived; onClicked: { const id = meetingCard.m.id; detail.close(); root.tracker.prepareSession(id) } }
             Action { text: "Link calendar event"; visible: !meetingCard.m.hasCalendar && meetingCard.m.status!=="Interrupted" && !root.current.archived; onClicked: calendarPanel.show(meetingCard.m,false) }
-            Action { text: "Edit details"; visible: meetingCard.m.status!=="Interrupted"; enabled: !meetingCard.m.secured || root.dataView.unlocked; onClicked: dialogs.meeting(meetingCard.m,meetingCard.past) }
+            Action { text: "Edit details"; visible: meetingCard.m.status!=="Interrupted"; enabled: !meetingCard.m.secured || root.dataView.unlocked; onClicked: editor.show(meetingCard.m,meetingCard.past) }
             Action { text: meetingCard.past ? "Set follow-up time" : "Mark completed"; onClicked: dialogs.complete(meetingCard.m) }
             Action { text: "No-show"; visible: !meetingCard.past; onClicked: root.tracker.meetingState(meetingCard.m.id,"No-show",0) }
             Action { text: "Cancel meeting"; visible: !meetingCard.past; onClicked: root.tracker.meetingState(meetingCard.m.id,"Canceled",0) }
@@ -632,6 +640,7 @@ Flickable {
         }
         onOpened: detailScroll.contentY = 0
     }
+    EventEditor { id: editor; onSaved: at => root.revealSaved(at); onPrivacyRequested: dialogs.privacy() }
     CalendarDialog { id: calendarPanel; onPrivacyRequested: dialogs.privacy(); onScheduled: at => root.revealSaved(at) }
     DebriefDialog { id: recap; onShowSource: (session,segment) => transcript.show(session,segment) }
     TranscriptDialog { id: transcript }

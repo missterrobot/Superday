@@ -450,6 +450,8 @@ bool Database::migrate()
         return false;
     if (before < 7 && !TrackerStore::migrateCalendar(sql(), error_))
         return false;
+    if (before < 8 && !TrackerStore::migratePlanner(sql(), error_))
+        return false;
     TranscriptStore::expire(sql(), QDateTime::currentSecsSinceEpoch());
     return true;
 }

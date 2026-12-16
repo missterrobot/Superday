@@ -18,6 +18,12 @@ bool storeInterviewKey(const QString &id, const QByteArray &key)
     return CredWriteW(&item, 0);
 }
 
+bool removeInterviewKey(const QString &id)
+{
+    const auto target = ("Superday/" + id).toStdWString();
+    return CredDeleteW(target.c_str(), CRED_TYPE_GENERIC, 0) || GetLastError() == ERROR_NOT_FOUND;
+}
+
 QByteArray readInterviewKey(const QString &id)
 {
     const auto target = ("Superday/" + id).toStdWString();

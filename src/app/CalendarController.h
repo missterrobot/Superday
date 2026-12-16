@@ -1,0 +1,62 @@
+#pragma once
+#include "calendar/CalendarClient.h"
+
+namespace ic
+{
+class Backend;
+class TrackerStore;
+class CalendarController final : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QString email READ email NOTIFY changed)
+    Q_PROPERTY(QString status READ status NOTIFY changed)
+    Q_PROPERTY(QString warning READ warning NOTIFY changed)
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(bool reconnect READ reconnect NOTIFY changed)
+    Q_PROPERTY(bool saved READ saved NOTIFY changed)
+    Q_PROPERTY(QVariantList events READ events NOTIFY resultsChanged)
+    Q_PROPERTY(QVariantMap selection READ selection NOTIFY resultsChanged)
+  public:
+    explicit CalendarController(Backend *owner);
+    void initialize();
+    void beforeLive();
+    bool forgetProfile(qint64 profile);
+    QString email() const { return client_.email(); }
+    QString status() const { return status_; }
+    QString warning() const { return warning_; }
+    bool busy() const { return !operation_.isEmpty(); }
+    bool reconnect() const { return reconnect_; }
+    bool saved() const { return !slot_.isEmpty(); }
+    QVariantList events() const { return events_; }
+    QVariantMap selection() const { return selection_; }
+    Q_INVOKABLE void signIn();
+    Q_INVOKABLE void disconnectCalendar(bool revoke);
+    Q_INVOKABLE void browse();
+    Q_INVOKABLE void select(int index);
+    Q_INVOKABLE void cancel();
+    Q_INVOKABLE void refresh();
+    Q_INVOKABLE bool link(qint64 meeting, const QString &round, const QVariantList &contacts);
+    Q_INVOKABLE bool resolve(qint64 meeting, const QString &action, const QString &revision);
+  signals:
+    void changed();
+    void resultsChanged();
+
+  private:
+    Backend *b;
+    CalendarClient client_;
+    QJsonObject credentials_;
+    qint64 profile_ = 0, app_ = 0;
+    QString slot_, operation_, status_, warning_;
+    QVariantList events_;
+    QVariantMap selection_;
+    int serial_ = 0, skipped_ = 0;
+    bool reconnect_ = false, autoCheck_ = false;
+    TrackerStore &store();
+    void workspace();
+    void setState(const QString &message, const QString &activity = {});
+    void clearResults();
+    void saveAccount(const QJsonObject &account);
+    bool usable() const;
+    bool ready();
+};
+} // namespace ic

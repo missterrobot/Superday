@@ -11,6 +11,7 @@
 #include "ai/OpenAiClient.h"
 #include "app/Development.h"
 #include "app/DebriefController.h"
+#include "app/CalendarController.h"
 #include "app/OpportunityTracker.h"
 #include "app/SpeechHistory.h"
 #include "audio/AudioConvert.h"
@@ -34,6 +35,7 @@ namespace ic {
 
 class Backend : public QObject {
     Q_OBJECT
+    Q_PROPERTY(ic::CalendarController *calendar READ calendar CONSTANT)
     Q_PROPERTY(ic::DebriefController *debrief READ debrief CONSTANT)
     Q_PROPERTY(ic::Development *development READ development CONSTANT)
     Q_PROPERTY(ic::OpportunityTracker *tracker READ tracker CONSTANT)
@@ -144,6 +146,7 @@ class Backend : public QObject {
 
 public:
     Development *development() { return &development_; }
+    CalendarController *calendar() { return &calendar_; }
     DebriefController *debrief() { return &debrief_; }
     SpeechHistory *history() { return history_.get(); }
     OpportunityTracker *tracker() { return &tracker_; }
@@ -373,6 +376,7 @@ signals:
     void talkTrackDraftFinished(const QString &answer, const QString &error);
 
 private:
+    friend class CalendarController;
     friend class DebriefController;
     friend class Development;
     friend class OpportunityTracker;
@@ -604,6 +608,7 @@ private:
     OllamaClient ollama_;
     ChatGptAuth chatgpt_;
     DebriefController debrief_{this};
+    CalendarController calendar_{this};
     WhisperEngine whisper_;
     WhisperEngine numberVerifier_;
     bool verifyNumbers_ = false;

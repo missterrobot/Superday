@@ -1,0 +1,505 @@
+#include "calendar/CalendarClient.h"
+#include <QCryptographicHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QNetworkProxy>
+#include <QNetworkReply>
+#include <QRegularExpression>
+#include <QTcpSocket>
+#include <QTimeZone>
+#include <QUrlQuery>
+#include <algorithm>
+#include <openssl/rand.h>
+
+namespace ic
+{
+namespace
+{
+const QString scope = "https://www.googleapis.com/auth/calendar.events.owned.readonly";
+const QString eventsUrl = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+const QString dates = "id,status,start(date,dateTime,timeZone),end(date,dateTime,timeZone),recurringEventId,"
+                      "originalStartTime(date,dateTime,timeZone)";
+QString randomString()
+{
+    QByteArray raw(32, Qt::Uninitialized);
+    if (RAND_bytes(reinterpret_cast<unsigned char *>(raw.data()), raw.size()) != 1)
+        return {};
+    return QString::fromLatin1(raw.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+}
+QByteArray form(const QList<QPair<QString, QString>> &pairs)
+{
+    QByteArrayList result;
+    for (const auto &[k, v] : pairs)
+        result << QUrl::toPercentEncoding(k) + "=" + QUrl::toPercentEncoding(v);
+    return result.join('&');
+}
+qint64 stamp(const QJsonObject &item)
+{
+    const auto raw = item["dateTime"].toString();
+    if (!raw.contains('T'))
+        return 0;
+    static const QRegularExpression offset(R"((?:Z|[+-]\d\d:\d\d)$)");
+    if (offset.match(raw).hasMatch())
+    {
+        auto date = QDateTime::fromString(raw, Qt::ISODate);
+        return date.isValid() ? date.toSecsSinceEpoch() : 0;
+    }
+    const QTimeZone zone(item["timeZone"].toString().toUtf8());
+    const QDateTime date(QDate::fromString(raw.section('T', 0, 0), Qt::ISODate),
+                         QTime::fromString(raw.section('T', 1), Qt::ISODate), zone,
+                         QDateTime::TransitionResolution::Reject);
+    return zone.isValid() && date.isValid() ? date.toSecsSinceEpoch() : 0;
+}
+QUrl detail(const QVariantMap &link, bool people)
+{
+    QUrl u(eventsUrl + "/" + QString::fromLatin1(QUrl::toPercentEncoding(link["id"].toString())));
+    QUrlQuery q;
+    q.addQueryItem("fields", dates + (people ? ",summary,attendees(displayName,email,self,resource,responseStatus),"
+                                               "organizer(displayName,email,self)"
+                                             : ""));
+    u.setQuery(q);
+    return u;
+}
+bool safeId(const QString &s)
+{
+    static const QRegularExpression id("^[a-zA-Z0-9_-]{1,1500}$");
+    return id.match(s).hasMatch();
+}
+} // namespace
+QJsonObject CalendarClient::parseConfig(const QByteArray &file)
+{
+    const auto obj = QJsonDocument::fromJson(file).object().value("installed").toObject();
+    const auto id = obj["client_id"].toString(), secret = obj["client_secret"].toString();
+    static const QRegularExpression client("^[a-zA-Z0-9_-]+\\.apps\\.googleusercontent\\.com$");
+    if (!client.match(id).hasMatch() || secret.isEmpty() || secret.size() > 512)
+        return {};
+    // Only import the app identity. No network destination comes from the file.
+    return {{"client_id", id}, {"client_secret", secret}};
+}
+QVariantMap CalendarClient::event(const QJsonObject &obj, const QString &email)
+{
+    const QString id = obj["id"].toString(), status = obj["status"].toString(),
+                  series = obj["recurringEventId"].toString();
+    const qint64 original = stamp(obj["originalStartTime"].toObject());
+    if (!safeId(id) || (!series.isEmpty() && (!safeId(series) || !original)))
+        return {};
+    QVariantMap row{{"id", id}, {"series", series}, {"original", original}, {"cancelled", status == "cancelled"}};
+    if (status == "cancelled")
+        return row;
+    if (status != "confirmed" && status != "tentative")
+        return {};
+    const auto start = stamp(obj["start"].toObject()), end = stamp(obj["end"].toObject());
+    if (start <= 0 || end <= start)
+        return {}; // All-day items have no specific interview slot.
+    row["start"] = start;
+    row["end"] = end;
+    row["title"] = obj["summary"].toString().simplified().left(260);
+    row["tentative"] = status == "tentative";
+    auto attendees = obj["attendees"].toArray();
+    attendees.append(obj["organizer"]);
+    QVariantList people;
+    QSet<QString> seen{email.trimmed().toCaseFolded()};
+    for (const auto &v : attendees)
+    {
+        const auto p = v.toObject();
+        const auto address = p["email"].toString().trimmed();
+        if (p["self"].toBool() || p["resource"].toBool() || p["responseStatus"] == "declined" ||
+            !address.contains('@') || address.contains(QRegularExpression("\\s")) ||
+            seen.contains(address.toCaseFolded()))
+            continue;
+        seen.insert(address.toCaseFolded());
+        people.append(
+            QVariantMap{{"name", p["displayName"].toString().simplified().left(160)}, {"email", address}});
+    }
+    row["people"] = people;
+    return row;
+}
+bool CalendarClient::sameOccurrence(const QVariantMap &link, const QVariantMap &e)
+{
+    if (!safeId(link["id"].toString()) || link["id"] != e["id"])
+        return false;
+    if (e["cancelled"].toBool() && e["series"].toString().isEmpty())
+        return true;
+    return link["series"].toString() == e["series"].toString() &&
+           link["original"].toLongLong() == e["original"].toLongLong();
+}
+CalendarClient::CalendarClient(QNetworkAccessManager *network)
+    : network_(network ? network : new QNetworkAccessManager(this))
+{
+    server_.setProxy(QNetworkProxy::NoProxy);
+    timeout_.setSingleShot(true);
+    connect(&server_, &QTcpServer::newConnection, this, &CalendarClient::callback);
+    connect(&timeout_, &QTimer::timeout, this, [this] { fail("Google sign-in expired. Try again."); });
+}
+CalendarClient::~CalendarClient()
+{
+    cancel();
+}
+void CalendarClient::cancel()
+{
+    ++serial_;
+    server_.close();
+    timeout_.stop();
+    if (active_)
+        active_->abort();
+    active_.clear();
+    pending_ = {};
+    state_.clear();
+    verifier_.clear();
+    redirect_.clear();
+    entries_.clear();
+    pages_.clear();
+    eventIds_.clear();
+}
+void CalendarClient::restore(const QJsonObject &credentials)
+{
+    cancel();
+    access_.clear();
+    expires_ = 0;
+    account_ = credentials;
+}
+void CalendarClient::fail(const QString &s, bool reconnect)
+{
+    cancel();
+    if (reconnect)
+    {
+        access_.clear();
+        expires_ = 0;
+    }
+    emit failed(s, reconnect);
+}
+void CalendarClient::authorize(const QJsonObject &config)
+{
+    cancel();
+    if (config.isEmpty() || !server_.listen(QHostAddress::LocalHost, 0))
+    {
+        fail("Could not start Google sign-in. Check the desktop client file and local browser access.");
+        return;
+    }
+    pending_ = config;
+    verifier_ = randomString();
+    state_ = randomString();
+    if (verifier_.isEmpty() || state_.isEmpty())
+    {
+        fail("Could not secure Google sign-in.");
+        return;
+    }
+    redirect_ = QString("http://127.0.0.1:%1/").arg(server_.serverPort());
+    const auto challenge = QCryptographicHash::hash(verifier_.toLatin1(), QCryptographicHash::Sha256)
+                               .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+    auto query = form({{"client_id", config["client_id"].toString()},
+                       {"redirect_uri", redirect_},
+                       {"response_type", "code"},
+                       {"scope", "openid email " + scope},
+                       {"state", state_},
+                       {"code_challenge", QString::fromLatin1(challenge)},
+                       {"code_challenge_method", "S256"},
+                       {"access_type", "offline"},
+                       {"prompt", "select_account consent"}});
+    timeout_.start(300000);
+    emit browserRequested(QUrl::fromEncoded("https://accounts.google.com/o/oauth2/v2/auth?" + query));
+}
+void CalendarClient::callback()
+{
+    while (auto *s = server_.nextPendingConnection())
+    {
+        const int serial = serial_;
+        s->setReadBufferSize(16384);
+        QTimer::singleShot(10000, s, &QTcpSocket::abort);
+        connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+        auto receive = [this, s, serial]
+        {
+            if (!s->canReadLine())
+                return;
+            const auto parts = s->readLine().trimmed().split(' ');
+            const QUrl url = QUrl::fromEncoded(parts.value(1), QUrl::StrictMode);
+            const QUrlQuery q(url);
+            bool valid = serial == serial_ && server_.isListening() && url.isRelative() &&
+                         url.authority().isEmpty() && parts.value(0) == "GET" && url.path() == "/" &&
+                         q.allQueryItemValues("state") == QStringList{state_};
+            const auto code = q.queryItemValue("code", QUrl::FullyDecoded);
+            const bool approved =
+                valid && !code.isEmpty() && !q.hasQueryItem("error") && q.allQueryItemValues("code").size() == 1;
+            s->write("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: "
+                     "no-store\r\nConnection: close\r\n\r\n");
+            s->write(approved ? "Return to Superday to check your Calendar connection."
+                              : "No authorization received. Return to Superday.");
+            s->disconnectFromHost();
+            if (!valid)
+                return;
+            server_.close();
+            timeout_.stop();
+            if (!approved)
+            {
+                fail("Calendar authorization was declined.");
+                return;
+            }
+            exchange(code, [this] { emit authenticated(account_); });
+        };
+        connect(s, &QTcpSocket::readyRead, this, receive);
+        if (s->bytesAvailable())
+            receive();
+    }
+}
+void CalendarClient::request(const QUrl &url, const QByteArray &post,
+                             const std::function<void(int, const QJsonObject &)> &done,
+                             const QString &identityToken)
+{
+    QNetworkRequest req(url);
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    req.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
+    req.setTransferTimeout(20000);
+    if (post.isEmpty())
+        req.setRawHeader("Authorization", "Bearer " + (identityToken.isEmpty() ? access_ : identityToken).toUtf8());
+    else
+        req.setHeader(QNetworkRequest::ContentTypeHeader, "application/x-www-form-urlencoded");
+    auto *reply = post.isEmpty() ? network_->get(req) : network_->post(req, post);
+    active_ = reply;
+    const int serial = serial_;
+    connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
+    connect(reply, &QNetworkReply::finished, this,
+            [this, serial, reply, done]
+            {
+                if (serial != serial_)
+                    return;
+                active_.clear();
+                int http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                if (reply->error() != QNetworkReply::NoError && http == 200)
+                    http = 0;
+                const auto data = reply->isOpen() ? reply->readAll() : QByteArray();
+                const auto doc = QJsonDocument::fromJson(data);
+                if (http == 200 && !doc.isObject() && reply->url().path() != "/revoke")
+                    http = 0;
+                done(http, doc.object());
+            });
+}
+void CalendarClient::exchange(const QString &code, const std::function<void()> &done)
+{
+    const bool login = !code.isEmpty();
+    auto config = login ? pending_ : account_;
+    QList<QPair<QString, QString>> fields{{"client_id", config["client_id"].toString()},
+                                          {"client_secret", config["client_secret"].toString()}};
+    if (login)
+        fields.append({{"grant_type", "authorization_code"},
+                       {"code", code},
+                       {"code_verifier", verifier_},
+                       {"redirect_uri", redirect_}});
+    else
+        fields.append(
+            {{"grant_type", "refresh_token"}, {"refresh_token", account_.value("refresh_token").toString()}});
+    request(QUrl("https://oauth2.googleapis.com/token"), form(fields),
+            [this, login, config, done](int http, const QJsonObject &result) mutable
+            {
+                verifier_.clear();
+                state_.clear();
+                pending_ = {};
+                if (http != 200 || result["access_token"].toString().isEmpty())
+                {
+                    const bool invalid = result["error"] == "invalid_grant" || result["error"] == "invalid_client";
+                    fail(invalid ? "Google authorization expired or was revoked. Reconnect Calendar."
+                                 : "Could not reach Google or verify the desktop client. Retry the connection.",
+                         invalid);
+                    return;
+                }
+                const auto scopes = result["scope"].toString().split(' ', Qt::SkipEmptyParts);
+                if ((login || !scopes.isEmpty()) && !scopes.contains(scope))
+                {
+                    fail("Read-only Calendar permission was not granted. Reconnect to allow it.", true);
+                    return;
+                }
+                const auto access = result["access_token"].toString();
+                if (access.contains('\r') || access.contains('\n') ||
+                    result["token_type"].toString().compare("Bearer", Qt::CaseInsensitive))
+                {
+                    fail("Google returned an invalid authorization response.");
+                    return;
+                }
+                if (!result["refresh_token"].toString().isEmpty())
+                    config["refresh_token"] = result["refresh_token"];
+                if (config["refresh_token"].toString().isEmpty())
+                {
+                    fail("Offline access was unavailable. Reconnect Calendar.", true);
+                    return;
+                }
+                // Keep the new bearer private to the identity check until the subject matches.
+                const auto expires = QDateTime::currentSecsSinceEpoch() + result["expires_in"].toInt() - 60;
+                request(
+                    QUrl("https://openidconnect.googleapis.com/v1/userinfo"), {},
+                    [this, login, config, access, expires, done](int http, const QJsonObject &user) mutable
+                    {
+                        const auto sub = user["sub"].toString(), email = user["email"].toString();
+                        if (http != 200 || sub.isEmpty() || !user["email_verified"].toBool() || email.isEmpty() ||
+                            (!subject().isEmpty() && subject() != sub))
+                        {
+                            access_.clear();
+                            expires_ = 0;
+                            fail(http == 200
+                                     ? "Select the previously connected Google account. To change accounts, "
+                                       "disconnect first."
+                                     : "Google could not verify your identity. Check sign-in and retry.",
+                                 http == 401);
+                            return;
+                        }
+                        config["sub"] = sub;
+                        config["email"] = email;
+                        access_ = access;
+                        expires_ = expires;
+                        const bool update = config != account_;
+                        account_ = config;
+                        if (!login && update)
+                            emit authenticated(account_);
+                        done();
+                    },
+                    access);
+            });
+}
+void CalendarClient::withToken(const std::function<void()> &done)
+{
+    if (!connected())
+    {
+        fail("Connect a Google account first.", true);
+        return;
+    }
+    if (access_.isEmpty() || expires_ <= QDateTime::currentSecsSinceEpoch())
+        exchange({}, done);
+    else
+        done();
+}
+void CalendarClient::list()
+{
+    cancel();
+    from_ = QDateTime::currentDateTimeUtc().addDays(-7);
+    until_ = from_.addDays(37);
+    withToken([this] { listPage({}); });
+}
+void CalendarClient::listPage(const QString &page)
+{
+    if (pages_.contains(page))
+    {
+        fail("Google repeated a page. Retry loading your events.");
+        return;
+    }
+    pages_.insert(page);
+    QList<QPair<QString, QString>> args{{"singleEvents", "true"},
+                                        {"orderBy", "startTime"},
+                                        {"maxResults", "250"},
+                                        {"timeMin", from_.toString(Qt::ISODate)},
+                                        {"timeMax", until_.toString(Qt::ISODate)},
+                                        {"fields", "nextPageToken,items(summary," + dates + ")"}};
+    if (!page.isEmpty())
+        args.append({"pageToken", page});
+    request(QUrl::fromEncoded(eventsUrl.toUtf8() + "?" + form(args)), {},
+            [this](int code, const QJsonObject &data)
+            {
+                if (code != 200 || (data.contains("items") && !data["items"].isArray()))
+                {
+                    fail(code == 401 ? "Calendar access expired. Reconnect Google."
+                                     : "Calendar unavailable. Check your connection, API settings and permissions.",
+                         code == 401);
+                    return;
+                }
+                for (const auto &v : data["items"].toArray())
+                {
+                    auto e = event(v.toObject(), email());
+                    if (e.isEmpty() || e["cancelled"].toBool() || eventIds_.contains(e["id"].toString()))
+                        continue;
+                    eventIds_.insert(e["id"].toString());
+                    e.remove("people");
+                    entries_.append(e);
+                }
+                const auto next = data["nextPageToken"].toString();
+                if (!next.isEmpty())
+                {
+                    listPage(next);
+                    return;
+                }
+                auto events = std::move(entries_);
+                emit listed(events);
+            });
+}
+void CalendarClient::select(const QVariantMap &entry)
+{
+    cancel();
+    withToken(
+        [this, entry]
+        {
+            request(detail(entry, true), {},
+                    [this, entry](int code, const QJsonObject &data)
+                    {
+                        auto e = event(data, email());
+                        if (code != 200 || !sameOccurrence(entry, e) || e["cancelled"].toBool())
+                        {
+                            fail("Could not confirm that event. Refresh Calendar and select it again.",
+                                 code == 401);
+                            return;
+                        }
+                        emit selected(e);
+                    });
+        });
+}
+void CalendarClient::refresh(const QVariantList &links)
+{
+    cancel();
+    verified_ = unavailable_ = 0;
+    for (const auto &v : links)
+        if (v.toMap()["subject"] == subject())
+            entries_.append(v);
+    if (entries_.isEmpty())
+    {
+        emit refreshed(0, 0);
+        return;
+    }
+    withToken([this] { checkNext(); });
+}
+void CalendarClient::checkNext()
+{
+    if (entries_.isEmpty())
+    {
+        emit refreshed(verified_, unavailable_);
+        return;
+    }
+    const auto link = entries_.takeFirst().toMap();
+    request(detail(link, false), {},
+            [this, link](int code, const QJsonObject &data)
+            {
+                if (code == 401)
+                {
+                    fail("Google access expired. Reconnect Calendar.", true);
+                    return;
+                }
+                auto e = event(data, email());
+                if (code == 200 && sameOccurrence(link, e))
+                {
+                    ++verified_;
+                    emit checked(link, e);
+                }
+                else
+                    ++unavailable_;
+                if (!code || code == 429 || code >= 500)
+                {
+                    unavailable_ += entries_.size();
+                    entries_.clear();
+                }
+                checkNext();
+            });
+}
+void CalendarClient::revoke()
+{
+    cancel();
+    if (!connected())
+    {
+        fail("No connected account.");
+        return;
+    }
+    request(QUrl("https://oauth2.googleapis.com/revoke"),
+            form({{"token", account_.value("refresh_token").toString()}}),
+            [this](int http, const QJsonObject &)
+            {
+                if (http == 200)
+                    emit revoked();
+                else
+                    fail("Could not verify revocation. Retry or disconnect locally and review your Google account "
+                         "permissions.");
+            });
+}
+} // namespace ic

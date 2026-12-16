@@ -334,6 +334,7 @@ Backend::Backend(QObject *parent)
         restoreWorkspace();
     tracker_.initialize();
     debrief_.initialize();
+    calendar_.initialize();
     audio_->refreshDevices();
     connect(&chatgpt_, &ChatGptAuth::browserAuthorizationRequested, this, [](const QUrl &url) {
         QDesktopServices::openUrl(url);
@@ -402,6 +403,7 @@ Backend::Backend(QObject *parent)
 
 Backend::~Backend()
 {
+    calendar_.cancel();
     debrief_.close();
     if (sessionOpen())
         stopSession();
@@ -815,6 +817,10 @@ void Backend::deleteProfile()
     }
     const auto rows = resumes();
     const qint64 removed = profileId_;
+    if (!calendar_.forgetProfile(removed)) {
+        setStatus(calendar_.status());
+        return;
+    }
     if (!db_->deleteProfile(removed)) {
         setStatus(db_->errorString());
         return;

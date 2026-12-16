@@ -205,12 +205,25 @@ QVariantMap TrackerStore::privateData(qint64 id) const
 QVariantList TrackerStore::meetings(qint64 profile, qint64 app) const
 {
     application(profile, app);
-    auto result = rows("SELECT id,round,status,scheduled,started,ended,zone,private_data IS NOT NULL AS secured "
-                       "FROM interviews WHERE app_id=? ORDER BY coalesce(started,scheduled,ended) DESC,id DESC",
+    auto result = rows("SELECT i.id,round,status,scheduled,started,ended,zone,private_data IS NOT NULL AS secured, "
+                       "c.payload AS linked FROM interviews i LEFT JOIN calendar_links c ON c.interview_id=i.id "
+                       "WHERE app_id=? ORDER BY coalesce(started,scheduled,ended) DESC,i.id DESC",
                        {app});
     for (auto &item : result) {
         auto row = item.toMap();
         auto id = row["id"].toLongLong();
+        const auto payload = row.take("linked").toByteArray();
+        row["hasCalendar"] = !payload.isEmpty();
+        if (!payload.isEmpty() && vault.unlocked()) {
+            try {
+                const auto link = calendarLink(profile, id, payload);
+                row["calendar"] = QVariantMap{{"checked", link["checked"]}, {"cancelled", link["cancelled"]},
+                                              {"start", link["start"]}, {"revision", link["revision"]}};
+            } catch (const TrackerError &) {
+                // A damaged optional link must not hide the interview or its local notes.
+                row["calendarUnavailable"] = true;
+            }
+        }
         if (row["secured"].toBool() && vault.unlocked())
             row.insert(privateData(id));
         if (vault.unlocked())

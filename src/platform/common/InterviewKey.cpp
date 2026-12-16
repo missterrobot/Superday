@@ -10,6 +10,12 @@ bool storeInterviewKey(const QString &id, const QByteArray &key)
            CredentialStore::storeNamed(id, QString::fromLatin1(key.toBase64()), &error);
 }
 
+bool removeInterviewKey(const QString &id)
+{
+    QString error;
+    return CredentialStore::clearNamed(id, &error);
+}
+
 QByteArray readInterviewKey(const QString &id)
 {
     QString error;

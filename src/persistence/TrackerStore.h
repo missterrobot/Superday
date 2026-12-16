@@ -19,6 +19,15 @@ class TrackerStore
   public:
     explicit TrackerStore(Database &db) : vault(db), db_(db) {}
     static bool migrate(QSqlDatabase db, QString &error);
+    static bool migrateCalendar(QSqlDatabase db, QString &error);
+    QString calendarSlot(qint64 profile, bool create = false);
+    void removeCalendarSlot(qint64 profile);
+    QVariantList calendarLinks(qint64 profile, bool scheduledOnly = false) const;
+    qint64 linkCalendar(qint64 profile, qint64 app, qint64 meeting, const QString &subject, const QVariantMap &event,
+                         const QString &round, const QVariantList &contacts);
+    void calendarCheck(qint64 profile, const QString &subject, const QVariantMap &expected, const QVariantMap &event);
+    void resolveCalendar(qint64 profile, qint64 app, qint64 meeting, const QString &subject, const QString &action,
+                         const QString &revision);
     static bool migrateDebriefs(QSqlDatabase db, QString &error);
     DebriefInput evidence(qint64 profile, qint64 app, qint64 meeting) const;
     QVariantMap debrief(qint64 profile, qint64 app, qint64 meeting, const DebriefInput &input) const;
@@ -52,6 +61,8 @@ class TrackerStore
     static bool matches(const QuestionRecord &q, const QString &text);
 
   private:
+    QVariantMap calendarLink(qint64 profile, qint64 meeting, const QByteArray &payload) const;
+    QByteArray sealCalendar(qint64 profile, qint64 meeting, const QVariantMap &data) const;
     QVariantMap reviewData(qint64 meeting, bool draft) const;
     void writeReview(qint64 meeting, bool draft, const QVariantMap &data);
     Database &db_;

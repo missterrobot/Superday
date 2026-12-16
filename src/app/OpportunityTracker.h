@@ -52,6 +52,7 @@ class OpportunityTracker : public QObject
     void reminder();
 
   private:
+    friend class CalendarController;
     friend class DebriefController;
     Backend *b;
     TrackerStore store_;

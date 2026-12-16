@@ -131,6 +131,7 @@ Flickable {
             Layout.fillWidth: true
             spacing: 10
             Title { text: backend.profileName + "  /  Dashboard"; font.pixelSize: 17; elide: Text.ElideRight; wrapMode: Text.NoWrap }
+            Action { text: "Calendar"; quiet: true; enabled: !!backend.profileId && !backend.sessionOpen; onClicked: calendarPanel.show({}, true) }
             Action { text: "Privacy"; quiet: true; onClicked: dialogs.privacy() }
             Action { text: "Question Bank"; quiet: true; onClicked: backend.page = "library" }
             Action { text: "+ Add role"; enabled: !backend.sessionOpen; onClicked: root.addRole() }
@@ -395,8 +396,10 @@ Flickable {
                     spacing: 18
                     Strip {
                         Action { text: "Schedule interview"; prominent: true; enabled: !backend.sessionOpen; onClicked: dialogs.meeting({},false) }
+                        Action { text: "From Google Calendar"; enabled: !backend.sessionOpen && !root.current.archived; onClicked: calendarPanel.show({},false) }
                         Action { text: "Log past call"; enabled: !backend.sessionOpen; onClicked: dialogs.meeting({},true) }
                     }
+                    Caption { visible: !!backend.calendar.status && !calendarPanel.visible; text: backend.calendar.status; color: Theme.accent }
                     Caption { visible: !root.meetings.length; text: "Add a meeting or start a linked session. Calls stay here even when you take no notes." }
                     Caption {
                         visible: (root.dataView.unassigned||[]).length>0
@@ -409,8 +412,27 @@ Flickable {
                             required property var modelData
                             readonly property var m: modelData
                             readonly property bool past: m.status==="Completed"
+                            readonly property var linked: m.calendar || ({})
+                            readonly property bool changedTime: !!linked.start && m.status==="Scheduled" && !linked.cancelled && linked.start !== m.scheduled
+                            readonly property bool withdrawn: m.status==="Scheduled" && !!linked.cancelled
                             Title { text: m.round+"   ·   "+m.status }
                             Caption { text: root.stamp(m.started || m.scheduled || m.ended)+(m.ended && m.started ? "   –   "+root.stamp(m.ended):"")+(m.zone?"   ·   "+m.zone:"") }
+                            Caption {
+                                visible: m.hasCalendar
+                                color: withdrawn || changedTime || m.calendarUnavailable ? Theme.warn : Theme.live
+                                text: m.calendarUnavailable ? "Calendar link unavailable. Your local interview is still saved."
+                                    : !linked.checked ? "Calendar link locked" : "Google Calendar    ·    Checked " + root.stamp(linked.checked)
+                                    + (withdrawn ? "    ·    Canceled on Google. Review before canceling locally."
+                                    : changedTime ? "    ·    Google time differs. " + calendarPanel.stamp(linked.start) : "")
+                            }
+                            Strip {
+                                visible: meetingCard.m.hasCalendar && !!meetingCard.linked.checked && !backend.sessionOpen
+                                enabled: !backend.calendar.busy
+                                Action { text: "Use Google time"; visible: meetingCard.changedTime; onClicked: backend.calendar.resolve(meetingCard.m.id,"move",meetingCard.linked.revision) }
+                                Action { text: "Confirm cancellation"; visible: meetingCard.withdrawn; textColor: Theme.danger; onClicked: backend.calendar.resolve(meetingCard.m.id,"cancel",meetingCard.linked.revision) }
+                                Action { text: "Check for changes"; visible: meetingCard.m.status==="Scheduled"; onClicked: backend.calendar.refresh() }
+                                Action { text: "Keep local and unlink"; quiet: true; onClicked: backend.calendar.resolve(meetingCard.m.id,"unlink",meetingCard.linked.revision) }
+                            }
                             Caption { visible: !!text; text: m.secured && !root.dataView.unlocked ? "Private details locked" : root.people(m); color: Theme.accent }
                             Caption { visible: !!text; text: m.takeaway ? "SAVED TAKEAWAY" : ""; color: Theme.live; font.pixelSize: 11 }
                             Caption { visible: !!text; text: m.takeaway||""; color: Theme.text; font.pixelSize: 14 }
@@ -454,6 +476,7 @@ Flickable {
                                     onClicked: recap.show(meetingCard.m)
                                 }
                                 Action { text: meetingCard.m.status==="Scheduled"?"Set up live":"Resume call"; visible: !root.current.archived; onClicked: root.tracker.prepareSession(meetingCard.m.id) }
+                                Action { text: "Link calendar event"; visible: !meetingCard.m.hasCalendar && meetingCard.m.status!=="Interrupted" && !root.current.archived; onClicked: calendarPanel.show(meetingCard.m,false) }
                                 Action { text: "Edit details"; visible: meetingCard.m.status!=="Interrupted"; enabled: !meetingCard.m.secured || root.dataView.unlocked; onClicked: dialogs.meeting(meetingCard.m,meetingCard.past) }
                                 Action { text: meetingCard.past ? "Set follow-up time" : "Mark completed"; onClicked: dialogs.complete(meetingCard.m) }
                                 Action { text: "No-show"; visible: !meetingCard.past; onClicked: root.tracker.meetingState(meetingCard.m.id,"No-show",0) }
@@ -506,6 +529,7 @@ Flickable {
             }
         }
     }
+    CalendarDialog { id: calendarPanel; onPrivacyRequested: dialogs.privacy() }
     DebriefDialog { id: recap; onShowSource: (session,segment) => transcript.show(session,segment) }
     TranscriptDialog { id: transcript }
     TrackerDialogs { id: dialogs; dashboard: root }

@@ -470,6 +470,7 @@ bool OpportunityTracker::saveDraft(qint64 id, const QString &subject, const QStr
 
 bool OpportunityTracker::prepareStart(bool development)
 {
+    b->calendar()->beforeLive();
     b->debrief()->close();
     linkedSession_ = 0;
     cancelSuggestions();

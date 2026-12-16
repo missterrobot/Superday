@@ -1,4 +1,6 @@
 #include "ai/ChatGptAuth.h"
+#include "calendar/CalendarClient.h"
+#include "CalendarFixture.h"
 #include "ai/OllamaClient.h"
 #include "audio/AudioConvert.h"
 #include "conversation/Conversation.h"
@@ -39,6 +41,9 @@ private slots:
     void jobText();
     void retrievalAndApproval();
     void stabilizerHysteresis();
+    void calendarSignIn();
+    void calendarReadOnly();
+    void calendarStorage();
     void debriefSources();
     void debriefRetention();
     void transcriptStorage();
@@ -1455,6 +1460,272 @@ void CoreTests::interviewsAndFollowUps()
     store.deleteMeeting(profile, app, meetingId);
     QCOMPARE(store.meetings(profile, app).size(), 3);
     QCOMPARE(store.tasks(profile).size(), 1);
+}
+
+void CoreTests::calendarSignIn()
+{
+    fixture::Network network;
+    ic::CalendarClient client(&network);
+    QSignalSpy browser(&client, &ic::CalendarClient::browserRequested);
+    QSignalSpy authorized(&client, &ic::CalendarClient::authenticated);
+    QSignalSpy failed(&client, &ic::CalendarClient::failed);
+    QVERIFY(client.parseConfig(R"({"web":{"client_id":"wrong"}})").isEmpty());
+    const auto config = client.parseConfig(
+        R"({"installed":{"client_id":"sample.apps.googleusercontent.com","client_secret":"fixture-only","auth_uri":"https://example.org"}})");
+    QCOMPARE(config.size(), 2);
+    client.authorize(config);
+    if (browser.isEmpty())
+        QSKIP("Loopback unavailable");
+    auto url = browser.takeFirst().first().toUrl();
+    QCOMPARE(url.host(), "accounts.google.com");
+    QUrlQuery q(url);
+    QVERIFY(!url.toString().contains("fixture-only"));
+    QCOMPARE(q.queryItemValue("code_challenge_method"), "S256");
+    QCOMPARE(q.queryItemValue("scope", QUrl::FullyDecoded),
+             "openid email https://www.googleapis.com/auth/calendar.events.owned.readonly");
+    auto send = [](const QUrlQuery &query, QString state)
+    {
+        auto redirect = QUrl(query.queryItemValue("redirect_uri", QUrl::FullyDecoded));
+        QTcpSocket socket;
+        socket.connectToHost(redirect.host(), redirect.port());
+        QVERIFY(socket.waitForConnected(1000));
+        socket.write("GET /?code=test%2Bcode&state=" + state.toUtf8() + " HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        socket.flush();
+        QTRY_VERIFY_WITH_TIMEOUT(socket.bytesAvailable() > 0, 1500);
+    };
+    send(q, "wrong");
+    QVERIFY(network.calls.isEmpty());
+    network.queue(fixture::token());
+    network.queue(fixture::identity());
+    send(q, q.queryItemValue("state"));
+    QTRY_COMPARE(authorized.size(), 1);
+    QVERIFY(client.connected());
+    QCOMPARE(client.subject(), "example-id");
+    QCOMPARE(network.calls.size(), 2);
+    QCOMPARE(network.calls[0].request.url(), QUrl("https://oauth2.googleapis.com/token"));
+    QUrlQuery exchange(QString::fromUtf8(network.calls.first().body));
+    QCOMPARE(exchange.queryItemValue("code", QUrl::FullyDecoded), "test+code");
+    const auto verifier = exchange.queryItemValue("code_verifier").toUtf8();
+    QCOMPARE(q.queryItemValue("code_challenge").toLatin1(),
+             QCryptographicHash::hash(verifier, QCryptographicHash::Sha256)
+                 .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+    client.authorize(config);
+    q = QUrlQuery(browser.takeFirst().first().toUrl());
+    auto token = fixture::token();
+    token["scope"] = "openid email";
+    network.queue(token);
+    send(q, q.queryItemValue("state"));
+    QTRY_COMPARE(failed.size(), 1);
+    QCOMPARE(authorized.size(), 1);
+    client.authorize(config);
+    client.cancel();
+    QVERIFY(!client.email().isEmpty());
+}
+void CoreTests::calendarReadOnly()
+{
+    fixture::Network network;
+    ic::CalendarClient client(&network);
+    client.restore(fixture::credentials());
+    QSignalSpy listed(&client, &ic::CalendarClient::listed), selected(&client, &ic::CalendarClient::selected),
+        checked(&client, &ic::CalendarClient::checked), finished(&client, &ic::CalendarClient::refreshed),
+        failed(&client, &ic::CalendarClient::failed);
+    auto event = fixture::event(), second = event;
+    second["id"] = "meeting_20300318T150000Z";
+    second["originalStartTime"] = QJsonObject{{"dateTime", "2030-03-18T15:00:00Z"}};
+    network.queue(fixture::token());
+    network.queue(fixture::identity());
+    network.queue({{"items", QJsonArray{event}}, {"nextPageToken", "a+b&c="}});
+    network.queue({{"items", QJsonArray{event, second}}});
+    client.list();
+    QTRY_COMPARE(listed.count(), 1);
+    QCOMPARE(listed.first().first().toList().size(), 2);
+    QCOMPARE(network.calls.size(), 4);
+    auto first = network.calls[2].request.url();
+    QCOMPARE(first.path(), "/calendar/v3/calendars/primary/events");
+    QCOMPARE(QUrlQuery(first).queryItemValue("singleEvents"), "true");
+    QVERIFY(!first.toString().contains("attendees"));
+    QCOMPARE(QUrlQuery(network.calls[3].request.url()).queryItemValue("pageToken", QUrl::FullyDecoded), "a+b&c=");
+    auto link = listed.first().first().toList().first().toMap();
+    QVERIFY(!link.contains("people"));
+    link["subject"] = client.subject();
+    network.queue(event);
+    client.select(link);
+    QTRY_COMPARE(selected.size(), 1);
+    QCOMPARE(selected.first().first().toMap()["people"].toList().size(), 2);
+    auto wrong = link;
+    wrong["subject"] = "other";
+    network.queue({}, 404);
+    network.queue({}, 410);
+    network.queue({}, 0);
+    for (int trial = 1; trial <= 3; ++trial)
+    {
+        client.refresh({wrong, link});
+        QTRY_COMPARE(finished.size(), trial);
+        QCOMPARE(checked.size(), 0);
+        QCOMPARE(finished.last().last().toInt(), 1);
+    }
+    network.queue({{"id", event.value("id")}, {"status", "cancelled"}});
+    client.refresh({link});
+    QTRY_COMPARE(checked.size(), 1);
+    QVERIFY(checked.first().last().toMap()["cancelled"].toBool());
+    for (int i = 2; i < network.calls.size(); ++i)
+    {
+        auto req = network.calls[i];
+        QCOMPARE(req.method, QNetworkAccessManager::GetOperation);
+        QCOMPARE(req.request.url().host(), "www.googleapis.com");
+        QVERIFY(!req.request.url().toString().contains("fictional-access"));
+        QCOMPARE(req.request.rawHeader("Authorization"), "Bearer fictional-access");
+    }
+    client.restore(fixture::credentials());
+    auto other = fixture::identity();
+    other["sub"] = "different";
+    network.queue(fixture::token());
+    network.queue(other);
+    client.list();
+    QTRY_COMPARE(failed.size(), 1);
+    QCOMPARE(listed.size(), 1);
+    client.restore(fixture::credentials());
+    network.queue({{"error", "invalid_grant"}}, 400);
+    client.list();
+    QTRY_COMPARE(failed.size(), 2);
+    QVERIFY(failed.last().last().toBool());
+    QSignalSpy revoked(&client, &ic::CalendarClient::revoked);
+    network.queue({});
+    client.revoke();
+    QTRY_COMPARE(revoked.count(), 1);
+    QCOMPARE(network.calls.last().request.url(), QUrl("https://oauth2.googleapis.com/revoke"));
+    client.restore(fixture::credentials());
+    network.queue(fixture::token());
+    client.list();
+    client.cancel();
+    QCoreApplication::processEvents();
+    QCOMPARE(listed.size(), 1);
+
+    // Cancel during identity verification. A second browse must get a fresh, verified bearer.
+    network.holdIdentity = true;
+    network.queue(fixture::token());
+    network.queue(other);
+    const auto prior = network.calls.size();
+    client.list();
+    QTRY_COMPARE(network.calls.size(), prior + 2);
+    QCOMPARE(network.calls.last().request.url().path(), "/v1/userinfo");
+    client.cancel();
+    network.holdIdentity = false;
+    network.queue(fixture::token());
+    network.queue(fixture::identity());
+    network.responses.append(qMakePair(200, QByteArray("<html>offline</html>")));
+    client.list();
+    QCOMPARE(network.calls.last().request.url().path(), "/token");
+    QTRY_COMPARE(failed.size(), 3);
+    QCOMPARE(listed.size(), 1);
+}
+void CoreTests::calendarStorage()
+{
+    QTemporaryDir folder;
+    const auto path = folder.filePath("calendar.sqlite");
+    qint64 profile, app, meeting;
+    const QString sub = "privateGoogleAccount";
+    const auto e = ic::CalendarClient::event(fixture::event(), "sample@example.org");
+    QCOMPARE(e["start"].toLongLong(),
+             QDateTime::fromString("2030-03-11T16:00:00Z", Qt::ISODate).toSecsSinceEpoch());
+    QCOMPARE(e["end"].toLongLong() - e["start"].toLongLong(), 2700);
+    QVERIFY(!e.contains("description"));
+    auto allday = fixture::event();
+    allday["start"] = QJsonObject{{"date", "2030-03-11"}};
+    QVERIFY(ic::CalendarClient::event(allday, {}).isEmpty());
+    {
+        ic::Database db(path);
+        ic::TrackerStore store(db);
+        profile = db.createProfile("Calendar candidate");
+        const auto other = db.createProfile("Another candidate");
+        const auto job = db.insertJob({}, "Sample", "Role", {}, {}, {}, "Job", {});
+        app = store.track(profile, job);
+        QCOMPARE(store.calendarSlot(profile), QString());
+        auto slot = store.calendarSlot(profile, true);
+        QVERIFY(!slot.isEmpty());
+        QCOMPARE(store.calendarSlot(profile), slot);
+        store.removeCalendarSlot(profile);
+        QVERIFY(store.calendarSlot(profile).isEmpty());
+        QVERIFY_EXCEPTION_THROWN(store.linkCalendar(profile, app, 0, sub, e, "Round", {}), ic::TrackerError);
+        QVERIFY(store.vault.usePassphrase("sample recovery phrase"));
+        meeting = store.linkCalendar(profile, app, 0, sub, e, "Case", {1});
+        QCOMPARE(store.calendarLinks(profile, true).size(), 1);
+        QVERIFY(store.calendarLinks(other).isEmpty());
+        QVERIFY_EXCEPTION_THROWN(store.linkCalendar(other, app, 0, sub, e, "Case", {}), ic::TrackerError);
+        QVERIFY_EXCEPTION_THROWN(store.linkCalendar(profile, app, 0, sub, e, "Case", {}), ic::TrackerError);
+        auto alias = e;
+        alias["id"] = "otheralias";
+        QVERIFY_EXCEPTION_THROWN(store.linkCalendar(profile, app, 0, sub, alias, "Case", {}), ic::TrackerError);
+        QCOMPARE(store.meetings(profile, app).size(), 1);
+        auto info = store.meetings(profile, app).first().toMap();
+        QCOMPARE(info["people"].toList().size(), 1);
+        QCOMPARE(info["people"].toList().first().toMap()["email"], "recruiter@example.org");
+        auto link = store.calendarLinks(profile).first().toMap();
+        auto moved = e;
+        moved["start"] = e["start"].toLongLong() + 86400LL * 100;
+        moved["end"] = moved["start"].toLongLong() + 1800;
+        QVERIFY_EXCEPTION_THROWN(store.calendarCheck(profile, "wrong", link, moved), ic::TrackerError);
+        store.calendarCheck(profile, sub, link, moved);
+        QVERIFY_EXCEPTION_THROWN(store.calendarCheck(profile, sub, link, moved), ic::TrackerError);
+        QCOMPARE(store.meetings(profile, app).first().toMap()["scheduled"], e["start"]);
+        link = store.calendarLinks(profile).first().toMap();
+        store.resolveCalendar(profile, app, meeting, sub, "move", link["revision"].toString());
+        QCOMPARE(store.meetings(profile, app).first().toMap()["scheduled"], moved["start"]);
+        QVERIFY(store.tasks(profile).isEmpty());
+    }
+    QFile dbfile(path);
+    QVERIFY(dbfile.open(QIODevice::ReadOnly));
+    const auto bytes = dbfile.readAll();
+    for (auto value : {"privateGoogleAccount", "Private event title", "recruiter@example.org", "alex@example.org",
+                       "meeting_20300311", "This must never be saved"})
+        QVERIFY(!bytes.contains(value));
+    ic::Database reopened(path);
+    ic::TrackerStore store(reopened);
+    QVERIFY(store.vault.usePassphrase("sample recovery phrase"));
+    auto link = store.calendarLinks(profile).first().toMap();
+    auto canceled = e;
+    canceled["cancelled"] = true;
+    store.calendarCheck(profile, sub, link, canceled);
+    QCOMPARE(store.meetings(profile, app).first().toMap()["status"], "Scheduled");
+    auto revision = store.calendarLinks(profile).first().toMap()["revision"].toString();
+    store.resolveCalendar(profile, app, meeting, sub, "cancel", revision);
+    QCOMPARE(store.meetings(profile, app).first().toMap()["status"], "Canceled");
+    QVERIFY(store.calendarLinks(profile, true).isEmpty());
+    store.resolveCalendar(profile, app, meeting, {}, "unlink", revision);
+    QVERIFY(store.calendarLinks(profile).isEmpty());
+    auto old = e;
+    old["start"] = 100;
+    old["end"] = 200;
+    auto past = store.linkCalendar(profile, app, 0, sub, old, "Past", {0});
+    link = store.calendarLinks(profile).first().toMap();
+    QVERIFY_EXCEPTION_THROWN(store.calendarCheck(profile, sub, link, canceled), ic::TrackerError);
+    QVERIFY(store.tasks(profile).isEmpty());
+    store.deleteMeeting(profile, app, past);
+    QVERIFY(store.calendarLinks(profile).isEmpty());
+
+    const QVariantList people{QVariantMap{{"name", "Preferred name"}, {"email", "ALEX@example.org"}}};
+    const auto manual = store.saveMeeting(profile, app, {{"when", e["start"].toLongLong() - 3600},
+                                                        {"status", "Scheduled"}, {"round", "Technical"},
+                                                        {"notes", "Check assumptions"}, {"people", people}});
+    QCOMPARE(store.linkCalendar(profile, app, manual, sub, e, "Case", {0, 1}), manual);
+    auto manualDetails = [&]() -> QVariantMap {
+        for (const auto &item : store.meetings(profile, app))
+            if (item.toMap()["id"].toLongLong() == manual)
+                return item.toMap();
+        return {};
+    };
+    auto details = manualDetails();
+    QCOMPARE(details["round"], "Technical");
+    QCOMPARE(details["scheduled"], e["start"]);
+    QCOMPARE(details["notes"], "Check assumptions");
+    QCOMPARE(details["people"].toList().size(), 2);
+    QCOMPARE(details["people"].toList().first().toMap()["name"], "Preferred name");
+    QSqlQuery corrupt(reopened.sql());
+    QVERIFY(corrupt.exec("UPDATE calendar_links SET payload=x'010203'"));
+    details = manualDetails();
+    QVERIFY(details["calendarUnavailable"].toBool());
+    QCOMPARE(details["notes"], "Check assumptions");
+    QVERIFY_EXCEPTION_THROWN(store.calendarLinks(profile), ic::TrackerError);
 }
 
 void CoreTests::debriefSources()

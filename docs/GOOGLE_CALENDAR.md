@@ -19,6 +19,12 @@ A Google Cloud project gives Google a name and identity to show when you sign in
 3. Check the account displayed in Superday. Choose **Browse events** or **Interviews → From Google Calendar**. The picker shows the previous 7 and next 30 days in local time. Start with an innocuous timed event. Under **Review**, check the time and round, select any interviewers and confirm. For a meeting already on the dashboard, use **Link calendar event** on its card to prevent a duplicate.
 4. Use **Check for changes** on the interview card. Superday also checks linked scheduled interviews after launch when storage is unlocked. Review any change before using **Use Google time** or **Confirm cancellation**. If Google is unavailable, the local interview stays in place. **Keep local and unlink** removes only the connection to that event.
 
+## If Google says it hasn't verified the app
+
+Google can show an [unverified app warning](https://support.google.com/cloud/answer/7454865) for an External test project requesting Calendar access. Being on the test-user list allows you to try the app. It does not mean Google has reviewed it. Check the project, developer, account and permissions before deciding whether to consent. Stop if you see unexpected permissions, including Gmail or Calendar edits. Keep codes and callback URLs private.
+
+The sign-in window lasts five minutes. Once it expires, close the old browser tab and start a fresh attempt from **Calendar**. Choose the same JSON file for a first connection or **Reconnect** for a saved account. An expired attempt does not require a new client.
+
 ## What stays private
 
 - Google's [read-only permission](https://developers.google.com/workspace/calendar/api/auth) covers events on all calendars you own. Superday queries only the primary calendar. It requests your email to identify the account. It cannot send invitations, edit events, RSVP or access Gmail through this connection.

@@ -1,6 +1,6 @@
 # Project status
 
-Updated 2026-12-15.
+Updated 2026-12-16.
 
 ## Environment
 
@@ -152,3 +152,9 @@ On the Plasma desktop, load the example interview and practice a paraphrase with
 - **Check for changes** fetches scheduled links individually, including moves beyond the picker window. Automatic checks run on profile load once interview storage is unlocked. A local move or cancellation requires confirmation. Missing events, offline responses and account mismatches cannot cancel a meeting. Completed interviews retain their history. Live start cancels Calendar activity.
 - **Executed on Linux** both standard and CUDA builds passed 48/48 core tests and the three Python checks passed. A disposable copy of a version 5 database opened twice at version 7 with original data intact across all 33 existing data tables. Integrity and foreign key checks passed. The OAuth test used a real loopback callback and simulated Google responses. Tests cover interrupted sign-in, permission failures, revocation, wrong accounts, pagination, recurring occurrences, time zones, offline errors, stale changes, damaged links and preservation of existing notes and contacts.
 - **Offscreen dashboard QA** used fictional events and a temporary profile. It exercised the setup panel, picker, one selected interviewer, an out-of-window reschedule and confirmation of cancellation. Real Google sign-in, Google API responses, persistence in the user's desktop keyring and Windows remain unverified.
+
+### 2026-12-16 · Phase 4 · Live Calendar connection on KDE
+
+- The live upgrade from schema 5 to 7 preserved all original rows and passed integrity and foreign key checks. Interview storage unlocked in a second process using the desktop keyring.
+- A temporary integration runner linked against the CUDA build used the downloaded Desktop client and the production Calendar client. The first sign-in timed out at the unverified app warning. A fresh attempt with user consent in Firefox succeeded. A separate process started the dashboard backend, restored the saved profile and keyring connection, refreshed Google access and retrieved timed events from the primary calendar. The check reported success without printing event details. No interviews, contacts or event links were added.
+- The native file picker, choosing a real event, linking real contacts, live rescheduling and cancellation, and Windows remain untested in this pass. The project remains in External Testing. See [Calendar setup and reconnect guidance](docs/GOOGLE_CALENDAR.md).

@@ -356,6 +356,7 @@ signals:
     void statusChanged();
     void dataChanged();
     void liveMaterialsChanged();
+    void questionsToAskChanged();
     void materialBusyChanged();
     void materialReady(const QString &section, const QStringList &suggestions, const QString &error);
     void noteSaveStatusChanged();

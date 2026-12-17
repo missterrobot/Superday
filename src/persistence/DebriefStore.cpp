@@ -82,6 +82,8 @@ DebriefInput TrackerStore::evidence(qint64 profile, qint64 app, qint64 meeting) 
                 continue;
             }
             const auto source = l["source"].toString();
+            if (source == "Zoom" && !l["speaker"].toString().trimmed().isEmpty())
+                input.speakers.insert(l["id"].toLongLong(), l["speaker"].toString().simplified());
             zoom |= source == "Zoom";
             mic |= source == "You";
             auto sec = l["start"].toLongLong() / 1000;

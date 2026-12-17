@@ -14,13 +14,13 @@ void DebriefController::initialize()
     connect(&b->tracker_, &OpportunityTracker::changed, this,
             [this]
             {
-                if (meeting_ && !reload())
+                if ((meeting_ || briefing_) && !reload())
                     close();
             });
     connect(b->history(), &SpeechHistory::expired, this,
             [this]
             {
-                if (meeting_ && input_.expires && input_.expires <= QDateTime::currentSecsSinceEpoch())
+                if ((meeting_ || briefing_) && !current())
                     close();
             });
     connect(&b->chatgpt_, &ChatGptAuth::accountChanged, this,
@@ -32,8 +32,30 @@ void DebriefController::initialize()
 }
 bool DebriefController::current() const
 {
-    return meeting_ && profile_ == b->profileId_ && app_ == b->tracker_.app_ && !b->sessionOpen() &&
-           !b->history()->finishing() && (!input_.expires || input_.expires > QDateTime::currentSecsSinceEpoch());
+    const auto expires = briefing_ ? brief_.expires : input_.expires;
+    return (meeting_ || briefing_) && profile_ == b->profileId_ && app_ == b->tracker_.app_ &&
+           (!briefing_ || (resume_ == b->resumeId_ && b->tracker_.vault().unlocked())) &&
+           !b->sessionOpen() && !b->history()->finishing() && (!expires || expires > QDateTime::currentSecsSinceEpoch());
+}
+bool DebriefController::openBrief(qint64 target)
+{
+    if (b->sessionOpen() || b->history()->finishing() || !b->tracker_.app_ || !store().vault.unlocked())
+        return false;
+    close();
+    b->flushCallNotes();
+    briefing_ = true;
+    target_ = target;
+    profile_ = b->profileId_;
+    app_ = b->tracker_.app_;
+    resume_ = b->resumeId_;
+    if (reload())
+        return true;
+    close();
+    return false;
+}
+QString DebriefController::payload() const
+{
+    return briefing_ ? brief_.prompt() : input_.preview();
 }
 bool DebriefController::open(qint64 id)
 {
@@ -55,6 +77,27 @@ bool DebriefController::reload()
         return false;
     try
     {
+        if (briefing_)
+        {
+            auto next = store().roundBrief(profile_, app_, target_);
+            const bool fresh = next.revision != brief_.revision;
+            if (fresh)
+            {
+                if (!brief_.revision.isEmpty())
+                    stop("Interview or role updated. Review the refreshed brief.");
+                suggestions_.clear();
+            }
+            brief_ = std::move(next);
+            const auto coverage = RoundBrief::coverage(brief_.page["practice"].toList()+suggestions_, b->activeQuestions_);
+            if (fresh || coverage != view_["coverage"].toMap())
+            {
+                view_ = brief_.page;
+                view_["coverage"] = coverage;
+                emit viewChanged();
+            }
+            emit changed();
+            return true;
+        }
         const auto input = store().evidence(profile_, app_, meeting_);
         if (input_.revision != input.revision && !input_.revision.isEmpty())
             stop("Sources changed. Review them again before generating.");
@@ -95,8 +138,12 @@ void DebriefController::cancel()
 }
 void DebriefController::close()
 {
-    if (!meeting_)
+    if (!meeting_ && !briefing_)
         return;
+    briefing_ = false;
+    target_ = resume_ = 0;
+    brief_ = {};
+    suggestions_.clear();
     meeting_ = profile_ = app_ = 0;
     input_ = {};
     view_.clear();
@@ -107,9 +154,9 @@ bool DebriefController::ready()
 {
     if (busy_ || !current() || !reload())
         return false;
-    if (!input_.lines.isEmpty())
+    if (briefing_ ? !brief_.sources.isEmpty() : !input_.lines.isEmpty())
         return true;
-    stop("Add an interview note or save a transcript first.");
+    stop(briefing_ ? "Add a role description or interview notes first." : "Add an interview note or save a transcript first.");
     return false;
 }
 void DebriefController::local()
@@ -130,8 +177,13 @@ void DebriefController::local()
     local_.listModels(
         [this, serial](const QVector<OllamaModel> &models, const QString &)
         {
-            if (serial != generation_ || !current())
+            if (serial != generation_)
                 return;
+            if (!current())
+            {
+                close();
+                return;
+            }
             for (const auto &m : models)
             {
                 if (m.remote || m.name.contains("cloud", Qt::CaseInsensitive) ||
@@ -158,7 +210,7 @@ void DebriefController::previewCloud()
         stop("Sign in and select a ChatGPT model in Settings first. No text was sent.");
         return;
     }
-    preview_ = input_.preview();
+    preview_ = payload();
     status_ = QString("ChatGPT · %1 · %2").arg(model_, account.email);
     emit changed();
 }
@@ -167,9 +219,9 @@ void DebriefController::approveCloud()
     if (!ready() || preview_.isEmpty())
         return;
     if (b->chatgpt_.account().subject != subject_ || b->preference("chatgpt.model") != model_ ||
-        preview_ != input_.preview())
+        preview_ != payload())
     {
-        stop("Account, model or sources changed. Preview this call again.");
+        stop("Account, model or sources changed. Preview the sources again.");
         return;
     }
     preview_.clear();
@@ -193,15 +245,16 @@ void DebriefController::next(int serial)
         cancel();
         return;
     }
-    if (parts_.size() == sections_.size())
+    if (!briefing_ && parts_.size() == sections_.size())
     {
         finish();
         return;
     }
-    const auto section = sections_.at(parts_.size());
-    const auto prompt = input_.prompt(section);
-    const auto instructions = DebriefInput::instructions(input_.complete);
-    status_ = QString("%1 · %2 · Reviewing section %3 of %4…")
+    const auto section = briefing_ ? QList<int>{} : sections_.at(parts_.size());
+    const auto prompt = briefing_ ? brief_.prompt() : input_.prompt(section);
+    const auto instructions = briefing_ ? RoundBrief::instructions() : DebriefInput::instructions(input_.complete);
+    status_ = briefing_ ? QString("Preparing questions with %1…").arg(model_)
+                        : QString("%1 · %2 · Reviewing section %3 of %4…")
                   .arg(cloud_ ? "ChatGPT" : "Local Ollama", model_)
                   .arg(parts_.size() + 1)
                   .arg(sections_.size());
@@ -212,7 +265,34 @@ void DebriefController::next(int serial)
             return;
         if (!ok || !current())
         {
-            stop("Review failed or the interview changed. Your previous debrief is unchanged.");
+            stop(briefing_ ? "Generation stopped. Your saved preparation is unchanged."
+                           : "Review failed or the interview changed. Your previous debrief is unchanged.");
+            return;
+        }
+        if (briefing_)
+        {
+            if (!reload())
+            {
+                close();
+                return;
+            }
+            if (serial != generation_)
+                return;
+            const auto questions = brief_.questions(output);
+            if (questions.isEmpty())
+            {
+                stop("No new questions matched the sources. Try another model or add detail to the role.");
+                return;
+            }
+            suggestions_ = questions;
+            view_["coverage"] = RoundBrief::coverage(brief_.page["practice"].toList()+suggestions_, b->activeQuestions_);
+            emit viewChanged();
+            int practice = 0;
+            for (const auto &v : questions)
+                if (v.toMap()["side"] == "practice")
+                    ++practice;
+            stop(QString("%1 to practice · %2 to ask the team · %3 · Review before saving.")
+                     .arg(practice).arg(questions.size() - practice).arg(model_));
             return;
         }
         bool valid = false;
@@ -237,7 +317,8 @@ void DebriefController::next(int serial)
     }
     else
     {
-        local_.chat(model_, instructions, prompt, true, {}, done, DebriefInput::schema(), 1200, 0.1);
+        local_.chat(model_, instructions, prompt, true, {}, done,
+                    briefing_ ? RoundBrief::schema() : DebriefInput::schema(), 1200, briefing_ ? 0.4 : 0.1);
     }
 }
 void DebriefController::finish()
@@ -260,9 +341,62 @@ void DebriefController::finish()
         stop(e.message);
     }
 }
+bool DebriefController::saveQuestion(const QString &question, bool ask)
+{
+    if (!briefing_ || busy_ || !current() || !preview_.isEmpty())
+        return false;
+    const auto revision = brief_.revision;
+    if (!reload() || revision != brief_.revision)
+        return false;
+    const auto text = question.simplified();
+    const auto key = TrackerStore::normalized(text);
+    if (key.size() < 8 || text.size() > 500)
+    {
+        stop("Enter a question of 8 to 500 characters.");
+        return false;
+    }
+    if (ask)
+    {
+        const auto materials = b->interviewMaterials();
+        auto questions = materials["questions"].toStringList();
+        for (const auto &saved : questions)
+            if (TrackerStore::normalized(saved) == key)
+            {
+                stop("Already in My questions. Your saved wording is unchanged.");
+                return false;
+            }
+        questions.append(text);
+        if (!b->saveInterviewMaterials(materials["intro"].toString(),questions,materials["outro"].toString()))
+        {
+            stop("Could not update My questions.");
+            return false;
+        }
+        emit b->questionsToAskChanged();
+        stop("Saved to My questions for this role.");
+        return true;
+    }
+    if (!b->canGenerate() || !b->ensurePreparation())
+    {
+        stop("Select an active resume for this role to save a Talk Track question.");
+        return false;
+    }
+    try
+    {
+        store().addPracticeQuestion(profile_, app_, b->preparationId_, text);
+    }
+    catch (const TrackerError &e)
+    {
+        stop(e.message);
+        return false;
+    }
+    b->reloadQuestions();
+    emit b->dataChanged();
+    stop("Saved to Talk Track. Write and approve your answer there before the interview.");
+    return true;
+}
 bool DebriefController::review(const QString &action, const QVariantMap &fields)
 {
-    if (busy_ || !current())
+    if (briefing_ || busy_ || !current())
         return false;
     try
     {

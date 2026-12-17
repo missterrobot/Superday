@@ -52,6 +52,10 @@ private slots:
     void calendarQuickAdd();
     void calendarPersonalItems();
     void calendarStorage();
+    void roundBriefIsolation();
+    void roundBriefCoaching();
+    void roundBriefSuggestions();
+    void roundBriefCoverage();
     void debriefSources();
     void debriefRetention();
     void transcriptStorage();
@@ -1352,10 +1356,35 @@ void CoreTests::applicationCyclesAndQuestions()
     QCOMPARE(linked.size(), 1);
     QCOMPARE(linked.first().spoken, "My edited answer");
     QVERIFY(linked.first().approved);
+    QVERIFY_EXCEPTION_THROWN(store.addPracticeQuestion(profile, first, prep, row.canonical), ic::TrackerError);
+    QCOMPARE(db.questionsForPreparation(prep).first().spoken, "My edited answer");
     QVERIFY(db.saveTalkTrack(prep, row.id, row.canonical, "A different answer"));
     QVERIFY(!db.questionsForPreparation(prep).first().approved);
     QVERIFY(db.questionsForPreparation(newPrep).isEmpty());
     QVERIFY(db.deleteQuestion(row.id));
+    ic::QuestionRecord bank;
+    bank.preparationId = prep;
+    bank.canonical = "What is a maintenance covenant?";
+    bank.variants = {"What does a maintenance covenant do?"};
+    bank.spoken = "A condition the borrower has to satisfy on an ongoing basis.";
+    bank.tier = "bank";
+    QVERIFY(db.upsertQuestion(bank) > 0);
+    QVERIFY_EXCEPTION_THROWN(store.addPracticeQuestion(profile, first, prep, bank.canonical), ic::TrackerError);
+    QVERIFY_EXCEPTION_THROWN(store.addPracticeQuestion(profile, first, prep, bank.variants.first()), ic::TrackerError);
+    const auto preserved = db.questionsForPreparation(prep);
+    QCOMPARE(preserved.size(), 1);
+    QCOMPARE(preserved.first().spoken, bank.spoken);
+    QCOMPARE(preserved.first().variants, bank.variants);
+    const QString practice = "How would you handle a breach?";
+    QVERIFY_EXCEPTION_THROWN(store.addPracticeQuestion(profile, first, newPrep, practice), ic::TrackerError);
+    QVERIFY_EXCEPTION_THROWN(store.addPracticeQuestion(other, first, prep, practice), ic::TrackerError);
+    store.addPracticeQuestion(profile, first, prep, practice);
+    const auto added = db.questionsForPreparation(prep);
+    QCOMPARE(added.size(), 2);
+    const auto question = added.first().tier == "talk_track" ? added.first() : added.last();
+    QCOMPARE(question.canonical, practice);
+    QCOMPARE(question.category, "opportunity");
+    QVERIFY(!question.approved && ic::incompleteTalkTrack(question.category, question.spoken));
     QVERIFY(db.deleteJob(job));
     QCOMPARE(store.applications(profile).size(), 0);
 }
@@ -2290,6 +2319,223 @@ void CoreTests::debriefSources()
     QVERIFY(!local.restrictToLocal("http://127.0.0.1@example.org:11434"));
     QVERIFY(!local.restrictToLocal("http://127.0.0.1:11434/cloud"));
     QVERIFY(local.restrictToLocal("http://127.0.0.1:11434"));
+}
+
+void CoreTests::roundBriefIsolation()
+{
+    QTemporaryDir folder;
+    ic::Database db(folder.filePath("brief.sqlite"));
+    ic::TrackerStore tracker(db);
+    const auto profile = db.createProfile("Example");
+    const auto other = db.createProfile("Another");
+    const auto job = db.insertJob({}, "Example Partners", "Associate", {}, {}, "Unshared note",
+                                  "Evaluate continuation vehicles and model investor returns.", {});
+    auto earlier = tracker.track(profile, job);
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    QVERIFY_EXCEPTION_THROWN(tracker.roundBrief(profile, earlier, 0),ic::TrackerError);
+    QVERIFY(tracker.vault.usePassphrase("temporary interview passphrase"));
+    const auto save = [&](qint64 app, QString round, QString notes, qint64 when, QString state) {
+        const QVariantList contacts{QVariantMap{{"name","Sam Example"},{"email","sam@example.org"},{"role","Principal"}}};
+        return tracker.saveMeeting(profile, app, {{"round",round},{"notes",notes},{"when",when},
+                                                  {"status",state},{"people",contacts}});
+    };
+    save(earlier,"First cycle","Other cycle details",now-1200,"Completed");
+    auto app = tracker.track(profile,job);
+    const auto one = save(app,"Round 1","Discussed a continuation vehicle.",now-900,"Completed");
+    tracker.reviewDebrief(profile,app,one,"takeaway",{{"text","Prepare for a case study on pricing."}});
+    const auto past = save(app,"Earlier target","Do not share target notes",now-600,"Scheduled");
+    const auto two = save(app,"Round 2","I struggled with the management fee.",now-100,"Completed");
+    const auto three = save(app,"Round 3","Target private notes",now+600,"Scheduled");
+    save(app,"Partner interview","Another target",now+1200,"Scheduled");
+    QVERIFY_EXCEPTION_THROWN(tracker.roundBrief(other,app,three),ic::TrackerError);
+    QVERIFY_EXCEPTION_THROWN(tracker.roundBrief(profile,earlier,three),ic::TrackerError);
+    QVERIFY_EXCEPTION_THROWN(tracker.roundBrief(profile,app,two),ic::TrackerError);
+    auto brief = tracker.roundBrief(profile,app,0);
+    QCOMPARE(brief.page["round"],"Round 3");
+    QCOMPARE(brief.page["target"],three);
+    const auto calls = brief.page["calls"].toList();
+    QCOMPARE(calls.size(),2);
+    QCOMPARE(calls.first().toMap()["id"],two);
+    QCOMPARE(calls.last().toMap()["id"],one);
+    QVERIFY(calls.first().toMap()["people"].toStringList().join("").contains("returning"));
+    QVERIFY(!brief.page["priorities"].toList().isEmpty());
+    QVERIFY(!brief.prompt().contains("case study") && brief.prompt().contains("management fee"));
+    QVERIFY(QJsonDocument::fromVariant(calls).toJson().contains("case study"));
+    QVERIFY(brief.prompt().contains("continuation vehicles"));
+    for (const auto &privateText : {"Other cycle","sam@example","Sam Example","Unshared note","Target private","Another target"})
+        QVERIFY(!brief.prompt().contains(privateText));
+    auto before = tracker.roundBrief(profile,app,past);
+    QCOMPARE(before.page["calls"].toList().size(),1);
+    QVERIFY(!before.prompt().contains("management fee") && before.prompt().contains("case study"));
+    tracker.deleteMeeting(profile,app,one);
+    auto changed = tracker.roundBrief(profile,app,three);
+    QVERIFY(changed.revision != brief.revision);
+    QVERIFY(!changed.prompt().contains("case study"));
+}
+
+void CoreTests::roundBriefCoaching()
+{
+    QTemporaryDir folder;
+    const auto file = folder.filePath("brief.sqlite");
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    const QString pass = "round brief test passphrase";
+    qint64 profile, app, meeting, session, segment;
+    {
+        ic::Database db(file);
+        ic::TrackerStore tracker(db);
+        ic::TranscriptStore history(db.sql(),tracker.vault);
+        profile = db.createProfile("Example");
+        const auto job = db.insertJob({},"Partners","Analyst",{},{},{},{},{});
+        app = tracker.track(profile,job);
+        QVERIFY(tracker.vault.usePassphrase(pass));
+        session = db.startSession(0,true,false,profile,job);
+        tracker.attach(profile,app,0,session);
+        QVERIFY(history.begin(session,true,1,now));
+        QVERIFY(history.append(session,0,0,900,"How would you price a continuation fund?"));
+        QVERIFY(history.append(session,1,950,1800,"I am not sure about my private answer."));
+        QVERIFY(history.append(session,0,1900,2600,"Tell me about a time you faced a conflict."));
+        QVERIFY(history.append(session,1,2650,3400,"I spoke to my colleague directly."));
+        QVERIFY(history.finish(session,false,3400));
+        QVERIFY(db.finishSession(session));
+        tracker.finish(session);
+        meeting = tracker.meetings(profile,app).first().toMap()["id"].toLongLong();
+        const QVariantList panel{QVariantMap{{"name","Labelled speaker"},{"email","speaker@example.org"}},
+                                 QVariantMap{{"name","Other speaker"},{"email","other@example.org"}}};
+        tracker.saveMeeting(profile,app,{{"id",meeting},{"people",panel},{"when",now},
+                                         {"status","Completed"},{"round","Round 1"}});
+        tracker.saveMeeting(profile,app,{{"people",panel},{"when",now+1500},
+                                         {"status","Scheduled"},{"round","Round 2"}});
+        auto input = tracker.evidence(profile,app,meeting);
+        segment = input.lines.first().toMap()["segment"].toLongLong();
+        QVERIFY(history.correct(profile,session,segment,"How would you price a continuation fund?","Labelled speaker"));
+        input = tracker.evidence(profile,app,meeting);
+        QVERIFY(input.complete);
+        const auto draft = input.merge({{QVariantMap{{"kind","strength"},{"id",4},{"text","Keep explaining your actions."}},
+                                          QVariantMap{{"kind","improve"},{"id",2},{"text","Try a pricing example."}}}});
+        tracker.saveDebrief(profile,app,meeting,draft);
+        auto brief = tracker.roundBrief(profile,app,0);
+        const auto returning = brief.page["returning"].toList();
+        QCOMPARE(returning.size(),2);
+        auto appeared = [](const QVariant &v) { return v.toMap()["history"].toList().first().toMap(); };
+        QVERIFY(appeared(returning.first())["panel"].toBool());
+        QCOMPARE(appeared(returning.first())["question"].toMap()["segment"].toLongLong(),segment);
+        QVERIFY(!appeared(returning.last()).contains("question"));
+        const auto practice = brief.page["practice"].toList();
+        QCOMPARE(practice.size(),2);
+        QCOMPARE(practice.first().toMap()["speaker"],"Labelled speaker");
+        QCOMPARE(practice.first().toMap()["category"],"Technical");
+        QCOMPARE(practice.last().toMap()["category"],"Behavioral");
+        QCOMPARE(practice.first().toMap()["segment"],segment);
+        QVERIFY(!brief.prompt().contains("private answer") && !brief.prompt().contains("Labelled speaker"));
+        const auto page = QJsonDocument::fromVariant(brief.page).toJson();
+        const auto priorities = QJsonDocument::fromVariant(brief.page["priorities"]).toJson();
+        QCOMPARE(priorities.count("continuation fund"),1);
+        QVERIFY(priorities.contains("Try a pricing example") && priorities.contains("Behavioral"));
+        QVERIFY(page.contains("Revisit this answer") && page.contains("Try a pricing example") && page.contains("Keep explaining"));
+        QVERIFY(brief.expires > 0);
+    }
+    QFile dbBytes(file);
+    QVERIFY(dbBytes.open(QIODevice::ReadOnly));
+    const auto bytes = dbBytes.readAll();
+    QVERIFY(!bytes.contains("continuation fund") && !bytes.contains("private answer") && !bytes.contains("Labelled speaker"));
+    dbBytes.close();
+    ic::Database db(file);
+    ic::TrackerStore tracker(db);
+    QVERIFY(tracker.vault.usePassphrase(pass));
+    ic::TranscriptStore history(db.sql(),tracker.vault);
+    auto original = tracker.roundBrief(profile,app,0);
+    QVERIFY(history.correct(profile,session,segment,"How would you price an LP interest?",""));
+    auto edited = tracker.roundBrief(profile,app,0);
+    QVERIFY(original.revision != edited.revision && edited.prompt().contains("LP interest"));
+    const auto call = edited.page["calls"].toList().first().toMap();
+    QVERIFY(!edited.page["returning"].toList().first().toMap()["history"].toList().first().toMap().contains("question"));
+    QVERIFY(call["stale"].toBool() && call["feedback"].toList().isEmpty());
+    QVERIFY(!edited.prompt().contains("continuation fund"));
+    QVERIFY(ic::TranscriptStore::expire(db.sql(),now+2*86400));
+    auto expired = tracker.roundBrief(profile,app,0);
+    QVERIFY(expired.page["practice"].toList().isEmpty() && expired.sources.isEmpty());
+    const auto zoom = db.startSession(0,true,false,profile,db.jobs().first().toMap()["id"].toLongLong());
+    tracker.attach(profile,app,meeting,zoom);
+    QVERIFY(history.begin(zoom,false,1,now));
+    QVERIFY(history.append(zoom,0,0,1000,"How would you evaluate an investment?"));
+    QVERIFY(history.finish(zoom,false,1200));
+    QVERIFY(db.finishSession(zoom));
+    tracker.finish(zoom);
+    auto partial = tracker.roundBrief(profile,app,0);
+    QCOMPARE(partial.page["practice"].toList().size(),1);
+    const auto row = partial.page["calls"].toList().first().toMap();
+    QVERIFY(!row["complete"].toBool() && row["feedback"].toList().isEmpty());
+    QVERIFY(!QJsonDocument::fromVariant(partial.page).toJson().contains("Revisit this answer"));
+}
+
+void CoreTests::roundBriefCoverage()
+{
+    ic::QuestionRecord answered;
+    answered.tier = "talk_track";
+    answered.id = 11;
+    answered.canonical = "Walk me through a deal.";
+    answered.variants = {"Tell me about your deal?"};
+    answered.spoken = "I supported diligence on a carve-out.";
+    answered.approved = true;
+    auto draft = answered;
+    draft.id = 12;
+    draft.approved = false;
+    draft.canonical = "What is your greatest strength?";
+    auto blank = answered;
+    blank.id = 13;
+    blank.spoken.clear();
+    blank.canonical = "How do you value these assets?";
+    auto bank = answered;
+    bank.tier = "library";
+    bank.canonical = "How would you value an LBO at 8x?";
+    const QString alias = "Tell me about your deal!";
+    QVariantList questions;
+    for (const auto &q : {alias, draft.canonical, blank.canonical, bank.canonical})
+        questions.append(QVariantMap{{"text",q}});
+    const auto matches = ic::RoundBrief::coverage(questions,{draft,answered,blank,bank});
+    QCOMPARE(matches[alias].toMap()["rank"].toInt(),2);
+    QCOMPARE(matches[alias].toMap()["id"].toLongLong(),answered.id);
+    QCOMPARE(matches[draft.canonical].toMap()["rank"].toInt(),1);
+    QCOMPARE(matches[blank.canonical].toMap()["rank"].toInt(),0);
+    QVERIFY(!matches.contains(bank.canonical));
+    QVERIFY(!QJsonDocument::fromVariant(matches).toJson().contains("carve-out"));
+}
+
+void CoreTests::roundBriefSuggestions()
+{
+    ic::RoundBrief brief;
+    brief.sources = {QVariantMap{{"id",1},{"round","Screen"},{"kind","Asked"},{"text","How would you price a continuation fund?"}},
+                     QVariantMap{{"id",2},{"round","Job description"},{"kind","Role requirement"},{"text","Analyze secondary transactions."}}};
+    brief.page["practice"] = QVariantList{brief.sources.first()};
+    auto parsed = brief.questions(R"({
+        "practice":[
+            {"source":1,"question":"How would you price a continuation fund?"},
+            {"source":1,"question":"What affects the continuation fund discount?"},
+            {"source":1,"question":"What affects the continuation fund discount?"},
+            {"source":1,"question":"How does your team price a continuation fund?"},
+            {"source":5,"question":"How do you analyze secondary purchases?"}
+        ],
+        "ask":[
+            {"source":2,"question":"Which secondary transactions teach new hires the most?"},
+            {"source":1,"question":"What questions do you have about a continuation fund?"},
+            {"source":2,"question":"Given our focus on secondary deals, how did you handle your last transaction?"},
+            {"source":2,"question":"How will the 75% discount affect secondary returns?"},
+            {"source":1,"question":"What is your work culture like?"},
+            {"source":1,"question":"Do you think I will get hired for this fund?"},
+            {"source":1,"question":"Is my contact sam@example.org at this fund?"}
+        ],
+        "invented":[{"source":1,"question":"How do we value this fund?"}]
+    })");
+    const auto partial = brief.questions(R"({"practice":[
+        {"source":2,"question":"Can you describe an instance where you challenged a secondary deal assumption?"}
+    ],"ask":[]})");
+    QCOMPARE(partial.size(), 1);
+    QCOMPARE(partial.first().toMap()["category"], "Behavioral");
+    QCOMPARE(parsed.size(),2);
+    QCOMPARE(parsed.first().toMap()["category"],"Technical");
+    QCOMPARE(parsed.last().toMap()["side"],"ask");
+    QCOMPARE(parsed.last().toMap()["source"].toMap()["id"].toInt(),2);
+    QVERIFY(brief.questions("not json").isEmpty());
 }
 
 void CoreTests::debriefRetention()

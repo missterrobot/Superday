@@ -98,6 +98,10 @@ ColumnLayout {
     onSectionChanged: load()
     Connections {
         target: backend
+        function onQuestionsToAskChanged() {
+            prep.saved = backend.interviewMaterials()
+            prep.questions = prep.saved.questions || []
+        }
         function onMaterialReady(section, items, error) {
             if (!prep.awaiting || section !== prep.section) return
             prep.awaiting = false

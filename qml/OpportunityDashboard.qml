@@ -80,6 +80,10 @@ Flickable {
         if (task.key) recap.show(m)
         else thankYou.show(task)
     }
+    function prepare(target) {
+        if (!dataView.unlocked || backend.history.finishing || !brief.show(target))
+            go(current.id,0)
+    }
     function openRound(entry, action) {
         if (entry.kind) {
             if (!dataView.unlocked) { dialogs.privacy(); return }
@@ -93,7 +97,7 @@ Flickable {
         const m = meetingFor(id)
         if (!m.id) return
         showArchive = !!current.archived
-        if (action === "prepare") { go(application,0); return }
+        if (action === "prepare") { prepare(id); return }
         if (action === "live") { tracker.prepareSession(id); return }
         if (action === "notes") {
             if (!dataView.unlocked) { dialogs.privacy(); return }
@@ -340,6 +344,20 @@ Flickable {
                     visible: !root.current.id || root.tab===0
                     Layout.fillWidth: true
                     spacing: 18
+                    RowLayout {
+                        visible: !!root.current.id
+                        Layout.fillWidth: true
+                        ColumnLayout {
+                            Title { text: "Interview brief" }
+                            Caption { text: root.dataView.unlocked ? "Review previous rounds and rehearse questions for your next interview." : "Unlock interview storage to use your previous rounds." }
+                        }
+                        Action {
+                            text: backend.history.finishing ? "Finishing transcript…" : root.dataView.unlocked ? "Open brief" : "Unlock storage"
+                            selected:true
+                            enabled: !backend.sessionOpen && !backend.history.finishing
+                            onClicked: root.dataView.unlocked ? brief.show(0) : dialogs.privacy()
+                        }
+                    }
                     Panel {
                         visible: !!root.job.id
                         RowLayout {
@@ -638,7 +656,7 @@ Flickable {
                 Action {
                     text: "Prepare"
                     visible: detail.meeting.status==="Scheduled" && !root.current.archived
-                    onClicked: { detail.close(); root.go(root.current.id,0) }
+                    onClicked: { const target=detail.meetingId; detail.close(); root.prepare(target) }
                 }
                 Action { text: "Close"; onClicked: detail.close() }
             }
@@ -725,7 +743,7 @@ Flickable {
                                 Title { text:detail.upcoming ? "Up next   ·   "+detail.upcoming.round : "Next round" }
                                 Caption { text:detail.upcoming ? root.stamp(detail.upcoming.at) : "Review the Talk Track and prepare questions for this opportunity." }
                             }
-                            Action { text:"Prepare"; prominent:true; onClicked:{ detail.close(); root.go(root.current.id,0) } }
+                            Action { text:"Prepare"; prominent:true; onClicked:{ const target=detail.upcoming?.id || 0; detail.close(); root.prepare(target) } }
                             Action { text:"Schedule"; visible:!detail.upcoming && !root.current.archived; onClicked: editor.show({},false) }
                         }
                         Action { text: detail.more ? "Hide interview details" : "More interview details"; quiet:true; onClicked:detail.more=!detail.more }
@@ -737,6 +755,12 @@ Flickable {
         onOpened: { more=false; showNotes=false; detailScroll.contentY=0 }
     }
     ThankYouDialog { id: thankYou }
+    RoundBriefDialog {
+        id: brief
+        onReviewCall: id => { detail.meetingId=id; detail.open() }
+        onOpenPreparation: root.go(root.current.id,0)
+        onShowSource: (session,segment) => transcript.show(session,segment)
+    }
     EventEditor { id: editor; onSaved: at => root.revealSaved(at); onPrivacyRequested: dialogs.privacy() }
     CalendarDialog { id: calendarPanel; onPrivacyRequested: dialogs.privacy(); onScheduled: at => root.revealSaved(at) }
     DebriefDialog { id: recap; onShowSource: (session,segment) => transcript.show(session,segment) }

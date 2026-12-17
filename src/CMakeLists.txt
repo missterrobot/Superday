@@ -7,6 +7,7 @@ add_library(superday_core STATIC
     persistence/PlannerStore.cpp
     persistence/DebriefStore.cpp
     debrief/Debrief.cpp
+    debrief/RoundBrief.cpp
     persistence/TranscriptStore.cpp
     security/InterviewVault.cpp
     documents/ZipArchive.cpp
@@ -144,6 +145,7 @@ set_source_files_properties(../qml/TranscriptCapture.qml PROPERTIES QT_RESOURCE_
 set_source_files_properties(../qml/CalendarDialog.qml PROPERTIES QT_RESOURCE_ALIAS CalendarDialog.qml)
 set_source_files_properties(../qml/ThankYouDialog.qml PROPERTIES QT_RESOURCE_ALIAS ThankYouDialog.qml)
 set_source_files_properties(../qml/DebriefDialog.qml PROPERTIES QT_RESOURCE_ALIAS DebriefDialog.qml)
+set_source_files_properties(../qml/RoundBriefDialog.qml PROPERTIES QT_RESOURCE_ALIAS RoundBriefDialog.qml)
 set_source_files_properties(../qml/TranscriptDialog.qml PROPERTIES QT_RESOURCE_ALIAS TranscriptDialog.qml)
 qt_add_qml_module(superday
     URI Superday
@@ -157,6 +159,7 @@ qt_add_qml_module(superday
         ../qml/CalendarDialog.qml
         ../qml/ThankYouDialog.qml
         ../qml/DebriefDialog.qml
+        ../qml/RoundBriefDialog.qml
         ../qml/TranscriptDialog.qml
         ../qml/TranscriptCapture.qml
         ../qml/OpportunityDashboard.qml

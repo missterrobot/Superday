@@ -9,6 +9,8 @@ namespace ic
 struct DebriefInput
 {
     QVariantList lines;
+    // Local labels only. Keep them out of model inputs and existing review digests.
+    QHash<qint64, QString> speakers;
     bool complete = false;
     qint64 expires = 0;
     QString revision;

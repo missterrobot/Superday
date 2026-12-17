@@ -9,6 +9,7 @@
 #include <QSqlError>
 #include <QTimeZone>
 #include <algorithm>
+#include <utility>
 
 namespace ic
 {
@@ -639,6 +640,41 @@ void TrackerStore::suggest(qint64 profile, qint64 app, const QString &round, con
     });
 }
 
+qint64 TrackerStore::insertOpportunityQuestion(qint64 prep, const QString &text, QVector<QuestionRecord> &existing,
+                                              bool reuseTrack)
+{
+    for (const auto &saved : std::as_const(existing)) {
+        if (!matches(saved, text))
+            continue;
+        require(saved.tier == "talk_track", "Reword this question to distinguish it from the bank.");
+        require(reuseTrack, "Already in Talk Track. Your saved answer is unchanged.");
+        return saved.id;
+    }
+    QuestionRecord q;
+    q.preparationId = prep;
+    q.canonical = text;
+    q.tier = "talk_track";
+    q.intent = "opportunity";
+    q.category = "opportunity";
+    q.id = db_.upsertQuestion(q);
+    require(q.id > 0, "Could not add a Talk Track question.");
+    existing.append(q);
+    return q.id;
+}
+
+void TrackerStore::addPracticeQuestion(qint64 profile, qint64 app, qint64 prep, const QString &question)
+{
+    const auto text = question.simplified();
+    require(normalized(text).size() >= 8 && text.size() <= 500, "Enter a question of 8 to 500 characters.");
+    transaction([&] {
+        const auto a = application(profile, app);
+        one("SELECT id FROM interview_preparations WHERE id=? AND profile_id=? AND application_id=? AND job_id=?",
+            {prep, profile, app, a["job_id"]});
+        auto existing = db_.questionsForPreparation(prep);
+        insertOpportunityQuestion(prep, text, existing, false);
+    });
+}
+
 void TrackerStore::review(qint64 profile, qint64 app, qint64 prep, const QVariantList &items, bool dismiss)
 {
     auto a = application(profile, app);
@@ -656,24 +692,7 @@ void TrackerStore::review(qint64 profile, qint64 app, qint64 prep, const QVarian
             if (!dismiss) {
                 auto text = row["wording"].toString().simplified();
                 require(normalized(text).size() >= 4 && text.size() <= 500, "Enter a question before adding it.");
-                for (const auto &q : existing)
-                    if (matches(q, text)) {
-                        require(q.tier == "talk_track", "Reword this question to distinguish it from the bank.");
-                        id = q.id;
-                        break;
-                    }
-                if (id.isNull()) {
-                    QuestionRecord q;
-                    q.preparationId = prep;
-                    q.canonical = text;
-                    q.tier = "talk_track";
-                    q.intent = "opportunity";
-                    q.category = "opportunity";
-                    q.id = db_.upsertQuestion(q);
-                    require(q.id > 0, "Could not add a Talk Track question.");
-                    existing.append(q);
-                    id = q.id;
-                }
+                id = insertOpportunityQuestion(prep, text, existing, true);
             }
             query("UPDATE anticipated_questions SET state=?,question_id=? WHERE id=?",
                   {dismiss ? "Dismissed" : "Added", id, source["id"]});

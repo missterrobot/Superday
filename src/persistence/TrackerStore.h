@@ -2,6 +2,7 @@
 
 #include "persistence/Database.h"
 #include "debrief/Debrief.h"
+#include "debrief/RoundBrief.h"
 #include "security/InterviewVault.h"
 #include <QSqlQuery>
 #include <functional>
@@ -37,6 +38,7 @@ class TrackerStore
                          const QString &revision);
     static bool migrateDebriefs(QSqlDatabase db, QString &error);
     DebriefInput evidence(qint64 profile, qint64 app, qint64 meeting) const;
+    RoundBrief roundBrief(qint64 profile, qint64 app, qint64 target) const;
     QVariantMap debrief(qint64 profile, qint64 app, qint64 meeting, const DebriefInput &input) const;
     void saveDebrief(qint64 profile, qint64 app, qint64 meeting, const QVariantMap &draft);
     void reviewDebrief(qint64 profile, qint64 app, qint64 meeting, const QString &action, const QVariantMap &fields);
@@ -68,10 +70,13 @@ class TrackerStore
     QVariantList suggestions(qint64 profile, qint64 app, const QString &round) const;
     void suggest(qint64 profile, qint64 app, const QString &round, const QVariantList &items, const QString &revision);
     void review(qint64 profile, qint64 app, qint64 prep, const QVariantList &items, bool dismiss);
+    void addPracticeQuestion(qint64 profile, qint64 app, qint64 prep, const QString &question);
     static QString normalized(QString question);
     static bool matches(const QuestionRecord &q, const QString &text);
 
   private:
+    qint64 insertOpportunityQuestion(qint64 prep, const QString &text, QVector<QuestionRecord> &existing,
+                                     bool reuseTrack);
     qint64 trackJob(qint64 profile, qint64 job);
     qint64 calendarApplication(qint64 profile, const QVariantMap &firm, const QString &round);
     QVariantList plannerItems(qint64 profile) const;

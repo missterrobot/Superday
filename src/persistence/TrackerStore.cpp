@@ -1,4 +1,5 @@
 #include "persistence/TrackerStore.h"
+#include "calendar/EventLinks.h"
 #include "calendar/ThankYou.h"
 #include "conversation/TalkTrackTemplates.h"
 #include <QDateTime>
@@ -265,6 +266,7 @@ QVariantList TrackerStore::meetings(qint64 profile, qint64 app) const
             }
             row["people"] = contacts;
             row["notes"] = content.value("notes");
+            row["emailLink"] = content.value("emailLink");
         }
         if (vault.unlocked())
             row["takeaway"] = reviewData(id, false).value("takeaway");
@@ -336,6 +338,7 @@ qint64 TrackerStore::saveMeeting(qint64 profile, qint64 app, const QVariantMap &
         people.append(QVariantMap{{"name", name}, {"email", email}, {"role", p["role"].toString().trimmed()}});
     }
     transaction([&] {
+        QVariantMap content;
         if (!app)
             app = calendarApplication(profile, data["firm"].toMap(), round);
         if (!id) {
@@ -348,7 +351,8 @@ qint64 TrackerStore::saveMeeting(qint64 profile, qint64 app, const QVariantMap &
         } else {
             const auto old = one("SELECT status FROM interviews WHERE id=? AND app_id=?", {id, app});
             require(old["status"] == state, "The meeting status changed. Reopen it before editing.");
-            const auto previous = privateData(id)["people"].toList();
+            content = privateData(id);
+            const auto previous = content["people"].toList();
             if (state == "Completed" && !previous.isEmpty() && people.size() < previous.size()) {
                 if (previous.size() == 1 && previous.first().toMap()["name"].toString().isEmpty() &&
                     previous.first().toMap()["email"].toString().isEmpty())
@@ -378,7 +382,14 @@ qint64 TrackerStore::saveMeeting(qint64 profile, qint64 app, const QVariantMap &
             require(minutes > 0 && minutes <= 1440, "Choose a duration between 1 and 1440 minutes.");
             query("UPDATE interviews SET minutes=? WHERE id=?", {minutes, id});
         }
-        savePrivate(id, {{"people", people}, {"notes", data["notes"].toString()}});
+        if (data.contains("emailLink")) {
+            const auto link = data["emailLink"].toString().trimmed();
+            require(link.isEmpty() || !EventLinks::message(link).isEmpty(), "Paste a link to an open Gmail message.");
+            content["emailLink"] = link;
+        }
+        content["people"] = people;
+        content["notes"] = data["notes"].toString();
+        savePrivate(id, content);
         if (state == "Completed") {
             // A panel may be filled in after Stop. Keep snoozes and completed recipients intact.
             for (int i = 1; i < people.size(); ++i)

@@ -742,12 +742,6 @@ void Backend::startPracticeListening()
         setStatus(QStringLiteral("Stop the development test first."));
         return;
     }
-    if (!canPractice()) {
-        setStatus(preparationNotice_.isEmpty()
-                      ? QStringLiteral("Load a preparation before listening.")
-                      : preparationNotice_);
-        return;
-    }
     reloadQuestions();
     practiceListening_ = true;
     audioTestOnly_ = false;
@@ -801,6 +795,10 @@ void Backend::stopAudioTest()
 
 QString Backend::exampleRecordingPath() const
 {
+    for (const auto &item : ResourceDownloads::catalog()) {
+        if (!item.questions && downloads_.cached(item))
+            return downloads_.path(item);
+    }
     QDir dir(QCoreApplication::applicationDirPath());
     for (int i = 0; i < 6; ++i) {
         const QString candidate = dir.filePath(QStringLiteral("Example Questions.wav"));

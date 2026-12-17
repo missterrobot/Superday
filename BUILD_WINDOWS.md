@@ -1,58 +1,35 @@
-# Windows build
+# Windows build and verification
 
-Superday is one C++20 / Qt 6 tree. On Windows the executable uses WASAPI, Credential Manager, the system file dialog, and normal Win32 window stacking. The Linux build continues to use PulseAudio, Secret Service, and KWin. This repository has not been compiled or launched on a Windows machine. A Linux build does not verify the Windows path.
+The shared application and tests cross-linked on Linux with MinGW x64 and Qt 6.10.2. The application included CPU Whisper. This check did not run either executable on Windows, produce a distributable package, or verify MSVC or Windows CUDA.
 
-## What the Windows build includes
+## Native build
 
-- Microphone capture and playback-device loopback through WASAPI. Mix formats are 16-bit PCM or 32-bit float, including `WAVE_FORMAT_EXTENSIBLE`. Other formats report an error instead of dropping audio.
-- **Zoom only** uses per-process loopback (`ActivateAudioInterfaceAsync` on `VAD\Process_Loopback`) for one `Zoom.exe`. It waits when Zoom is missing or ambiguous, and it does not fall back to the mixed device. That API needs Windows 10 version 2004 or newer.
-- A second WASAPI client captures the selected microphone when a transcript asks for Zoom plus a microphone.
-- Device arrival, removal, and default-device changes refresh the list. Losing the open device stops that capture.
-- OpenAI keys and named secrets go to Credential Manager under `Superday/credential/<account>`. Interview vault keys use `Superday/<id>`. A rejected write stays in process memory for the session, matching the Linux fallback.
-- Open and save dialogs use `GetOpenFileNameW` / `GetSaveFileNameW`.
-- Overlay placement uses Qt window geometry. **Keep above** sets `WS_EX_TOPMOST`. Blur stays off. Reminders use a notification-area balloon.
-- No global keyboard hook and no screen-capture exclusion.
+Use an x64 developer command prompt with MSVC, Ninja, CMake and a matching Qt 6 kit. Include Core, Gui, Qml, Quick, QuickControls2, Sql, Network, WebSockets, Concurrent and Test. Provide x64 zlib and OpenSSL 3 development files for the same toolchain. Set `CMAKE_PREFIX_PATH`, `ZLIB_ROOT` and `OPENSSL_ROOT_DIR` if the packages are outside the search path.
 
-## Requirements
-
-Use Windows 10 or 11 x64 with the MSVC toolchain (the x64 developer environment), CMake 3.21 or newer, and Ninja. Install a matching Qt 6 kit with Core, Gui, Qml, Quick, QuickControls2, Sql, Network, WebSockets, Concurrent, and Test. ChatGPT sign-in and the interview vault need OpenSSL 3 (`libcrypto`). whisper.cpp is optional: when `.deps/src/whisper.cpp` is present it is built as a static CPU library, the same layout as Linux. CUDA is not part of this preset.
-
-Point CMake at Qt and OpenSSL if they are not on the default search path:
+For local transcription, make sure the whisper.cpp source tree includes `.deps/src/whisper.cpp/CMakeLists.txt` **before** configuring. The build can succeed without Whisper when the directory is missing. The Linux CUDA preset uses Linux compiler paths.
 
 ```bat
-set CMAKE_PREFIX_PATH=C:\Qt\6.10.2\msvc2022_64
-set OPENSSL_ROOT_DIR=C:\Program Files\OpenSSL-Win64
+cmake -S . -B builds\windows-x64 -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build builds\windows-x64 --parallel
+ctest --test-dir builds\windows-x64 --output-on-failure
+where /r builds\windows-x64 superday.exe
 ```
 
-`OPENSSL_ROOT_DIR` should contain `include\openssl` and `lib\libcrypto.lib` (the import library). Copy `libcrypto-3-x64.dll` next to `superday.exe` after deployment if OpenSSL is not already on `PATH`.
+These native commands still need a Windows run. Run `windeployqt --qmldir qml` with the full executable path returned above. Check the SQL driver, OpenSSL, zlib and compiler runtime dependencies on a clean machine. PDF preview searches beside Superday for `pdftocairo.exe`, then uses the program search path.
 
-## Configure, build, test
+## Audio boundaries
 
-From the repository root, in the MSVC x64 environment:
+**Zoom only** requires Windows build 20348 or later and a single active Zoom desktop process. Superday requests [process loopback](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/) for that process and its children. No matching process or multiple active candidates should produce a waiting state. Unsupported systems, activation errors and timeouts should report an error without opening a playback device. Audio already mixed inside the Zoom process cannot be separated.
 
-```bat
-cmake --preset windows-msvc
-cmake --build --preset windows-msvc --parallel
-ctest --preset windows-msvc
-windeployqt --qmldir qml builds\windows-x64\src\superday.exe
-```
+**PC output** explicitly captures the selected playback device mix. Microphone capture is a separate input used for a two-sided transcript. The Windows adapter converts 16-bit PCM and 32-bit floating-point device formats.
 
-The preset writes `builds\windows-x64`. `qt_add_executable` marks the app as a GUI subsystem binary. `windeployqt` copies the Qt libraries, QML plugins, and the SQLite driver. Check that `plugins\sqldrivers\qsqlite.dll` is beside the executable's plugin folder. A single-file executable is not required.
+## Native acceptance checks
 
-Page preview still shells out to `pdftocairo` when that program is on `PATH`. Qt PDF is not linked.
+Use a permissioned test call, synthetic speech and a disposable profile.
 
-These commands are the intended native layout. They have not been run on Windows.
-
-A MinGW cross link on Linux, using Qt 6.10.2 `win64_mingw`, produced `superday.exe` and `superday_tests.exe`. That is a link check, not a Windows execution. The `windows-msvc` preset remains the build to use on a Windows machine.
-
-## Manual verification still required
-
-- Microphone capture, device loopback, and Zoom-only process loopback
-- Device removal and default-device changes
-- Playback of a prepared WAV
-- Overlay always-on-top, opacity, DPI, and monitor placement
-- Credential Manager readback after a restart
-- Notification-area reminders
-- The system file dialog for import and export
-
-Record results in `PROJECT_STATUS.md` only after a Windows process actually runs.
+1. With an unrelated player already active, select **Zoom only**. Confirm an idle meter and waiting state before Zoom joins. Play different sentences through Zoom and the player. Only the Zoom sentences should reach live transcription. Stop Zoom first and verify the app returns to waiting.
+2. Repeat while changing audio devices, leaving and rejoining the meeting, and stopping immediately after starting. Verify a failed activation leaves capture off. Test **PC output** separately.
+3. Save a two-sided transcript. Confirm the microphone appears on the correct side and never triggers live answers. Check mute, pause, immediate stop and playback of a practice recording.
+4. Verify the native file picker, PDF preview, overlay placement, focus, opacity, keep-above behavior, DPI and monitor changes. Check reminder icon cleanup and full process exit.
+5. Test a session-only key and an explicitly saved test key across restarts. Verify ChatGPT reconnect, Credential Manager, vault unlock and sign-out using only test accounts. Keep credentials and private transcripts out of logs.
+6. Record the Windows build, compiler, devices, test results and any omissions in `PROJECT_STATUS.md`. Run the same checks with CUDA if shipping a GPU build.

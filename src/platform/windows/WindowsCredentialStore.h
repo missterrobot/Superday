@@ -4,8 +4,8 @@
 
 namespace ic::wincred {
 
-bool storeAccount(const QString &account, const QString &secret, QString *error);
-QString loadAccount(const QString &account, QString *error);
-bool clearAccount(const QString &account, QString *error);
+bool writeCredential(const QString &account, const QString &secret, QString *error);
+QString readCredential(const QString &account, QString *error);
+bool deleteCredential(const QString &account, QString *error);
 
-}  // namespace ic::wincred
+}

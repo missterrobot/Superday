@@ -1,6 +1,6 @@
 # Project status
 
-Updated 2026-12-16.
+Updated 2026-12-17.
 
 ## Environment
 
@@ -22,7 +22,7 @@ Updated 2026-12-16.
 | 5 Practice pipeline | Implemented | Manual questions and deterministic transcript injection use the same retrieval path. The example interview loads without an AI call. Refinement validation is tested. Live model refinement is not. |
 | 6 Linux audio and transcription | Compiled | Pulse capture converts S16LE and float32le to 24 kHz mono PCM16. whisper.cpp 1.9.6 is linked CPU-only. No ggml model is on disk, so transcription has not run. Device enumeration and live capture are not manually verified. |
 | 7 Linux overlay | Implemented | Compact floating window: live transcript, projected question, match score, stable prepared answer, and a separate refined answer. Ordinary Qt window flags. KDE layer-shell is not attached. Not click-tested on Plasma in this pass. |
-| 8 Windows adapters | Implemented | Native `windows-msvc` preset. WASAPI (microphone, output loopback, and Zoom process loopback), Credential Manager, the system file dialog, overlay stacking, and reminder notifications are wired. Not compiled or run on Windows. |
+| 8 Windows adapters | Cross-linked | MinGW x64 linked the app and tests on Linux. Native Windows verification remains open. See [build and checks](BUILD_WINDOWS.md). |
 | 9 Integration | Partial | Example retrieval is automatic. Live ChatGPT, Ollama generation, Whisper, and the example WAV have not been run. No latency measurements. |
 | 10 Distribution | Not started | No release artifacts. |
 
@@ -192,8 +192,28 @@ On the Plasma desktop, load the example interview and practice a paraphrase with
 - Both Linux builds passed 59/59 core tests, including application isolation, transcript corrections and expiry, partial capture, question coverage, duplicate protection and suggestion checks. All three Python QA checks passed.
 - Offscreen CUDA UI checks at 100% and 125% scaling used fictional interviews and local Ollama with qwen3.5:9b. Both runs opened the selected round and source transcript, generated both kinds of question, saved to both destinations, filtered gaps, preserved earlier preparation and canceled work on live-session setup. The ChatGPT preview and invalidation after a model change used a simulated account. Live ChatGPT generation, real interview performance and Windows remain unverified. Gmail authorization is deferred.
 
-### 2026-12-16 · Windows build path
+### 2026-12-17 · Windows port review
 
-- `WIN32` builds no longer search the Linux OpenSSL, libsecret, or Pulse paths. The native preset is `windows-msvc`. WASAPI captures a microphone, a playback-device loopback, and one Zoom process without falling back to the mixed output. 16-bit PCM and 32-bit float are converted. `CredentialStore` writes Credential Manager. Overlay keep-above sets `WS_EX_TOPMOST`. Reminders use a notification-area balloon.
-- This host has no user-space toolchain and no system Qt. System g++ with Qt 6.10.2 linked the Linux sources. Pulse and libsecret headers were absent, and whisper.cpp was not in the tree. `superday_tests` reported 59 passed and 0 failed.
-- A MinGW cross link against Qt 6.10.2 `win64_mingw` produced a Windows GUI `superday.exe` and `superday_tests.exe`. Neither program was executed. Microphone capture, Zoom loopback, Credential Manager, the file dialog, overlay placement, DPI, and reminders remain unverified on Windows.
+- Reviewed main at `257f443` against Phase 6 at `3a3770a`. The separate `cursor/windows-port-0d5d` branch diverged from the same merge and was not merged. Both Linux builds passed 59/59 core tests before the review changes.
+- On Windows the original **Zoom only** path could silently open a mixed playback device after a failed process activation. The corrected path waits for one active Zoom process and stops with an error if isolation fails. It checks activation completion without a blocking wait on the UI thread. Device notifications are consumed on the Qt thread. Audio read errors stop capture. A Windows reminder removes its icon after 15 seconds or on application exit.
+- The provider settings distinguish session-only keys from successful secure saves and flag unsaved ChatGPT sessions. No real credentials were used in these checks.
+- The unmodified Windows cross-build could not find OpenSSL headers outside the default search path. CMake now links the imported Crypto target on Windows and excludes Linux staging paths. MinGW x64 and Qt 6.10.2 cross-linked both executables on Linux, including whisper.cpp 1.9.6 with CPU inference in the application. The build emitted OpenSSL deprecation and third-party Whisper compiler warnings. No Windows executable was run here. Native Zoom capture, devices, notifications, credential persistence, overlay, MSVC and Windows CUDA still require [Windows verification](BUILD_WINDOWS.md).
+- After the changes, standard and CUDA Linux builds each passed 61/61 core tests and launched offscreen. All three Python QA tests passed. A nine-second excerpt of the example WAV produced identical text with small.en on CPU and RTX 5090. The Linux capture adapter on an isolated PipeWire server selected a simulated Zoom tone over a simultaneous Firefox tone and returned to waiting when Zoom ended. No real Zoom meeting, desktop audio or live provider was used.
+
+### 2026-12-17 · Guest sessions and question bank downloads
+
+- Live sessions and practice listening can start with an empty workspace. Transcript retention still requires a linked interview, permission and compatible audio. Unlinked call notes use the existing local, unencrypted storage.
+- Settings → Question bank downloads three public JSON files and the example WAV from Superday commit `3bdda05` on `codex/downloads`. Each download is size and SHA-256 checked before atomic replacement. To release new content, update the pinned commit and catalog in `src/example/ResourceDownloads.cpp`. The 13 follow-up clips remain local.
+- Standard and CUDA Linux builds launched offscreen and each passed 63/63 core tests. Three Python QA tests passed. An isolated offscreen CUDA application test used simulated audio and real GitHub downloads. It exercised empty, profile-only and no-resume sessions, linked and unlinked notes-only starts, an injected question, bank retrieval, WAV playback and pause, local re-add and an offline restart. All 358 stored spoken answers matched the revised files with the original 26-question starter also present. No physical audio, live provider, or Windows run was performed for this change.
+
+### 2026-12-17 · Calendar event and email links
+
+- Linked agenda entries, event details and the Google import picker can open the Google Calendar web event. Existing interview links and confirmed standalone copies use the encrypted reference already on disk. The lookup verifies the profile, Google account and occurrence. Organizer or source information is shown in event details when available.
+- An exact Gmail source opens the message. Otherwise the user can search Gmail by event title in the browser or paste a message URL into the editor. Manual links are encrypted with the local entry. No additional OAuth scopes, inbox reads, calendar updates or database migrations are required. See [Calendar and email links](docs/GOOGLE_CALENDAR.md#open-the-event-or-invitation).
+- Both Linux builds passed 65/65 core tests and all three Python QA checks passed. An isolated offscreen CUDA test at 100% and 125% used fictional accounts, simulated Calendar replies and a browser handler that captured eight destinations. It exercised the agenda, upcoming and completed interviews, a networking event, paste and save, import review, a missing event and retry. The sandbox blocked a PulseAudio wakeup on shutdown. A rerun with the normal Linux adapter outside the socket restriction exited cleanly. Live Google accounts, actual browser navigation and Windows were not tested in this pass.
+
+### 2026-12-17 · Google account settings
+
+- [Settings → Google](docs/GOOGLE_CALENDAR.md#link-and-switch-google-accounts) supports multiple linked accounts per candidate profile with one active calendar and sender. Schema 9 keeps the previous selection and copies only the existing keyring reference into the account list. Each new account has a separate sign-in and permissions. Switching clears pending email reviews and Calendar selections.
+- Standard and CUDA Linux builds each passed 66/66 core tests. Three Python QA checks passed. Tests include upgrading a single-account database, switching and persisting the selection, rejecting a different identity during reconnect, scope isolation and profile cleanup.
+- Isolated offscreen CUDA UI checks passed at 100% and 125% scaling. They covered profile creation, client JSON validation, adding and switching accounts, cancellation, refusal, duplicate identity, permissions, locked and unavailable keyring behavior, disconnection and revocation. The tests used a loopback callback, simulated Google replies, file selection and keyring, and an intercepted browser handler. No live account, Google Cloud configuration, message delivery or Windows desktop was exercised.

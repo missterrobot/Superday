@@ -1,6 +1,7 @@
 #include "app/Backend.h"
 #include "platform/common/PlatformInfo.h"
 
+#include <QDir>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -22,6 +23,11 @@ int main(int argc, char *argv[])
 
     ic::Backend backend;
     QQmlApplicationEngine engine;
+#if defined(Q_OS_WIN)
+    const QString bundledQml = QCoreApplication::applicationDirPath() + QStringLiteral("/qml");
+    if (QDir(bundledQml).exists())
+        engine.addImportPath(bundledQml);
+#endif
     engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] {
         QCoreApplication::exit(1);

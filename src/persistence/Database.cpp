@@ -452,6 +452,8 @@ bool Database::migrate()
         return false;
     if (before < 8 && !TrackerStore::migratePlanner(sql(), error_))
         return false;
+    if (before < 9 && !TrackerStore::migrateGoogleAccounts(sql(), error_))
+        return false;
     TranscriptStore::expire(sql(), QDateTime::currentSecsSinceEpoch());
     return true;
 }

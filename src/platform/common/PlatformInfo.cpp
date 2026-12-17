@@ -11,11 +11,12 @@
 #include <utility>
 
 #if defined(Q_OS_WIN)
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
+#include <QTimer>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
 #endif
 #include <windows.h>
 #include <shellapi.h>
@@ -114,8 +115,7 @@ void requestWindowKeepAbove(QWindow *window, bool enabled, KeepAboveResult done)
     if (!usesWayland()) {
         window->setFlag(Qt::WindowStaysOnTopHint, enabled);
 #if defined(Q_OS_WIN)
-        const auto hwnd = reinterpret_cast<HWND>(window->winId());
-        if (hwnd) {
+        if (HWND hwnd = reinterpret_cast<HWND>(window->winId())) {
             SetWindowPos(hwnd, enabled ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
@@ -161,6 +161,35 @@ bool requestWindowBlur(QWindow *window, bool enabled, const QRect &area, int cor
     const QRegion region(mask.toFillPolygon().toPolygon());
     enable(window, !region.isEmpty(), region);
     return !region.isEmpty();
+#elif defined(Q_OS_WIN)
+    if (!window)
+        return false;
+    HWND hwnd = reinterpret_cast<HWND>(window->winId());
+    if (!hwnd)
+        return false;
+    using SetComposition = BOOL(WINAPI *)(HWND, void *);
+    const auto setComposition = reinterpret_cast<SetComposition>(
+        GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetWindowCompositionAttribute"));
+    if (!setComposition)
+        return false;
+    struct AccentPolicy {
+        int state;
+        int flags;
+        int color;
+        int animation;
+    };
+    struct CompositionData {
+        int attribute;
+        void *data;
+        SIZE_T size;
+    };
+    AccentPolicy accent{};
+    accent.state = enabled ? 3 : 0;
+    accent.color = 0x20FFFFFF;
+    CompositionData data{19, &accent, sizeof(accent)};
+    Q_UNUSED(area);
+    Q_UNUSED(cornerRadius);
+    return setComposition(hwnd, &data) == TRUE;
 #else
     Q_UNUSED(window);
     Q_UNUSED(enabled);
@@ -215,5 +244,44 @@ void ic::notifyInterviewReminder()
     msg << QString("Superday") << uint(0) << QString() << QString("Reminder due")
         << QString("Open your dashboard to review it.") << QStringList() << QVariantMap() << 8000;
     QDBusConnection::sessionBus().asyncCall(msg);
+#elif defined(Q_OS_WIN)
+    static HWND tray = nullptr;
+    static QTimer *dismiss = nullptr;
+    if (!tray) {
+        tray = CreateWindowExW(0, L"STATIC", L"Superday", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+    }
+    if (!tray)
+        return;
+    if (!dismiss) {
+        dismiss = new QTimer(qApp);
+        dismiss->setSingleShot(true);
+        const auto removeIcon = [] {
+            NOTIFYICONDATAW icon{};
+            icon.cbSize = sizeof(icon);
+            icon.hWnd = tray;
+            icon.uID = 1;
+            Shell_NotifyIconW(NIM_DELETE, &icon);
+        };
+        QObject::connect(dismiss, &QTimer::timeout, qApp, removeIcon);
+        QObject::connect(qApp, &QCoreApplication::aboutToQuit, qApp, [removeIcon] {
+            dismiss->stop();
+            removeIcon();
+            DestroyWindow(tray);
+            tray = nullptr;
+            dismiss = nullptr;
+        });
+    }
+    NOTIFYICONDATAW icon{};
+    icon.cbSize = sizeof(icon);
+    icon.hWnd = tray;
+    icon.uID = 1;
+    icon.uFlags = NIF_INFO | NIF_ICON | NIF_TIP;
+    icon.dwInfoFlags = NIIF_INFO;
+    icon.hIcon = LoadIconW(nullptr, IDI_INFORMATION);
+    wcsncpy(icon.szTip, L"Superday", 63);
+    wcsncpy(icon.szInfoTitle, L"Reminder due", 63);
+    wcsncpy(icon.szInfo, L"Open your dashboard to review it.", 255);
+    if ((dismiss->isActive() && Shell_NotifyIconW(NIM_MODIFY, &icon)) || Shell_NotifyIconW(NIM_ADD, &icon))
+        dismiss->start(15000);
 #endif
 }

@@ -1,6 +1,7 @@
 add_library(superday_core STATIC
     persistence/Database.cpp
     calendar/CalendarClient.cpp
+    calendar/EventLinks.cpp
     calendar/ThankYou.cpp
     persistence/TrackerStore.cpp
     persistence/CalendarStore.cpp
@@ -28,24 +29,26 @@ add_library(superday_core STATIC
     ai/OllamaClient.cpp
     ai/ChatGptAuth.cpp
     example/ExampleInterview.cpp
+    example/ResourceDownloads.cpp
 )
 
 target_include_directories(superday_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-if(WIN32)
-    target_link_libraries(superday_core PUBLIC OpenSSL::Crypto)
-    target_sources(superday_core PRIVATE
-        platform/windows/InterviewKey.cpp
-        platform/windows/WindowsCredentialStore.cpp)
-    target_link_libraries(superday_core PRIVATE advapi32 crypt32)
-    target_compile_definitions(superday_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
-    if(MSVC)
-        target_compile_options(superday_core PUBLIC /utf-8)
-    endif()
-else()
+if(UNIX AND NOT APPLE)
     target_include_directories(superday_core PRIVATE
         "${CMAKE_SOURCE_DIR}/.deps/root/usr/include"
         "${CMAKE_SOURCE_DIR}/.deps/root/usr/include/x86_64-linux-gnu")
     target_link_directories(superday_core PUBLIC /usr/lib/x86_64-linux-gnu)
+endif()
+if(WIN32)
+    target_link_libraries(superday_core PUBLIC OpenSSL::Crypto)
+    if(MSVC)
+        target_compile_options(superday_core PUBLIC /utf-8)
+    endif()
+    target_sources(superday_core PRIVATE
+        platform/windows/InterviewKey.cpp
+        platform/windows/WindowsCredentialStore.cpp)
+    target_link_libraries(superday_core PRIVATE advapi32)
+else()
     target_link_libraries(superday_core PUBLIC crypto)
     target_sources(superday_core PRIVATE platform/common/InterviewKey.cpp)
 endif()
@@ -146,9 +149,11 @@ set_source_files_properties(../qml/OpportunityDashboard.qml PROPERTIES QT_RESOUR
 set_source_files_properties(../qml/InterviewCalendar.qml PROPERTIES QT_RESOURCE_ALIAS InterviewCalendar.qml)
 set_source_files_properties(../qml/InterviewRoles.qml PROPERTIES QT_RESOURCE_ALIAS InterviewRoles.qml)
 set_source_files_properties(../qml/EventEditor.qml PROPERTIES QT_RESOURCE_ALIAS EventEditor.qml)
+set_source_files_properties(../qml/EventLinks.qml PROPERTIES QT_RESOURCE_ALIAS EventLinks.qml)
 set_source_files_properties(../qml/TrackerDialogs.qml PROPERTIES QT_RESOURCE_ALIAS TrackerDialogs.qml)
 set_source_files_properties(../qml/TranscriptCapture.qml PROPERTIES QT_RESOURCE_ALIAS TranscriptCapture.qml)
 set_source_files_properties(../qml/CalendarDialog.qml PROPERTIES QT_RESOURCE_ALIAS CalendarDialog.qml)
+set_source_files_properties(../qml/GoogleSettings.qml PROPERTIES QT_RESOURCE_ALIAS GoogleSettings.qml)
 set_source_files_properties(../qml/ThankYouDialog.qml PROPERTIES QT_RESOURCE_ALIAS ThankYouDialog.qml)
 set_source_files_properties(../qml/DebriefDialog.qml PROPERTIES QT_RESOURCE_ALIAS DebriefDialog.qml)
 set_source_files_properties(../qml/RoundBriefDialog.qml PROPERTIES QT_RESOURCE_ALIAS RoundBriefDialog.qml)
@@ -162,7 +167,9 @@ qt_add_qml_module(superday
         ../qml/InterviewCalendar.qml
         ../qml/InterviewRoles.qml
         ../qml/EventEditor.qml
+        ../qml/EventLinks.qml
         ../qml/CalendarDialog.qml
+        ../qml/GoogleSettings.qml
         ../qml/ThankYouDialog.qml
         ../qml/DebriefDialog.qml
         ../qml/RoundBriefDialog.qml
@@ -204,8 +211,8 @@ if(NOT WIN32 AND EXISTS "${IC_STAGE}/include/pulse/pulseaudio.h")
 endif()
 
 if(WIN32)
+    target_link_libraries(superday PRIVATE ole32 oleaut32 uuid winmm comdlg32 mmdevapi shell32)
     set_target_properties(superday PROPERTIES WIN32_EXECUTABLE TRUE)
-    target_link_libraries(superday PRIVATE ole32 oleaut32 uuid winmm mmdevapi propsys comdlg32 shell32 user32)
 endif()
 
 target_include_directories(superday PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

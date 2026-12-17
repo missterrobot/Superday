@@ -17,6 +17,15 @@ Automated tests live in `tests/test_main.cpp` and run as `superday_tests`. They 
 - Loading the example interview twice keeps a single profile and a single job
 - Ollama loopback detection for `127.0.0.1` and `localhost`, and rejection of a private LAN host
 - Interview material isolation, per-call autosave and reload, history deletion, and independence from transcript retention and question retrieval
+- Guest session storage with no preparation, owner or transcript, including unassigned notes
+- Resource downloads with a simulated server, including a bad checksum, truncation, excess data, cancellation, changed files, network errors and preservation of existing files
+
+## Fresh install and offline use
+
+1. Use an empty app data directory and launch outside the source tree without `QA.json` or `Example Questions.wav`. Open Live session from the dashboard. With no candidate, resume, opportunity, bank, model or signed-in provider, start and stop a session. Verify the overlay opens, transcription setup is offered and a test note appears under unassigned calls.
+2. In Settings → Question bank, download the three banks in display order. Verify 207, 305 and 358 unique questions respectively. Repeat with the bundled starter to check that revised answers win. Check that manually selected files stay in their original relative order.
+3. Download the WAV, then restart offline. Remove and add a bank again without a network request. Check the example plays and pauses from Live session. Use a test audio output and an approved test recording.
+4. Repeat launch with a profile but no resume. For a tracked opportunity, test with the link cleared and with interview storage unlocked. Saving speech must still require a linked interview, Zoom capture and permission.
 
 ## Notes overlay walkthrough
 

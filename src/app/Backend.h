@@ -17,6 +17,7 @@
 #include "audio/AudioConvert.h"
 #include "audio/WhisperEngine.h"
 #include "conversation/Conversation.h"
+#include "example/ResourceDownloads.h"
 #include "persistence/Database.h"
 #include "platform/common/AudioCapture.h"
 #include "platform/common/FilePicker.h"
@@ -61,7 +62,7 @@ class Backend : public QObject {
     Q_PROPERTY(QStringList previewPages READ previewPages NOTIFY dataChanged)
     Q_PROPERTY(QString extractedText READ extractedText NOTIFY dataChanged)
     Q_PROPERTY(bool canGenerate READ canGenerate NOTIFY dataChanged)
-    Q_PROPERTY(bool canPractice READ canPractice NOTIFY dataChanged)
+    Q_PROPERTY(bool transcriptionConfigured READ transcriptionConfigured NOTIFY settingsChanged)
     Q_PROPERTY(QVariantMap liveMaterials READ liveMaterials NOTIFY liveMaterialsChanged)
     Q_PROPERTY(QString noteSaveStatus READ noteSaveStatus NOTIFY noteSaveStatusChanged)
     Q_PROPERTY(QString preparationProvider READ preparationProvider NOTIFY settingsChanged)
@@ -137,6 +138,10 @@ class Backend : public QObject {
     Q_PROPERTY(bool paused READ paused NOTIFY sessionChanged)
     Q_PROPERTY(bool sessionOpen READ sessionOpen NOTIFY sessionChanged)
     Q_PROPERTY(QString examplePlayback READ examplePlayback NOTIFY sessionChanged)
+    Q_PROPERTY(QString exampleRecording READ exampleRecordingPath NOTIFY resourcesChanged)
+    Q_PROPERTY(ic::ResourceDownloads *downloads READ downloads CONSTANT)
+    Q_PROPERTY(QVariantList resourceOffers READ resourceOffers NOTIFY resourcesChanged)
+    Q_PROPERTY(QString resourceMessage READ resourceMessage NOTIFY resourcesChanged)
     Q_PROPERTY(QString liveAnswer READ liveAnswer NOTIFY sessionChanged)
     Q_PROPERTY(QString interpretedQuestion READ interpretedQuestion NOTIFY sessionChanged)
     Q_PROPERTY(QStringList questionBankPaths READ questionBankPaths NOTIFY dataChanged)
@@ -177,7 +182,7 @@ public:
     QStringList previewPages() const { return previewPages_; }
     QString extractedText() const { return extractedText_; }
     bool canGenerate() const;
-    bool canPractice() const;
+    bool transcriptionConfigured() const;
     bool canStartSession() const;
     QString sessionState() const { return sessionState_; }
     QString previousQuestion() const { return previousQuestion_; }
@@ -230,6 +235,9 @@ public:
     bool paused() const { return paused_; }
     bool sessionOpen() const { return sessionId_ != 0; }
     QString examplePlayback() const { return examplePlayback_; }
+    ResourceDownloads *downloads() { return &downloads_; }
+    QVariantList resourceOffers() const;
+    QString resourceMessage() const { return resourceMessage_; }
     QString liveAnswer() const { return liveAnswer_; }
     QString interpretedQuestion() const { return interpretedQuestion_; }
     QStringList questionBankPaths() const;
@@ -297,6 +305,7 @@ public:
     Q_INVOKABLE void addQuestionBankFiles(const QList<QUrl> &files);
     Q_INVOKABLE void removeQuestionBankFile(const QString &path);
     Q_INVOKABLE void refreshQuestionBank();
+    Q_INVOKABLE void installResource(const QString &file);
     Q_INVOKABLE void loadWhisperModel();
     Q_INVOKABLE QStringList whisperCatalog() const;
     Q_INVOKABLE void startAudioTest();
@@ -369,6 +378,7 @@ signals:
     void overlayPlacementFinished(QWindow *notes, const QString &error);
     void overlayKeepAboveFinished(QWindow *window, bool known, bool enabled, const QString &error);
     void modelDownloadsChanged();
+    void resourcesChanged();
     void undoChanged();
     void wordsmithChanged();
     void wordsmithFinished(const QString &target, const QString &answer);
@@ -408,6 +418,7 @@ private:
     void requestLiveEdit(const RetrievalHit &hit, const QString &utterance);
     qint64 ensureLibraryPreparation();
     void importQuestionBank(const QStringList &paths);
+    void resourceFinished(const QString &file, const QString &error);
     void requestGenerated(const QString &utterance);
     void watchLiveAnswer(const QString &token);
     void continueGeneration();
@@ -452,6 +463,8 @@ private:
     ConversationState conversation_;
     TranscriptReconciler transcripts_;
     QNetworkAccessManager http_;
+    ResourceDownloads downloads_;
+    QString resourceMessage_;
 
     QString page_ = QStringLiteral("dashboard");
     QString status_;

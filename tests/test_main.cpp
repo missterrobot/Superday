@@ -11,6 +11,7 @@
 #include "documents/DocumentExtractor.h"
 #include "documents/ZipArchive.h"
 #include "example/ExampleInterview.h"
+#include "example/ResourceDownloads.h"
 #include "jobs/JobText.h"
 #include "jobs/UrlGuard.h"
 #include "persistence/Database.h"
@@ -84,6 +85,8 @@ private slots:
     void chatGptInferenceRequiresModel();
     void databaseDeletesProfile();
     void interviewMaterialsAndSessionNotes();
+    void guestSessionWithoutPreparation();
+    void resourceDownloads();
     void leftEdgeOverlayPlacement();
     void workspaceSeparatesProfilesResumesAndJobs();
     void importedTalkTracksAreIndependent();
@@ -94,6 +97,79 @@ private slots:
     void exampleQuestionsMatchParaphrases();
     void exampleInterviewLoadsOnce();
 };
+
+void CoreTests::guestSessionWithoutPreparation()
+{
+    QTemporaryDir dir;
+    ic::Database db(dir.filePath("guest.sqlite"));
+    QVERIFY(db.profiles().isEmpty());
+    const auto id = db.startSession(0, false);
+    QVERIFY(id > 0);
+    QSqlQuery query(db.sql());
+    QVERIFY(query.exec("SELECT preparation_id,owner_profile,owner_job,retain_transcript FROM conversation_sessions"));
+    QVERIFY(query.next());
+    QVERIFY(query.isNull(0) && query.isNull(1) && query.isNull(2));
+    QVERIFY(!query.value(3).toBool());
+    QVERIFY(db.saveCallNotes(id, 0, 0, "Guest notes"));
+    QVERIFY(db.finishSession(id));
+    QCOMPARE(db.callNotes(0, 0).first().toMap()["text"].toString(), "Guest notes");
+    QVERIFY(db.profiles().isEmpty());
+}
+
+void CoreTests::resourceDownloads()
+{
+    QTemporaryDir dir;
+    fixture::Network network;
+    ic::ResourceDownloads downloads(network, dir.filePath("downloads"));
+    QSignalSpy done(&downloads, &ic::ResourceDownloads::finished);
+    const QByteArray data("fixture content");
+    const ic::Resource item{"Example Questions.wav", "Fixture", 0, data.size(),
+                            QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex()};
+    const QString path = downloads.path(item);
+    QVERIFY(!item.matches(path));
+    QVERIFY(!downloads.cached(item));
+    network.responses.append({200, data});
+    downloads.fetch(item);
+    QCOMPARE(downloads.active(), item.file);
+    QTRY_COMPARE(done.size(), 1);
+    QVERIFY(done.takeFirst().last().toString().isEmpty());
+    QVERIFY(downloads.active().isEmpty());
+    QVERIFY(item.matches(path));
+    QVERIFY(downloads.cached(item));
+    const auto request = network.calls.first();
+    QCOMPARE(request.method, QNetworkAccessManager::GetOperation);
+    QCOMPARE(request.request.url().scheme(), "https");
+    QCOMPARE(request.request.url().host(), "raw.githubusercontent.com");
+    QVERIFY(request.request.url().toEncoded().endsWith("/downloads/Example%20Questions.wav"));
+    QVERIFY(request.body.isEmpty() && !request.request.hasRawHeader("Authorization"));
+
+    for (const auto &response : QList<QPair<int, QByteArray>>{
+             {200, data.left(5)}, {200, data + "oversize"}, {200, QByteArray(data.size(), 'x')},
+             {404, data}, {0, {}}}) {
+        network.responses.append(response);
+        downloads.fetch(item);
+        QTRY_COMPARE(done.size(), 1);
+        QVERIFY(!done.takeFirst().last().toString().isEmpty());
+        QVERIFY(item.matches(path));
+    }
+    network.responses.append({200, data});
+    downloads.fetch(item);
+    downloads.cancel();
+    QCoreApplication::processEvents();
+    QCOMPARE(done.size(), 1);
+    QVERIFY(done.takeFirst().last().toString().contains("canceled"));
+    QVERIFY(item.matches(path));
+    QVERIFY(downloads.active().isEmpty());
+    QFile replaced(path);
+    QVERIFY(replaced.open(QIODevice::WriteOnly));
+    QCOMPARE(replaced.write("corrupt content"), data.size());
+    QVERIFY(replaced.flush());
+    QVERIFY(replaced.setFileTime(QDateTime::currentDateTimeUtc().addDays(-1), QFile::FileModificationTime));
+    replaced.close();
+    QVERIFY(!item.matches(path));
+    QVERIFY(!downloads.cached(item));
+    QVERIFY(!ic::ResourceDownloads::find("../private.json"));
+}
 
 void CoreTests::developmentScriptUsesActiveSources()
 {

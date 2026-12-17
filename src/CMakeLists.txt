@@ -28,6 +28,7 @@ add_library(superday_core STATIC
     ai/OllamaClient.cpp
     ai/ChatGptAuth.cpp
     example/ExampleInterview.cpp
+    example/ResourceDownloads.cpp
 )
 
 target_include_directories(superday_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

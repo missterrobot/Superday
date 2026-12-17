@@ -72,7 +72,12 @@ ColumnLayout {
         }
         Note {
             visible: !root.eligible
-            text: !root.linked ? "Link a tracked application to save interview speech." : "Select Zoom only to save speech from the call."
+            text: !root.linked ? "Unlinked notes are saved locally without encryption. Link an interview to save speech."
+                               : "Select Zoom only to save speech from the call."
+        }
+        Note {
+            visible: root.linked && !backend.tracker.view.unlocked
+            text: "Linked interviews need unlocked storage. Clear the link above to start without it."
         }
         RowLayout {
             visible: root.mode===2

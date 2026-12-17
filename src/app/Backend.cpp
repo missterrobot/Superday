@@ -178,7 +178,9 @@ QJsonObject liveQuestionDecisionSchema()
 Backend::Backend(QObject *parent)
     : QObject(parent)
     , db_(std::make_unique<Database>(appDataDirectory() + QStringLiteral("/interview-copilot.sqlite")))
+    , downloads_(http_, appDataDirectory() + QStringLiteral("/downloads"))
 {
+    connect(&downloads_, &ResourceDownloads::finished, this, &Backend::resourceFinished);
     QString credError;
     ai_.setApiKey(CredentialStore::load(&credError));
     audio_ = createAudioCapture(this);
@@ -329,7 +331,7 @@ Backend::Backend(QObject *parent)
     if (!db_->isOpen())
         setStatus(db_->errorString());
     else if (profiles().isEmpty())
-        setStatus(QStringLiteral("Create a candidate profile to begin."));
+        setStatus(QStringLiteral("Ready for a live session. A candidate profile is optional."));
     else
         restoreWorkspace();
     tracker_.initialize();
@@ -604,14 +606,16 @@ bool Backend::canGenerate() const
     return profileId_ > 0 && resumeId_ > 0 && jobId_ > 0;
 }
 
-bool Backend::canPractice() const
+bool Backend::transcriptionConfigured() const
 {
-    return preparationId_ > 0;
+    if (preference("ai.transcription", "whisper") == "openai")
+        return ai_.hasApiKey();
+    return QFileInfo(preference("whisper.modelPath")).isFile();
 }
 
 bool Backend::canStartSession() const
 {
-    return preparationId_ > 0 || libraryQuestionCount_ > 0;
+    return db_ && db_->isOpen();
 }
 
 QVariantMap Backend::currentResume() const
@@ -2471,21 +2475,18 @@ void Backend::startSessionImpl(bool acknowledge, bool development, int mode, con
         setStatus(QStringLiteral("Could not save the previous call notes. Check available disk space and try again."));
         return;
     }
-    reloadQuestions();
-    const qint64 sessionPrep = preparationId_ > 0 ? preparationId_ : libraryPreparationId_;
-    if (sessionPrep == 0 || (retriever_.size() == 0 && talkRetriever_.size() == 0)) {
-        const QString who = profileName().isEmpty() ? QStringLiteral("The selected profile") : profileName();
-        setStatus(preparationNotice_.isEmpty()
-                      ? who + QStringLiteral(" has no prepared questions. Generate preparation before a live session.")
-                      : who + QStringLiteral(": ") + preparationNotice_);
+    if (!canStartSession()) {
+        setStatus(QStringLiteral("Could not open the local session database."));
         return;
     }
+    reloadQuestions();
     if (!history_->validate(mode, mic, confirmed))
         return;
     const bool retain = mode > 0 && !development;
     if (!tracker_.prepareStart(development))
         return;
-    sessionId_ = db_->startSession(sessionPrep, retain, development, profileId_, jobId_);
+    // The shared bank supplies answers independently of the candidate's preparation.
+    sessionId_ = db_->startSession(preparationId_, retain, development, profileId_, jobId_);
     if (!sessionId_) {
         setStatus(QStringLiteral("Could not create a live session."));
         return;
@@ -2496,7 +2497,6 @@ void Backend::startSessionImpl(bool acknowledge, bool development, int mode, con
         return;
     }
     history_->prioritizeLive(true);
-    // A bank-only session can have a preparation belonging to a different profile.
     callProfile_ = profileId_;
     callJob_ = jobId_;
     liveMaterials_ = interviewMaterials();
@@ -2749,6 +2749,64 @@ void Backend::setPreference(const QString &key, const QString &value)
     emit settingsChanged();
 }
 
+QVariantList Backend::resourceOffers() const
+{
+    const auto sources = questionBankPaths();
+    QVariantList offers;
+    for (const auto &item : ResourceDownloads::catalog()) {
+        const bool cached = downloads_.cached(item);
+        const bool installed = item.questions == 0 ? cached
+            : std::any_of(sources.cbegin(), sources.cend(), [&](const QString &path) {
+                return item.matches(path);
+            });
+        offers.append(QVariantMap{{"file", item.file}, {"title", item.title}, {"questions", item.questions},
+                                  {"bytes", item.bytes}, {"cached", cached}, {"installed", installed}});
+    }
+    return offers;
+}
+
+void Backend::installResource(const QString &file)
+{
+    const auto *item = ResourceDownloads::find(file);
+    if (!item || !downloads_.active().isEmpty())
+        return;
+    if (item->matches(downloads_.path(*item))) {
+        resourceFinished(file, {});
+        return;
+    }
+    resourceMessage_.clear();
+    emit resourcesChanged();
+    downloads_.fetch(*item);
+}
+
+void Backend::resourceFinished(const QString &file, const QString &error)
+{
+    const auto *item = ResourceDownloads::find(file);
+    if (!item)
+        return;
+    if (!error.isEmpty()) {
+        resourceMessage_ = error;
+    } else if (!item->questions) {
+        resourceMessage_ = "Example recording ready. Play it from Live session.";
+    } else if (sessionOpen() || practiceListening_ || development_.playing() || examplePlayback_ != "stopped") {
+        resourceMessage_ = "Download saved. Add this bank after the session or playback ends.";
+    } else {
+        auto paths = questionBankPaths();
+        // Give revised answers priority over the unmodified bundled starter only.
+        static const Resource starter{"QA.json", {}, 26, 60706,
+            "17bdd98af7ea6ab49345b7199de52ca752ecb09fa7debc2bf1a56eb461acf538"};
+        if (std::none_of(paths.cbegin(), paths.cend(), [&](const QString &path) { return item->matches(path); })) {
+            const auto before = std::find_if(paths.begin(), paths.end(), [](const QString &path) {
+                return starter.matches(path);
+            });
+            paths.insert(before, downloads_.path(*item));
+        }
+        importQuestionBank(paths);
+        resourceMessage_ = status();
+    }
+    emit resourcesChanged();
+}
+
 QStringList Backend::questionBankPaths() const
 {
     const auto saved = QJsonDocument::fromJson(preference(QStringLiteral("library.jsonPaths")).toUtf8());
@@ -2922,6 +2980,8 @@ void Backend::importQuestionBank(const QStringList &paths)
     }
     reloadQuestions();
     emit dataChanged();
+    resourceMessage_.clear();
+    emit resourcesChanged();
     setStatus(paths.isEmpty() ? QStringLiteral("Question bank sources removed.")
         : QStringLiteral("Question bank updated. %1 questions across %2 sources.").arg(kept.size()).arg(paths.size()));
 }

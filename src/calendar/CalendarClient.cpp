@@ -1,4 +1,5 @@
 #include "calendar/CalendarClient.h"
+#include "calendar/EventLinks.h"
 #include "calendar/ThankYou.h"
 #include <QCryptographicHash>
 #include <QJsonArray>
@@ -22,6 +23,7 @@ const QString sendScope = "https://www.googleapis.com/auth/gmail.send";
 const QString eventsUrl = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
 const QString dates = "id,status,start(date,dateTime,timeZone),end(date,dateTime,timeZone),recurringEventId,"
                       "originalStartTime(date,dateTime,timeZone)";
+const QString sourceFields = ",summary,htmlLink,source(url),eventType,organizer(email,self)";
 QString randomString()
 {
     QByteArray raw(32, Qt::Uninitialized);
@@ -53,13 +55,11 @@ qint64 stamp(const QJsonObject &item)
                          QDateTime::TransitionResolution::Reject);
     return zone.isValid() && date.isValid() ? date.toSecsSinceEpoch() : 0;
 }
-QUrl detail(const QVariantMap &link, bool people)
+QUrl detail(const QVariantMap &link, const QString &extra = {})
 {
     QUrl u(eventsUrl + "/" + QString::fromLatin1(QUrl::toPercentEncoding(link["id"].toString())));
     QUrlQuery q;
-    q.addQueryItem("fields", dates + (people ? ",summary,attendees(displayName,email,self,resource,responseStatus),"
-                                               "organizer(displayName,email,self)"
-                                             : ""));
+    q.addQueryItem("fields", dates + extra);
     u.setQuery(q);
     return u;
 }
@@ -360,9 +360,9 @@ void CalendarClient::exchange(const QString &code, const std::function<void()> &
                         {
                             access_.clear();
                             expires_ = 0;
-                            fail(http == 200
-                                     ? "Select the previously connected Google account. To change accounts, "
-                                       "disconnect first."
+                            fail(http == 200 && !subject().isEmpty() && !sub.isEmpty() && subject() != sub
+                                     ? "Select the same Google account to reconnect. For another address, "
+                                       "choose Add Google account in Settings → Google."
                                      : "Google could not verify your identity. Check sign-in and retry.",
                                  http == 401);
                             return;
@@ -502,7 +502,7 @@ void CalendarClient::listPage(const QString &page)
                                         {"maxResults", "250"},
                                         {"timeMin", from_.toString(Qt::ISODate)},
                                         {"timeMax", until_.toString(Qt::ISODate)},
-                                        {"fields", "nextPageToken,items(summary," + dates + ")"}};
+                                        {"fields", "nextPageToken,items(summary,htmlLink," + dates + ")"}};
     if (!page.isEmpty())
         args.append({"pageToken", page});
     request(QUrl::fromEncoded(eventsUrl.toUtf8() + "?" + form(args)), {},
@@ -522,6 +522,7 @@ void CalendarClient::listPage(const QString &page)
                         continue;
                     eventIds_.insert(e["id"].toString());
                     e.remove("people");
+                    e["calendar"] = EventLinks::calendar(v.toObject()["htmlLink"].toString());
                     entries_.append(e);
                 }
                 const auto next = data["nextPageToken"].toString();
@@ -540,7 +541,8 @@ void CalendarClient::select(const QVariantMap &entry)
     withToken(
         [this, entry]
         {
-            request(detail(entry, true), {},
+            request(detail(entry, ",summary,htmlLink,source(url),eventType,organizer(displayName,email,self),"
+                                  "attendees(displayName,email,self,resource,responseStatus)"), {},
                     [this, entry](int code, const QJsonObject &data)
                     {
                         auto e = event(data, email());
@@ -550,9 +552,31 @@ void CalendarClient::select(const QVariantMap &entry)
                                  code == 401);
                             return;
                         }
+                        e["web"] = EventLinks::describe(data, email());
                         emit selected(e);
                     });
         });
+}
+void CalendarClient::loadSource(const QVariantMap &link)
+{
+    cancel();
+    if (!connected() || link["subject"] != subject() || !safeId(link["id"].toString()))
+    {
+        fail("In Settings → Google, select the account used to link this event.");
+        return;
+    }
+    withToken([this, link] {
+        request(detail(link, sourceFields), {}, [this, link](int code, const QJsonObject &data) {
+            const auto e = event(data, email());
+            if (code != 200 || !sameOccurrence(link, e) || e["cancelled"].toBool())
+            {
+                fail(code == 401 ? "Reconnect Google Calendar to open this event."
+                                 : "Could not verify this event on Google Calendar.", code == 401);
+                return;
+            }
+            emit sourceReady(EventLinks::describe(data, email()));
+        });
+    });
 }
 void CalendarClient::refresh(const QVariantList &links)
 {
@@ -576,7 +600,7 @@ void CalendarClient::checkNext()
         return;
     }
     const auto link = entries_.takeFirst().toMap();
-    request(detail(link, false), {},
+    request(detail(link), {},
             [this, link](int code, const QJsonObject &data)
             {
                 if (code == 401)

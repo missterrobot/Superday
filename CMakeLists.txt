@@ -17,6 +17,9 @@ endif()
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Sql Network WebSockets Concurrent Test)
 find_package(ZLIB REQUIRED)
+if(WIN32)
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+endif()
 qt_policy(SET QTP0001 NEW)
 qt_policy(SET QTP0004 NEW)
 

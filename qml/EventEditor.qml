@@ -23,6 +23,8 @@ Dialog {
     property bool logged: false
     readonly property bool past: original.id || !at ? logged : at < Date.now()/1000
     property bool expanded: false
+    property bool linkEmail: false
+    property bool shareSource: false
     property bool deleting: false
     property bool google: false
     property bool signingIn: false
@@ -39,6 +41,13 @@ Dialog {
     signal saved(double at)
     signal privacyRequested()
 
+    function editEmailLink() {
+        linkEmail = true
+        Qt.callLater(function() {
+            emailLink.forceActiveFocus()
+            scroll.contentY = Math.max(0, Math.min(emailLink.parent.y - 8, scroll.contentHeight - scroll.height))
+        })
+    }
     function show(item, wasPast) {
         original = item
         profile = backend.profileId
@@ -56,6 +65,8 @@ Dialog {
         timeField.text = Qt.formatTime(d, "h:mm AP")
         duration.text = String(item.minutes || 45)
         notes.text = item.notes || ""
+        emailLink.text = item.emailLink || ""
+        linkEmail = !!emailLink.text
         attendees = (item.people || []).map(p=>({name:p.name,email:p.email,role:p.role}))
         if (!attendees.length) attendees = [{}]
         expanded = !!item.id && (!!notes.text || interview)
@@ -107,7 +118,7 @@ Dialog {
             applicationId:original.id && interview ? context : roles.visible ? roles.selectedId : 0,
             firm:roles.visible ? roles.newFirm : {}, minutes:Number(duration.text),
             round:round.text, status:past && interview ? "Completed" : "Scheduled",
-            notes:notes.text, people:interview ? people() : []})
+            notes:notes.text, emailLink:emailLink.text.trim(), people:interview ? people() : []})
         if (!id) { problem=backend.status; return }
         if (send) signingIn=false
         close()
@@ -121,7 +132,7 @@ Dialog {
     }
     onClosed: {
         if (signingIn && service.busy) service.cancel()
-        original={}; attendees=[]; notes.text=""; eventName.text=""
+        original={}; attendees=[]; notes.text=""; eventName.text=""; emailLink.text=""
     }
     Connections {
         target: backend
@@ -167,6 +178,7 @@ Dialog {
                 id: form
                 width: scroll.width-(scroll.height<implicitHeight ? 14 : 0)
                 spacing: 11
+                EventLinks { entry: editor.original; showing: editor.visible && !editor.shareSource }
                 RowLayout {
                     visible: !editor.original.id
                     Layout.fillWidth: true
@@ -241,6 +253,24 @@ Dialog {
                 }
                 Copy { visible: editor.reminder; text: "Superday alerts you while open and catches up when you return." + (editor.wantPost ? " Google adds a popup at the start and keeps those 15 minutes free." : "") }
                 Copy { visible: editor.past && editor.interview; text: "A past call uses its end time. This won’t schedule thank-you reminders." }
+                Action {
+                    visible: !editor.linkEmail
+                    text: "+  Link original email"
+                    quiet: true
+                    textColor: Theme.accent
+                    onClicked: editor.editEmailLink()
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: editor.linkEmail
+                    Field {
+                        id: emailLink
+                        objectName: "eventEmailLink"
+                        placeholderText: "Paste the URL of an open Gmail message"
+                        maximumLength: 4096
+                    }
+                    Action { text: "Clear link"; quiet: true; onClicked: { emailLink.text=""; editor.linkEmail=false } }
+                }
                 Action {
                     text: (editor.expanded ? "−  " : "+  ") + (editor.interview ? "Interviewers and private notes" : "Private notes")
                     quiet: true; textColor: Theme.accent

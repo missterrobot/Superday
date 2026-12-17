@@ -22,14 +22,19 @@ class TrackerStore
     static bool migrate(QSqlDatabase db, QString &error);
     static bool migrateCalendar(QSqlDatabase db, QString &error);
     static bool migratePlanner(QSqlDatabase db, QString &error);
+    static bool migrateGoogleAccounts(QSqlDatabase db, QString &error);
     // Positive keys are interviews. Negative keys identify independent calendar entries.
     qint64 saveItem(qint64 profile, const QVariantMap &data);
     void removeItem(qint64 profile, qint64 key);
     void completeItem(qint64 profile, qint64 key, bool done);
     QVariantMap preparePost(qint64 profile, qint64 key, const QString &subject);
+    QVariantMap eventReference(qint64 profile, qint64 key) const;
     void confirmPost(qint64 profile, qint64 key, const QString &subject, const QVariantMap &event);
-    QString calendarSlot(qint64 profile, bool create = false);
-    void removeCalendarSlot(qint64 profile);
+    QString calendarSlot(qint64 profile) const;
+    QStringList calendarSlots(qint64 profile) const;
+    void addCalendarSlot(qint64 profile, const QString &slot);
+    void selectCalendarSlot(qint64 profile, const QString &slot);
+    void removeCalendarSlot(qint64 profile, const QString &slot);
     QVariantList calendarLinks(qint64 profile, bool scheduledOnly = false) const;
     qint64 linkCalendar(qint64 profile, qint64 app, qint64 meeting, const QString &subject, const QVariantMap &event,
                          const QString &round, const QVariantList &contacts, const QVariantMap &firm = {});

@@ -1,4 +1,5 @@
 #include "persistence/TrackerStore.h"
+#include "calendar/EventLinks.h"
 #include <QJsonDocument>
 #include <QSqlError>
 #include <QUuid>
@@ -100,6 +101,7 @@ QVariantList TrackerStore::plannerItems(qint64 profile) const
         entry["locked"] = !doc.isObject();
         entry["title"] = doc.isObject() ? doc.object()["title"].toString() : QString("Private event");
         entry["notes"] = doc.object()["notes"].toString();
+        entry["emailLink"] = doc.object()["emailLink"].toString();
         v = entry;
     }
     return items;
@@ -118,10 +120,11 @@ qint64 TrackerStore::saveItem(qint64 profile, const QVariantMap &data)
     check(vault.unlocked(), "Unlock storage to save this event.");
     transaction([&] {
         qint64 app = 0;
+        QJsonObject content;
         if (key) {
             const auto old = one("SELECT payload FROM planner_items WHERE id=? AND profile_id=?", {-key, profile});
-            check(!vault.read(old["payload"].toByteArray(), purpose(profile, key)).isEmpty(),
-                  "Could not open this item for editing.");
+            content = QJsonDocument::fromJson(vault.read(old["payload"].toByteArray(), purpose(profile, key))).object();
+            check(!content.isEmpty(), "Could not open this item for editing.");
         }
         if (kind == "Networking") {
             app = data["applicationId"].toLongLong();
@@ -133,8 +136,14 @@ qint64 TrackerStore::saveItem(qint64 profile, const QVariantMap &data)
         if (!key)
             key = -query("INSERT INTO planner_items(profile_id,kind,at,minutes,payload) VALUES(?,?,?,?,X'')",
                          {profile, kind, at, minutes}).lastInsertId().toLongLong();
-        const auto body = QJsonDocument(QJsonObject{{"title", title}, {"notes", data["notes"].toString()}})
-                              .toJson(QJsonDocument::Compact);
+        if (data.contains("emailLink")) {
+            const auto link = data["emailLink"].toString().trimmed();
+            check(link.isEmpty() || !EventLinks::message(link).isEmpty(), "Paste a link to an open Gmail message.");
+            content["emailLink"] = link;
+        }
+        content["title"] = title;
+        content["notes"] = data["notes"].toString();
+        const auto body = QJsonDocument(content).toJson(QJsonDocument::Compact);
         const auto sealed = vault.seal(body, purpose(profile, key));
         check(!sealed.isEmpty(), "Could not encrypt this event.");
         query("UPDATE planner_items SET app_id=?,kind=?,at=?,minutes=?,payload=? WHERE id=? AND profile_id=?",
@@ -155,6 +164,22 @@ void TrackerStore::completeItem(qint64 profile, qint64 key, bool done)
 
 // Reserve a stable Google ID *before* the POST. A retry after a timeout, crash
 // or cancelled live-session transition must not create a second Google event.
+QVariantMap TrackerStore::eventReference(qint64 profile, qint64 key) const
+{
+    check(vault.unlocked() && key && profile, "Unlock storage to open this event.");
+    if (key > 0) {
+        const auto row = one("SELECT c.payload FROM calendar_links c JOIN interviews i ON i.id=c.interview_id "
+                             "JOIN applications a ON a.id=i.app_id WHERE c.profile_id=? AND a.profile_id=? AND i.id=?",
+                             {profile, profile, key});
+        return calendarLink(profile, key, row["payload"].toByteArray());
+    }
+    const auto row = one("SELECT c.payload FROM calendar_posts c JOIN planner_items p ON p.id=c.item_id "
+                         "WHERE p.profile_id=? AND p.id=? AND c.sent=1", {profile, -key});
+    const auto json = QJsonDocument::fromJson(vault.read(row["payload"].toByteArray(), "post/" + purpose(profile, key)));
+    check(json.isObject(), "Could not verify the Google Calendar reference.");
+    return json.toVariant().toMap();
+}
+
 QVariantMap TrackerStore::preparePost(qint64 profile, qint64 key, const QString &subject)
 {
     QVariantMap draft;

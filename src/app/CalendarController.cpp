@@ -1,5 +1,6 @@
 #include "app/CalendarController.h"
 #include "app/Backend.h"
+#include "calendar/EventLinks.h"
 #include "calendar/ThankYou.h"
 #include "platform/common/InterviewKey.h"
 #include <QDesktopServices>
@@ -7,6 +8,7 @@
 #include <QJsonDocument>
 #include <QStandardPaths>
 #include <QUuid>
+#include <utility>
 namespace ic
 {
 CalendarController::CalendarController(Backend *owner) : QObject(owner), b(owner) {}
@@ -17,19 +19,45 @@ TrackerStore &CalendarController::store()
 void CalendarController::initialize()
 {
     connect(&b->tracker_, &OpportunityTracker::changed, this, &CalendarController::workspace);
-    connect(&client_, &CalendarClient::browserRequested, this,
-            [this](const QUrl &url)
-            {
-                if (!QDesktopServices::openUrl(url))
-                {
-                    client_.cancel();
-                    setState("Could not open Google in the system browser.");
-                }
-            });
+    const auto openBrowser = [this](const QUrl &url) {
+        if (!QDesktopServices::openUrl(url)) {
+            client_.cancel();
+            linking_.cancel();
+            setState("Could not open Google in the system browser.");
+        }
+    };
+    connect(&client_, &CalendarClient::browserRequested, this, openBrowser);
+    connect(&linking_, &CalendarClient::browserRequested, this, openBrowser);
+    connect(&linking_, &CalendarClient::failed, this, [this](const QString &reason, bool) {
+        setState(reason + (client_.connected() ? " Your active account is unchanged." : ""));
+    });
+    connect(&linking_, &CalendarClient::authenticated, this, [this](QJsonObject account) {
+        linking_.restore({});
+        if (!usable() || operation_ != "add")
+            return;
+        for (const auto &saved : std::as_const(accounts_)) {
+            if (saved.credentials["sub"] == account["sub"]) {
+                setState("That Google account is already linked. Select it and use Reconnect to update access.");
+                return;
+            }
+        }
+        const auto slot = "google-calendar-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        saveAccount(slot, account);
+        activate(slot);
+    });
     connect(&client_, &CalendarClient::failed, this,
             [this](const QString &s, bool reconnect)
             {
                 reconnect_ |= reconnect;
+                if (accounts_.contains(slot_))
+                    accounts_[slot_].reconnect = reconnect_;
+                if (operation_ == "source" || operation_ == "launch")
+                {
+                    source_["error"] = s;
+                    sourceRef_.clear();
+                    if (operation_ == "launch")
+                        b->setStatus(s);
+                }
                 // Only preflight failures use this signal. Once submitted, mailResult
                 // distinguishes a definitive rejection from an uncertain outcome.
                 if (sending_)
@@ -49,7 +77,7 @@ void CalendarController::initialize()
     connect(&client_, &CalendarClient::authenticated, this,
             [this](const QJsonObject &account)
             {
-                saveAccount(account);
+                saveAccount(slot_, account);
                 if (operation_ == "login")
                 {
                     setState(canSend() ? "Gmail sending enabled. Review each message before sending."
@@ -92,6 +120,35 @@ void CalendarController::initialize()
                 emit resultsChanged();
                 setState("Check the date and select only the interviewers you want to save.");
             });
+    connect(&client_, &CalendarClient::sourceReady, this, [this](QVariantMap web) {
+        const auto key = source_.value("key").toLongLong();
+        const bool launch = operation_ == "launch";
+        if (!key || (!launch && operation_ != "source"))
+            return;
+        try {
+            // A link can be removed or replaced while Google is responding.
+            const auto current = store().eventReference(profile_, key);
+            if (!usable() || current["subject"] != client_.subject()
+                || !CalendarClient::sameOccurrence(sourceRef_, current))
+                throw TrackerError{"Reopen this event to check the current link."};
+            web["key"] = key;
+            if (web["calendar"].toUrl().isEmpty())
+                web["error"] = "Google did not provide a Calendar link.";
+            source_ = web;
+        } catch (const TrackerError &e) {
+            source_ = {{"key",key}, {"error",e.message}};
+        }
+        sourceRef_.clear();
+        const auto issue = source_.value("error").toString();
+        if (launch) {
+            if (issue.isEmpty())
+                openCalendar(source_["calendar"].toString());
+            source_.clear();
+        }
+        if (launch && !issue.isEmpty())
+            b->setStatus(issue);
+        setState(issue);
+    });
     connect(&client_, &CalendarClient::revoked, this,
             [this]
             {
@@ -132,6 +189,8 @@ void CalendarController::setState(const QString &message, const QString &activit
 }
 void CalendarController::clearResults()
 {
+    source_.clear();
+    sourceRef_.clear();
     events_.clear();
     selection_.clear();
     emit resultsChanged();
@@ -147,6 +206,7 @@ void CalendarController::cancel()
         b->setStatus("Saved locally. Google confirmation interrupted. Check Calendar before retrying.");
     posting_ = 0;
     client_.cancel();
+    linking_.restore({});
     clearResults();
     setState({});
     if (interrupted)
@@ -158,7 +218,7 @@ void CalendarController::cancel()
 }
 void CalendarController::beforeLive()
 {
-    if (busy() || !review_.isEmpty() || !events_.isEmpty() || !selection_.isEmpty())
+    if (busy() || !review_.isEmpty() || !events_.isEmpty() || !selection_.isEmpty() || !source_.isEmpty())
         cancel();
 }
 bool CalendarController::usable() const
@@ -177,7 +237,7 @@ void CalendarController::workspace()
     {
         profile_ = profile;
         client_.restore({});
-        credentials_ = {};
+        accounts_.clear();
         slot_.clear();
         reconnect_ = false;
         warning_.clear();
@@ -186,20 +246,21 @@ void CalendarController::workspace()
         {
             try
             {
-                slot_ = store().calendarSlot(profile);
-                if (!slot_.isEmpty())
+                const auto selected = store().calendarSlot(profile);
+                for (const auto &slot : store().calendarSlots(profile))
                 {
-                    auto saved = QJsonDocument::fromJson(readInterviewKey(slot_)).object();
-                    if (saved.value("profile").toString() == QString::number(profile))
-                    {
-                        credentials_ = saved;
-                        client_.restore(saved);
-                    }
-                    if (!client_.connected())
-                        warning_ = "Could not unlock the saved Google connection. Unlock your keyring and reopen "
-                                   "Superday, or disconnect locally.";
-                    else
-                        autoCheck_ = true;
+                    auto saved = QJsonDocument::fromJson(readInterviewKey(slot)).object();
+                    if (saved["profile"].toString() != QString::number(profile) || saved["sub"].toString().isEmpty()
+                        || saved["refresh_token"].toString().isEmpty() || saved["email"].toString().isEmpty())
+                        saved = {};
+                    accounts_.insert(slot, Account{saved, true});
+                }
+                if (accounts_.contains(selected)) {
+                    slot_ = selected;
+                    client_.restore(accounts_.value(slot_).credentials);
+                    autoCheck_ = client_.connected();
+                    if (!autoCheck_)
+                        warning_ = "Unlock your system keyring and reopen Superday to restore the active Google account.";
                 }
             }
             catch (const TrackerError &)
@@ -213,81 +274,161 @@ void CalendarController::workspace()
     {
         autoCheck_ = false;
         QTimer::singleShot(0, this,
-                           [this, profile]
+                           [this, profile, slot = slot_]
                            {
-                               if (usable() && profile == profile_ && !busy() && review_.isEmpty() && selection_.isEmpty() &&
-                                   events_.isEmpty())
+                               if (usable() && profile == profile_ && slot == slot_ && !busy() &&
+                                   review_.isEmpty() && selection_.isEmpty() && events_.isEmpty())
                                    refresh();
                            });
     }
 }
-void CalendarController::saveAccount(const QJsonObject &account)
+QVariantList CalendarController::accounts() const
 {
-    credentials_ = account;
-    credentials_["profile"] = QString::number(profile_);
+    QVariantList result;
+    for (auto it = accounts_.cbegin(); it != accounts_.cend(); ++it) {
+        const auto &a = it.value();
+        const QVariantMap row{{"id", it.key()}, {"email", a.credentials["email"].toString()},
+                              {"active", it.key() == slot_}, {"stored", a.stored && !a.unsaved},
+                              {"reconnect", a.reconnect}, {"write", a.credentials["calendarWrite"].toBool()},
+                              {"send", a.credentials["gmailSend"].toBool()}};
+        if (it.key() == slot_)
+            result.prepend(row);
+        else
+            result.append(row);
+    }
+    return result;
+}
+
+void CalendarController::saveAccount(const QString &id, const QJsonObject &account)
+{
+    auto data = account;
+    data["profile"] = QString::number(profile_);
     reconnect_ = false;
-    warning_.clear();
-    const bool firstConnection = slot_.isEmpty();
-    try
-    {
-        slot_ = store().calendarSlot(profile_, true);
-        if (storeInterviewKey(slot_, QJsonDocument(credentials_).toJson(QJsonDocument::Compact)))
-            return;
-        if (firstConnection)
-        {
-            // Keep only the controller's session copy. Don't leave a broken connection on restart.
-            removeInterviewKey(slot_);
-            store().removeCalendarSlot(profile_);
-            slot_.clear();
+    bool stored = accounts_.value(id).stored;
+    bool written = storeInterviewKey(id, QJsonDocument(data).toJson(QJsonDocument::Compact));
+    if (written && !stored) {
+        try {
+            store().addCalendarSlot(profile_, id);
+            stored = true;
+        } catch (const TrackerError &) {
+            written = false;
         }
     }
-    catch (const TrackerError &)
-    {
-    }
-    warning_ = "Google sign-in could not be saved to the system keyring. Reconnect after closing Superday.";
+    // Clear the keyring adapter's session fallback for a new, unregistered key.
+    // The controller retains its own temporary copy until the profile changes.
+    if (!stored)
+        removeInterviewKey(id);
+    accounts_[id] = Account{data, stored, false, !written};
+    warning_ = written ? QString() : "Could not save this sign-in. Unlock your keyring and reconnect.";
 }
+
+void CalendarController::activate(QString slot)
+{
+    const auto account = accounts_.value(slot);
+    discardMailReview();
+    clearResults();
+    slot_ = slot;
+    client_.restore(account.credentials);
+    reconnect_ = account.reconnect;
+    warning_ = account.unsaved ? "This sign-in is temporary. Unlock your keyring and reconnect to save it." : QString();
+    autoCheck_ = client_.connected() && !reconnect_;
+    setState(reconnect_ ? "Reconnect this Google account to continue." : "Active Google account updated.");
+    workspace();
+}
+
+void CalendarController::useAccount(const QString &id)
+{
+    if (!usable() || busy() || id == slot_ || !accounts_.contains(id))
+        return;
+    const auto account = accounts_.value(id);
+    if (account.credentials.isEmpty()) {
+        setState("Unlock your system keyring and reopen Superday to use this account.");
+        return;
+    }
+    try {
+        if (account.stored)
+            store().selectCalendarSlot(profile_, id);
+        activate(id);
+    } catch (const TrackerError &e) {
+        setState(e.message);
+    }
+}
+
+bool CalendarController::forgetSlot(qint64 profile, const QString &slot)
+{
+    if (!removeInterviewKey(slot)) {
+        setState("Could not remove the saved Google sign-in. Unlock your keyring and retry.");
+        return false;
+    }
+    store().removeCalendarSlot(profile, slot);
+    return true;
+}
+
 bool CalendarController::forgetProfile(qint64 profile)
 {
-    try
-    {
-        const auto id = store().calendarSlot(profile);
-        if (!id.isEmpty() && !removeInterviewKey(id))
-        {
-            setState("The system keyring could not remove this Google connection. Unlock it and try again.");
-            return false;
+    try {
+        auto registered = store().calendarSlots(profile);
+        // Keep the current identity consistent if another key cannot be deleted.
+        if (profile == profile_ && registered.removeOne(slot_))
+            registered.append(slot_);
+        for (const auto &id : std::as_const(registered)) {
+            if (!forgetSlot(profile, id))
+                return false;
+            if (profile == profile_)
+                accounts_.remove(id);
         }
-        store().removeCalendarSlot(profile);
-    }
-    catch (const TrackerError &e)
-    {
+    } catch (const TrackerError &e) {
         setState(e.message);
         return false;
     }
-    if (profile == profile_)
-    {
+    if (profile == profile_) {
         cancel();
         client_.restore({});
-        credentials_ = {};
+        accounts_.clear();
         slot_.clear();
         warning_.clear();
         reconnect_ = autoCheck_ = false;
-        setState("Disconnected. Interview details are still saved locally.");
+        setState({});
     }
     return true;
 }
-void CalendarController::disconnectCalendar(bool revoke)
+
+void CalendarController::removeAccount(const QString &id, bool revoke)
 {
-    if (busy() || !usable())
+    if (busy() || !usable() || !accounts_.contains(id))
         return;
-    clearResults();
-    if (!revoke)
-    {
-        forgetProfile(profile_);
+    if (revoke) {
+        if (id != slot_ || !client_.connected())
+            return;
+        discardMailReview();
+        clearResults();
+        setState("Revoking Google access…", "revoke");
+        client_.revoke();
         return;
     }
-    setState("Revoking Google access…", "revoke");
-    client_.revoke();
+    try {
+        if (accounts_.value(id).stored && !forgetSlot(profile_, id))
+            return;
+    } catch (const TrackerError &e) {
+        setState(e.message);
+        return;
+    }
+    accounts_.remove(id);
+    if (id == slot_) {
+        cancel();
+        client_.restore({});
+        slot_.clear();
+        warning_.clear();
+        reconnect_ = autoCheck_ = false;
+    }
+    setState("Disconnected. Local interviews and other Google accounts are unchanged.");
 }
+
+void CalendarController::disconnectCalendar(bool revoke)
+{
+    removeAccount(slot_, revoke);
+}
+
 void CalendarController::signIn(bool write, bool gmail)
 {
     if (!usable() || busy())
@@ -297,14 +438,50 @@ void CalendarController::signIn(bool write, bool gmail)
     if (client_.connected())
     {
         setState("Complete sign-in in your browser.", "login");
-        client_.authorize(credentials_, write, gmail);
+        client_.authorize(accounts_.value(slot_).credentials, write, gmail);
         return;
     }
     if (saved())
     {
-        setState("Unlock or disconnect the previous Google account first.");
+        setState("Unlock your system keyring to reconnect, or add a different account in Settings → Google.");
         return;
     }
+    if (!accounts_.isEmpty()) {
+        setState("Choose a linked account in Settings → Google first.");
+        return;
+    }
+    pickClient(write, gmail);
+}
+
+void CalendarController::addAccount(bool chooseClient)
+{
+    if (!usable() || busy())
+        return;
+    discardMailReview();
+    clearResults();
+    if (!chooseClient) {
+        auto config = accounts_.value(slot_).credentials;
+        for (const auto &a : std::as_const(accounts_)) {
+            if (!config.isEmpty())
+                break;
+            config = a.credentials;
+        }
+        if (!config.isEmpty()) {
+            startAdding(config, false, false);
+            return;
+        }
+    }
+    pickClient(false, false);
+}
+
+void CalendarController::startAdding(const QJsonObject &config, bool write, bool gmail)
+{
+    setState("Choose a Google account in your browser and review the permissions.", "add");
+    linking_.authorize({{"client_id", config["client_id"]}, {"client_secret", config["client_secret"]}}, write, gmail);
+}
+
+void CalendarController::pickClient(bool write, bool gmail)
+{
     const int serial = ++serial_;
     setState("Select the Google Desktop app JSON file.", "picker");
     pickLocalFiles(this,
@@ -333,8 +510,7 @@ void CalendarController::signIn(bool write, bool gmail)
                            setState("Select a Google OAuth client JSON downloaded for a Desktop app.");
                            return;
                        }
-                       setState("Complete Google sign-in in your browser.", "login");
-                       client_.authorize(cfg, write, gmail);
+                       startAdding(cfg, write, gmail);
                    });
 }
 QVariantMap CalendarController::reviewMail(qint64 id, const QString &to, const QString &subject, const QString &body)
@@ -478,6 +654,64 @@ void CalendarController::select(int index)
     setState("Checking event and interviewers…", "select");
     client_.select(events_[index].toMap());
 }
+void CalendarController::inspectEvent(qint64 key, bool launch)
+{
+    if (!key || !usable() || busy())
+        return;
+    source_ = {{"key",key}};
+    if (!ready()) {
+        source_["error"] = status_;
+        emit changed();
+        b->setStatus(status_);
+        return;
+    }
+    try {
+        sourceRef_ = store().eventReference(profile_, key);
+    } catch (const TrackerError &e) {
+        source_["error"] = e.message;
+        b->setStatus(e.message);
+        setState(e.message);
+        return;
+    }
+    setState("Checking Google Calendar…", launch ? "launch" : "source");
+    client_.loadSource(sourceRef_);
+}
+
+void CalendarController::closeSource(qint64 key)
+{
+    if (!key || operation_ == "launch" || source_.value("key").toLongLong() != key)
+        return;
+    if (operation_ == "source") {
+        client_.cancel();
+        setState({});
+    }
+    source_.clear();
+    sourceRef_.clear();
+    emit changed();
+}
+
+void CalendarController::openWeb(const QUrl &url)
+{
+    if (!usable() || !store().vault.unlocked())
+        return;
+    if (url.isEmpty() || !QDesktopServices::openUrl(url))
+        b->setStatus("Could not open this link in the system browser.");
+    else
+        b->setStatus("Opened in the system browser.");
+}
+void CalendarController::openCalendar(const QString &url)
+{
+    openWeb(EventLinks::calendar(url));
+}
+void CalendarController::openEmail(const QString &url)
+{
+    openWeb(EventLinks::message(url));
+}
+void CalendarController::searchGmail(const QString &title)
+{
+    openWeb(EventLinks::search(title, email()));
+}
+
 void CalendarController::refresh()
 {
     if (!ready())
@@ -533,6 +767,8 @@ bool CalendarController::resolve(qint64 meeting, const QString &action, const QS
     try
     {
         store().resolveCalendar(profile_, app_, meeting, client_.subject(), action, revision);
+        if (action == "unlink")
+            closeSource(meeting);
         if (action == "cancel" && b->tracker_.nextMeeting_ == meeting)
             b->tracker_.nextMeeting_ = 0;
         b->tracker_.refresh();

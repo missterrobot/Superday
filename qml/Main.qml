@@ -130,9 +130,10 @@ ApplicationWindow {
         { label: "Talk Track", page: "talk" },
         { label: "Question Bank", page: "library" }
     ]
-    readonly property var settingsTabs: ["Routing", "ChatGPT", "Ollama", "Transcription", "Question bank", "API & privacy", "Diagnostics", "Development"]
+    readonly property var settingsTabs: ["Routing", "ChatGPT", "Ollama", "Transcription", "Question bank", "API & privacy", "Google", "Diagnostics", "Development"]
     readonly property var pages: ["dashboard", "profile", "jobs", "preparation", "talk", "library", "live",
-                                  "routing", "chatgpt", "ollama", "transcription", "matching", "privacy", "diagnostics", "development"]
+                                  "routing", "chatgpt", "ollama", "transcription", "matching", "privacy", "google", "diagnostics", "development"]
+    readonly property int diagnosticsIndex: settingsTabs.indexOf("Diagnostics")
     readonly property string section: backend.page === "live" ? "live"
         : backend.page === "settings" || backend.page === "diagnostics" ? "settings"
         : backend.page === "talk" || backend.page === "library" ? "talk" : "dashboard"
@@ -143,7 +144,7 @@ ApplicationWindow {
     function switchSection(page) {
         if (page === "dashboard" && dashboardHost.item && dashboardHost.item.toCalendar)
             dashboardHost.item.toCalendar()
-        if (page === "settings" && settingsIndex === 6)
+        if (page === "settings" && settingsIndex === diagnosticsIndex)
             backend.page = "diagnostics"
         else
             backend.page = page
@@ -151,7 +152,7 @@ ApplicationWindow {
 
     function switchSetting(index) {
         settingsIndex = index
-        backend.page = index === 6 ? "diagnostics" : "settings"
+        backend.page = index === diagnosticsIndex ? "diagnostics" : "settings"
     }
 
     onVisiblePageChanged: {
@@ -165,7 +166,7 @@ ApplicationWindow {
         target: backend
         function onPageChanged() {
             if (backend.page === "diagnostics")
-                window.settingsIndex = 6
+                window.settingsIndex = window.diagnosticsIndex
         }
     }
 
@@ -337,6 +338,7 @@ ApplicationWindow {
                 Component {
                     id: trackedDashboard
                     OpportunityDashboard {
+                        onGoogleSettingsRequested: window.switchSetting(window.settingsTabs.indexOf("Google"))
                         onAddRole: jobDialog.open()
                         onEditRole: jobDialog.editSelected()
                         onDeleteRequested: function(id, roundName, sessionCount) {
@@ -355,7 +357,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             highlighted: true
                             Label {
-                                text: backend.preparationId ? "Ready for your interview" : "Prepare for your next interview"
+                                text: backend.sessionOpen ? "Session in progress" : "Start a live session"
                                 textFormat: Text.PlainText
                                 font.pixelSize: Theme.fontTitle
                                 font.weight: Font.DemiBold
@@ -363,11 +365,7 @@ ApplicationWindow {
                                 wrapMode: Text.Wrap
                             }
                             Label {
-                                text: !backend.profileId ? "Create a candidate profile to get started."
-                                      : !backend.resumeId ? "Add a resume to ground your answers in your experience."
-                                      : !backend.jobId ? "Choose the role you’re preparing for."
-                                      : backend.preparationId ? "Your workspace is ready. Review your answers or open a live session."
-                                      : "Start a Talk Track for this candidate and role."
+                                text: "You can start without a profile or resume. Add them later for personalized answers and interview tracking."
                                 color: Theme.muted
                                 font.pixelSize: Theme.fontBody
                                 Layout.fillWidth: true
@@ -377,21 +375,15 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 spacing: 10
                                 AppButton {
-                                    text: !backend.profileId ? "Create profile" : !backend.resumeId ? "Upload resume"
-                                          : !backend.jobId ? "Choose opportunity" : !backend.preparationId ? "Open Talk Track"
-                                          : backend.sessionOpen ? "Return to session" : "Set up live session"
+                                    text: backend.sessionOpen ? "Return to session" : "Open live session"
                                     prominent: true
-                                    onClicked: {
-                                        if (!backend.profileId) createDialog.open()
-                                        else if (!backend.resumeId) backend.chooseResumeFile()
-                                        else if (!backend.jobId) backend.page = "jobs"
-                                        else if (!backend.preparationId) backend.page = "talk"
-                                        else backend.page = "live"
-                                    }
+                                    onClicked: backend.page = "live"
                                 }
+                                AppButton { text: "Create profile"; onClicked: createDialog.open() }
+                                AppButton { text: "Get question banks"; onClicked: window.switchSetting(4) }
                                 AppButton {
                                     text: "Load example interview"
-                                    visible: !backend.preparationId
+                                    visible: !backend.sessionOpen
                                     onClicked: backend.loadExampleInterview()
                                 }
                             }
@@ -993,13 +985,29 @@ ApplicationWindow {
                             title: "Capture"
                             Layout.fillWidth: true
                             Label {
-                                text: (backend.profileName || "No candidate") + " · "
-                                      + (backend.canStartSession ? (backend.preparationId > 0 ? "Preparation is ready." : "Question bank is ready.") : backend.preparationNotice)
-                                color: backend.canStartSession ? Theme.good : Theme.danger
+                                text: !backend.canStartSession ? "Local session database unavailable."
+                                      : (backend.profileName || "Guest") + " · "
+                                        + (backend.searchableQuestionCount > 0
+                                           ? backend.searchableQuestionCount + " saved questions available"
+                                           : "No saved questions. A connected AI provider can answer live.")
+                                color: backend.canStartSession ? Theme.text : Theme.danger
                                 font.pixelSize: Theme.fontBody
                                 font.bold: true
+                                textFormat: Text.PlainText
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
+                            }
+                            RowLayout {
+                                visible: !backend.transcriptionConfigured
+                                Layout.fillWidth: true
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: "You can open a session and take notes. Set up transcription to hear questions."
+                                    color: Theme.warn
+                                    wrapMode: Text.WordWrap
+                                    font.pixelSize: Theme.fontBody
+                                }
+                                AppButton { text: "Set up transcription"; onClicked: window.switchSetting(3) }
                             }
                             Label {
                                 text: "Audio output"
@@ -1031,8 +1039,13 @@ ApplicationWindow {
                                 }
                             }
                             Label {
-                                text: backend.waitingForZoom ? "Waiting for Zoom audio"
-                                    : backend.speechDetected ? "Speech detected" : backend.sessionOpen ? "Listening" : "Ready to test audio"
+                                text: backend.sessionOpen && backend.sessionState === "error" ? "Check audio or transcription settings"
+                                    : backend.waitingForZoom ? "Waiting for Zoom audio"
+                                    : backend.speechDetected ? "Speech detected"
+                                    : !backend.sessionOpen ? "Ready to test audio"
+                                    : backend.paused ? "Paused"
+                                    : !backend.transcriptionConfigured ? "Session open · Transcription unavailable"
+                                    : backend.sessionState === "connecting" ? "Connecting…" : "Listening"
                                 color: backend.speechDetected ? Theme.good : Theme.muted
                                 font.pixelSize: Theme.fontBody
                             }
@@ -1054,14 +1067,15 @@ ApplicationWindow {
                                 spacing: 8
                                 AppButton {
                                     visible: !backend.history.active
-                                    mark: backend.examplePlayback === "playing" ? "pause" : "play"
-                                    text: backend.examplePlayback === "playing" ? "Pause example WAV" : "Play example WAV"
-                                    onClicked: backend.toggleExampleWav()
+                                    mark: !backend.exampleRecording ? "" : backend.examplePlayback === "playing" ? "pause" : "play"
+                                    text: !backend.exampleRecording ? "Get example WAV"
+                                        : backend.examplePlayback === "playing" ? "Pause example WAV" : "Play example WAV"
+                                    onClicked: backend.exampleRecording ? backend.toggleExampleWav() : window.switchSetting(4)
                                 }
                                 AppButton {
                                     text: backend.sessionOpen ? "Stop session" : "Start session"
                                     prominent: !backend.sessionOpen
-                                    enabled: backend.sessionOpen || recording.ready
+                                    enabled: backend.sessionOpen || (backend.canStartSession && recording.ready)
                                     onClicked: backend.sessionOpen ? backend.stopSession() : recording.start()
                                 }
                                 AppButton { visible: backend.sessionOpen; text: "Show notes"; onClicked: backend.showNotes() }
@@ -1424,6 +1438,71 @@ ApplicationWindow {
                     PageFrame {
                         title: "Question bank"
                         GlassCard {
+                            title: "Downloads"
+                            Layout.fillWidth: true
+                            Label {
+                                text: "Download from Superday on GitHub. Banks are added automatically and stay available offline."
+                                color: Theme.muted
+                                font.pixelSize: Theme.fontBody
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
+                            Repeater {
+                                model: backend.resourceOffers
+                                delegate: RowLayout {
+                                    id: offer
+                                    required property var modelData
+                                    readonly property bool busy: backend.downloads.active === modelData.file
+                                    Layout.fillWidth: true
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+                                        Label {
+                                            text: offer.modelData.title
+                                            color: Theme.text
+                                            font.pixelSize: Theme.fontBody
+                                            font.weight: Font.DemiBold
+                                            Layout.fillWidth: true
+                                            wrapMode: Text.WordWrap
+                                        }
+                                        Label {
+                                            text: offer.modelData.questions
+                                                ? offer.modelData.questions + " questions · " + Math.round(offer.modelData.bytes / 1000) + " KB"
+                                                : "WAV · " + (offer.modelData.bytes / 1000000).toFixed(1) + " MB · Play in Live session"
+                                            color: Theme.muted
+                                            font.pixelSize: Theme.fontSmall
+                                            Layout.fillWidth: true
+                                            wrapMode: Text.WordWrap
+                                        }
+                                    }
+                                    Label {
+                                        visible: offer.modelData.installed
+                                        text: offer.modelData.questions ? "Added" : "Ready"
+                                        color: Theme.good
+                                        font.pixelSize: Theme.fontBody
+                                    }
+                                    AppButton {
+                                        visible: !offer.modelData.installed
+                                        text: offer.busy ? "Cancel · " + Math.floor(100 * backend.downloads.progress) + "%"
+                                            : offer.modelData.cached ? "Add bank" : "Download"
+                                        enabled: offer.busy || (!backend.downloads.active && (!offer.modelData.questions
+                                            || (!backend.sessionOpen && !backend.development.playing && backend.examplePlayback === "stopped")))
+                                        onClicked: offer.busy ? backend.downloads.cancel() : backend.installResource(offer.modelData.file)
+                                    }
+                                }
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                visible: text.length > 0
+                                text: backend.resourceMessage || (backend.sessionOpen || backend.development.playing || backend.examplePlayback !== "stopped"
+                                    ? "Finish your session or playback to add a bank." : "")
+                                textFormat: Text.PlainText
+                                wrapMode: Text.WordWrap
+                                font.pixelSize: Theme.fontSmall
+                                color: window.problemColor(text)
+                            }
+                        }
+                        GlassCard {
                             title: "Question bank sources"
                             Layout.fillWidth: true
                             Label {
@@ -1641,6 +1720,10 @@ ApplicationWindow {
             }
 
             PageHost {
+                sourceComponent: Component { GoogleSettings { onCreateProfile: createDialog.open() } }
+            }
+
+            PageHost {
                 sourceComponent: Component {
                     PageFrame {
                         title: "Diagnostics"
@@ -1651,7 +1734,7 @@ ApplicationWindow {
                             DiagRow { label: "Layer shell"; value: backend.layerShellAvailable ? "Likely available" : "Not attached" }
                             DiagRow { label: "Session"; value: backend.sessionState; valueColor: window.stateColor(backend.sessionState) }
                             DiagRow { label: "Workspace"; value: "Profile " + backend.profileId + " · Resume " + backend.resumeId + " · Job " + backend.jobId + " · Preparation " + backend.preparationId }
-                            DiagRow { label: "Example recording"; value: backend.exampleRecordingPath() || "Not found beside the application" }
+                            DiagRow { label: "Example recording"; value: backend.exampleRecording || "Available in Settings → Question bank" }
                             DiagRow { label: "Recorded estimate"; value: "$" + backend.estimatedSpend.toFixed(4) }
                         }
                         GlassCard {
@@ -1816,9 +1899,12 @@ ApplicationWindow {
                 text: "Create"
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
                 onClicked: {
+                    const returnToGoogle = window.visiblePage === "google"
                     if (backend.createProfile(newProfileName.text)) {
                         newProfileName.text = ""
                         createDialog.close()
+                        if (returnToGoogle)
+                            window.switchSetting(window.settingsTabs.indexOf("Google"))
                     }
                 }
             }

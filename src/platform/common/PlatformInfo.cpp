@@ -11,6 +11,7 @@
 #include <utility>
 
 #if defined(Q_OS_WIN)
+#include <QTimer>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -216,11 +217,31 @@ void ic::notifyInterviewReminder()
     QDBusConnection::sessionBus().asyncCall(msg);
 #elif defined(Q_OS_WIN)
     static HWND tray = nullptr;
-    static bool added = false;
-    if (!tray)
+    static QTimer *dismiss = nullptr;
+    if (!tray) {
         tray = CreateWindowExW(0, L"STATIC", L"Superday", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+    }
     if (!tray)
         return;
+    if (!dismiss) {
+        dismiss = new QTimer(qApp);
+        dismiss->setSingleShot(true);
+        const auto removeIcon = [] {
+            NOTIFYICONDATAW icon{};
+            icon.cbSize = sizeof(icon);
+            icon.hWnd = tray;
+            icon.uID = 1;
+            Shell_NotifyIconW(NIM_DELETE, &icon);
+        };
+        QObject::connect(dismiss, &QTimer::timeout, qApp, removeIcon);
+        QObject::connect(qApp, &QCoreApplication::aboutToQuit, qApp, [removeIcon] {
+            dismiss->stop();
+            removeIcon();
+            DestroyWindow(tray);
+            tray = nullptr;
+            dismiss = nullptr;
+        });
+    }
     NOTIFYICONDATAW icon{};
     icon.cbSize = sizeof(icon);
     icon.hWnd = tray;
@@ -231,7 +252,7 @@ void ic::notifyInterviewReminder()
     wcsncpy(icon.szTip, L"Superday", 63);
     wcsncpy(icon.szInfoTitle, L"Reminder due", 63);
     wcsncpy(icon.szInfo, L"Open your dashboard to review it.", 255);
-    Shell_NotifyIconW(added ? NIM_MODIFY : NIM_ADD, &icon);
-    added = true;
+    if ((dismiss->isActive() && Shell_NotifyIconW(NIM_MODIFY, &icon)) || Shell_NotifyIconW(NIM_ADD, &icon))
+        dismiss->start(15000);
 #endif
 }

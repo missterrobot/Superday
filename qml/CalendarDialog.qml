@@ -17,6 +17,7 @@ Dialog {
     readonly property var current: backend.tracker.view.current || ({})
     readonly property var choice: service.selection
     readonly property bool linked: !!service.email
+    readonly property bool needsSelection: !linked && service.accounts.length > 0
     readonly property bool unlocked: !!backend.tracker.view.unlocked
     readonly property bool canBrowse: linked && unlocked && !service.busy && !service.reconnect
     readonly property bool isPast: !!choice.end && choice.end <= Date.now()/1000
@@ -26,6 +27,7 @@ Dialog {
     property bool manage: false
     property bool confirming: false
     signal privacyRequested()
+    signal googleSettingsRequested()
     signal scheduled(double at)
     function stamp(seconds) {
         return seconds ? Qt.formatDateTime(new Date(seconds * 1000),"ddd, MMM d, yyyy   h:mm ap t") : ""
@@ -95,9 +97,14 @@ Dialog {
                 spacing: 6
                 Heading { font.pixelSize: 21; text: panel.choice.id ? "Confirm interview" : "Google Calendar" }
                 Copy {
-                    text: [backend.profileName, panel.service.email, panel.service.canCreate ? "Calendar read + create" : "Calendar read-only", panel.service.canSend ? "Gmail send" : ""].filter(Boolean).join("    ·    ")
+                    text: [backend.profileName, panel.service.email, !panel.linked ? "" : panel.service.canCreate ? "Calendar read + create" : "Calendar read-only", panel.service.canSend ? "Gmail send" : ""].filter(Boolean).join("    ·    ")
                     color: panel.linked ? Theme.good : Theme.muted
                 }
+            }
+            Action {
+                text: "Google settings"
+                enabled: !panel.service.busy
+                onClicked: { panel.close(); panel.googleSettingsRequested() }
             }
             Action { text: "Close"; onClicked: panel.close() }
         }
@@ -115,13 +122,13 @@ Dialog {
                 id: setup
                 width: parent.width - 16
                 spacing: 16
-                Heading { text: panel.linked ? "Connection settings" : "Connect your personal Google account" }
+                Heading { text: panel.linked ? "Connection settings" : panel.needsSelection ? "Choose an account in Google settings" : "Connect your Google account" }
                 Copy { text: panel.service.canCreate ? "Event creation enabled. Superday adds only events you choose to your primary calendar. Local edits and deletions stay local."
                     : "The standard connection reads your primary calendar. To add events, enable creation below." }
                 Copy { text: "Google’s creation permission allows reading, creating, changing and deleting events on calendars you own. Superday only reads and creates events. It never invites guests or reads Gmail." }
                 Copy { text: "Choose which interviews and contacts to save. Other events stay in memory while you browse. Calendar data is excluded from AI prompts." }
                 ColumnLayout {
-                    visible: !panel.linked && !panel.service.saved
+                    visible: !panel.linked && !panel.needsSelection
                     Layout.fillWidth: true
                     spacing: 10
                     Heading { text: "One-time setup" }
@@ -147,7 +154,7 @@ Dialog {
                 Copy { text:panel.service.canSend ? "Sending is enabled. Superday only sends after you review the email and click Send via Gmail."
                     : "Optional Gmail send-only access lets you send a reviewed thank-you without giving Superday inbox access. Drafts stay local. Enable the Gmail API in your existing Google project first." }
                 Flow {
-                    visible: !panel.service.canSend && !panel.confirming
+                    visible: !panel.needsSelection && !panel.service.canSend && !panel.confirming
                     Layout.fillWidth:true; spacing:8; enabled:!panel.service.busy
                     Action { text:"Gmail API  ↗"; onClicked:Qt.openUrlExternally("https://console.cloud.google.com/apis/library/gmail.googleapis.com") }
                     Action { text:"Enable Gmail"; onClicked:panel.service.signIn(panel.service.canCreate,true) }
@@ -183,7 +190,7 @@ Dialog {
                 }
                 Copy {
                     visible: panel.confirming
-                    text: "Disconnecting removes this profile’s saved Calendar and Gmail sign-in. Linked interviews stay on this device. Revoking also removes this app’s Google access for the account on other devices."
+                    text: "Disconnecting removes only the active Google account from this profile. Linked interviews stay on this device. Revoking also removes this app’s Google access for that account on other devices."
                 }
                 Flow {
                     visible: panel.confirming

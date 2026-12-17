@@ -360,9 +360,9 @@ void CalendarClient::exchange(const QString &code, const std::function<void()> &
                         {
                             access_.clear();
                             expires_ = 0;
-                            fail(http == 200
-                                     ? "Select the previously connected Google account. To change accounts, "
-                                       "disconnect first."
+                            fail(http == 200 && !subject().isEmpty() && !sub.isEmpty() && subject() != sub
+                                     ? "Select the same Google account to reconnect. For another address, "
+                                       "choose Add Google account in Settings → Google."
                                      : "Google could not verify your identity. Check sign-in and retry.",
                                  http == 401);
                             return;
@@ -562,7 +562,7 @@ void CalendarClient::loadSource(const QVariantMap &link)
     cancel();
     if (!connected() || link["subject"] != subject() || !safeId(link["id"].toString()))
     {
-        fail("Connect the Google account used to link this event.");
+        fail("In Settings → Google, select the account used to link this event.");
         return;
     }
     withToken([this, link] {

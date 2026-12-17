@@ -29,6 +29,7 @@ Flickable {
     property double now: Date.now()/1000
     signal addRole()
     signal editRole()
+    signal googleSettingsRequested()
     signal deleteRequested(double id, string roundName, int sessionCount)
     contentWidth: width
     contentHeight: body.implicitHeight + 60
@@ -778,7 +779,15 @@ Flickable {
         onSaved: at => root.revealSaved(at)
         onPrivacyRequested: dialogs.privacy()
     }
-    CalendarDialog { id: calendarPanel; onPrivacyRequested: dialogs.privacy(); onScheduled: at => root.revealSaved(at) }
+    CalendarDialog {
+        id: calendarPanel
+        onPrivacyRequested: dialogs.privacy()
+        onScheduled: at => root.revealSaved(at)
+        onGoogleSettingsRequested: {
+            detail.close()
+            root.googleSettingsRequested()
+        }
+    }
     DebriefDialog { id: recap; onShowSource: (session,segment) => transcript.show(session,segment) }
     TranscriptDialog { id: transcript }
     TrackerDialogs { id: dialogs; dashboard: root }

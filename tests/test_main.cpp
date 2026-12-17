@@ -48,6 +48,7 @@ private slots:
     void retrievalAndApproval();
     void stabilizerHysteresis();
     void calendarSignIn();
+    void googleAccounts();
     void thankYouMessages();
     void gmailSend();
     void gmailReceipts();
@@ -1744,9 +1745,91 @@ void CoreTests::calendarSignIn()
     send(q,q.queryItemValue("state"));
     QTRY_COMPARE(authorized.size(),3);
     QVERIFY(client.canCreate() && client.canSend());
+    auto second = fixture::identity();
+    second["sub"] = "second-id";
+    second["email"] = "second@example.org";
+    client.authorize(config);
+    q = QUrlQuery(browser.takeFirst().first().toUrl());
+    network.queue(token);
+    network.queue(second);
+    send(q, q.queryItemValue("state"));
+    QTRY_COMPARE(failed.size(), 4);
+    QCOMPARE(authorized.size(), 3);
+    QCOMPARE(client.email(), "sample@example.org");
+    QVERIFY(client.canCreate() && client.canSend());
+
+    ic::CalendarClient linking(&network);
+    QSignalSpy chooser(&linking, &ic::CalendarClient::browserRequested);
+    QSignalSpy added(&linking, &ic::CalendarClient::authenticated);
+    linking.authorize(config);
+    QCOMPARE(chooser.size(), 1);
+    q = QUrlQuery(chooser.first().first().toUrl());
+    QCOMPARE(q.queryItemValue("prompt", QUrl::FullyDecoded), "select_account consent");
+    QCOMPARE(q.queryItemValue("scope", QUrl::FullyDecoded),
+             "openid email https://www.googleapis.com/auth/calendar.events.owned.readonly");
+    network.queue(fixture::token());
+    network.queue(second);
+    send(q, q.queryItemValue("state"));
+    QTRY_COMPARE(added.size(), 1);
+    QCOMPARE(linking.email(), "second@example.org");
+    QVERIFY(!linking.canCreate() && !linking.canSend());
+    QCOMPARE(client.subject(), "example-id");
     client.authorize(config);
     client.cancel();
     QVERIFY(!client.email().isEmpty());
+}
+
+void CoreTests::googleAccounts()
+{
+    QTemporaryDir folder;
+    const auto path = folder.filePath("accounts.sqlite");
+    const QString legacy = "google-calendar-bb35cba2-3165-459c-805e-ce2051d7c350";
+    const QString second = "google-calendar-1a1b834d-e9a2-4a89-9202-bc68a049eca2";
+    qint64 profile, other;
+    {
+        ic::Database db(path);
+        profile = db.createProfile("Candidate");
+        other = db.createProfile("Another candidate");
+        // Simulate the single saved keyring reference of an existing v8 installation.
+        QSqlQuery q(db.sql());
+        QVERIFY(q.exec("DROP TABLE google_accounts"));
+        QVERIFY(q.exec("DELETE FROM schema_migrations WHERE version=9"));
+        q.prepare("INSERT INTO calendar_connections(profile_id,slot) VALUES(?,?)");
+        q.addBindValue(profile);
+        q.addBindValue(legacy);
+        QVERIFY(q.exec());
+    }
+    {
+        ic::Database db(path);
+        ic::TrackerStore store(db);
+        QCOMPARE(store.calendarSlots(profile), QStringList{legacy});
+        QCOMPARE(store.calendarSlot(profile), legacy);
+        QVERIFY_EXCEPTION_THROWN(store.addCalendarSlot(profile, "invalid"), ic::TrackerError);
+        store.addCalendarSlot(profile, second);
+        QCOMPARE(store.calendarSlot(profile), second);
+        QCOMPARE(store.calendarSlots(profile), QStringList({legacy, second}));
+        QVERIFY(store.calendarSlots(other).isEmpty());
+        QVERIFY_EXCEPTION_THROWN(store.selectCalendarSlot(other, second), ic::TrackerError);
+        QVERIFY_EXCEPTION_THROWN(store.removeCalendarSlot(other, legacy), ic::TrackerError);
+        QVERIFY_EXCEPTION_THROWN(store.addCalendarSlot(other, second), ic::TrackerError);
+        QVERIFY(store.calendarSlot(other).isEmpty());
+        store.selectCalendarSlot(profile, legacy);
+    }
+    {
+        ic::Database db(path);
+        ic::TrackerStore store(db);
+        QCOMPARE(store.calendarSlot(profile), legacy);
+        store.removeCalendarSlot(profile, second);
+        QCOMPARE(store.calendarSlot(profile), legacy);
+        store.addCalendarSlot(profile, second);
+        store.removeCalendarSlot(profile, second);
+        QVERIFY(store.calendarSlot(profile).isEmpty());
+        QCOMPARE(store.calendarSlots(profile), QStringList{legacy});
+        store.selectCalendarSlot(profile, legacy);
+        QVERIFY(db.deleteProfile(profile));
+        QVERIFY(store.calendarSlots(profile).isEmpty());
+        QVERIFY(store.calendarSlot(profile).isEmpty());
+    }
 }
 void CoreTests::thankYouMessages()
 {
@@ -2372,11 +2455,6 @@ void CoreTests::calendarStorage()
         const auto job = db.insertJob({}, "Sample", "Role", {}, {}, {}, "Job", {});
         app = store.track(profile, job);
         QCOMPARE(store.calendarSlot(profile), QString());
-        auto slot = store.calendarSlot(profile, true);
-        QVERIFY(!slot.isEmpty());
-        QCOMPARE(store.calendarSlot(profile), slot);
-        store.removeCalendarSlot(profile);
-        QVERIFY(store.calendarSlot(profile).isEmpty());
         QVERIFY_EXCEPTION_THROWN(store.linkCalendar(profile, app, 0, sub, e, "Round", {}), ic::TrackerError);
         QVERIFY(store.vault.usePassphrase("sample recovery phrase"));
         meeting = store.linkCalendar(profile, app, 0, sub, e, "Case", {1});

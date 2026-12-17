@@ -23,6 +23,11 @@ QString nonce()
 {
     return QUuid::createUuid().toString(QUuid::WithoutBraces);
 }
+void validateCalendarSlot(const QString &slot)
+{
+    const auto prefix = QStringLiteral("google-calendar-");
+    ensure(slot.startsWith(prefix) && !QUuid(slot.mid(prefix.size())).isNull());
+}
 QByteArray fingerprint(const QString &subject, const QString &id)
 {
     return QCryptographicHash::hash((subject + "/primary/" + id).toUtf8(), QCryptographicHash::Sha256);
@@ -57,21 +62,64 @@ bool TrackerStore::migrateCalendar(QSqlDatabase db, QString &error)
     db.rollback();
     return false;
 }
-QString TrackerStore::calendarSlot(qint64 profile, bool create)
+bool TrackerStore::migrateGoogleAccounts(QSqlDatabase db, QString &error)
 {
-    if (create)
-        query("INSERT OR IGNORE INTO calendar_connections(profile_id,slot) VALUES(?,?)",
-              {profile, "google-calendar-" + nonce()});
+    // The existing table still identifies the active account. Copy only opaque
+    // keyring references, so upgrades never need to read or rewrite credentials.
+    if (!db.transaction()) {
+        error = db.lastError().text();
+        return false;
+    }
+    QSqlQuery q(db);
+    if (q.exec("CREATE TABLE google_accounts(slot TEXT PRIMARY KEY NOT NULL, profile_id INTEGER NOT NULL "
+               "REFERENCES candidate_profiles(id) ON DELETE CASCADE)") &&
+        q.exec("INSERT INTO google_accounts(profile_id,slot) SELECT profile_id,slot FROM calendar_connections") &&
+        q.exec("INSERT INTO schema_migrations(version,applied_at) VALUES(9,datetime('now'))") && db.commit())
+        return true;
+    error = q.lastError().isValid() ? q.lastError().text() : db.lastError().text();
+    db.rollback();
+    return false;
+}
+QString TrackerStore::calendarSlot(qint64 profile) const
+{
     auto q = query("SELECT slot FROM calendar_connections WHERE profile_id=?", {profile});
     if (!q.next())
         return {};
     auto id = q.value(0).toString();
-    ensure(id.startsWith("google-calendar-") && !QUuid(id.mid(16)).isNull());
+    validateCalendarSlot(id);
     return id;
 }
-void TrackerStore::removeCalendarSlot(qint64 profile)
+QStringList TrackerStore::calendarSlots(qint64 profile) const
 {
-    query("DELETE FROM calendar_connections WHERE profile_id=?", {profile});
+    auto q = query("SELECT slot FROM google_accounts WHERE profile_id=? ORDER BY rowid", {profile});
+    QStringList result;
+    while (q.next()) {
+        const auto slot = q.value(0).toString();
+        validateCalendarSlot(slot);
+        result.append(slot);
+    }
+    return result;
+}
+void TrackerStore::addCalendarSlot(qint64 profile, const QString &slot)
+{
+    validateCalendarSlot(slot);
+    transaction([&] {
+        query("INSERT INTO google_accounts(profile_id,slot) VALUES(?,?)", {profile, slot});
+        selectCalendarSlot(profile, slot);
+    });
+}
+void TrackerStore::selectCalendarSlot(qint64 profile, const QString &slot)
+{
+    ensure(query("INSERT INTO calendar_connections(profile_id,slot) SELECT profile_id,slot FROM google_accounts "
+                 "WHERE profile_id=? AND slot=? ON CONFLICT(profile_id) DO UPDATE SET slot=excluded.slot",
+                 {profile, slot}).numRowsAffected() == 1, "This Google account is unavailable for this profile.");
+}
+void TrackerStore::removeCalendarSlot(qint64 profile, const QString &slot)
+{
+    transaction([&] {
+        query("DELETE FROM calendar_connections WHERE profile_id=? AND slot=?", {profile, slot});
+        ensure(query("DELETE FROM google_accounts WHERE profile_id=? AND slot=?", {profile, slot}).numRowsAffected() == 1);
+    });
 }
 QVariantMap TrackerStore::calendarLink(qint64 profile, qint64 meeting, const QByteArray &payload) const
 {

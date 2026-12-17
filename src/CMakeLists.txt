@@ -153,6 +153,7 @@ set_source_files_properties(../qml/EventLinks.qml PROPERTIES QT_RESOURCE_ALIAS E
 set_source_files_properties(../qml/TrackerDialogs.qml PROPERTIES QT_RESOURCE_ALIAS TrackerDialogs.qml)
 set_source_files_properties(../qml/TranscriptCapture.qml PROPERTIES QT_RESOURCE_ALIAS TranscriptCapture.qml)
 set_source_files_properties(../qml/CalendarDialog.qml PROPERTIES QT_RESOURCE_ALIAS CalendarDialog.qml)
+set_source_files_properties(../qml/GoogleSettings.qml PROPERTIES QT_RESOURCE_ALIAS GoogleSettings.qml)
 set_source_files_properties(../qml/ThankYouDialog.qml PROPERTIES QT_RESOURCE_ALIAS ThankYouDialog.qml)
 set_source_files_properties(../qml/DebriefDialog.qml PROPERTIES QT_RESOURCE_ALIAS DebriefDialog.qml)
 set_source_files_properties(../qml/RoundBriefDialog.qml PROPERTIES QT_RESOURCE_ALIAS RoundBriefDialog.qml)
@@ -168,6 +169,7 @@ qt_add_qml_module(superday
         ../qml/EventEditor.qml
         ../qml/EventLinks.qml
         ../qml/CalendarDialog.qml
+        ../qml/GoogleSettings.qml
         ../qml/ThankYouDialog.qml
         ../qml/DebriefDialog.qml
         ../qml/RoundBriefDialog.qml

@@ -1,5 +1,6 @@
 #pragma once
 #include "calendar/CalendarClient.h"
+#include <QMap>
 
 namespace ic
 {
@@ -17,6 +18,8 @@ class CalendarController final : public QObject
     Q_PROPERTY(bool canSend READ canSend NOTIFY changed)
     Q_PROPERTY(qint64 sending READ sending NOTIFY changed)
     Q_PROPERTY(bool saved READ saved NOTIFY changed)
+    Q_PROPERTY(QVariantList accounts READ accounts NOTIFY changed)
+    Q_PROPERTY(bool canCancelLogin READ canCancelLogin NOTIFY changed)
     Q_PROPERTY(QVariantList events READ events NOTIFY resultsChanged)
     Q_PROPERTY(QVariantMap selection READ selection NOTIFY resultsChanged)
     Q_PROPERTY(QVariantMap eventSource READ eventSource NOTIFY changed)
@@ -33,7 +36,9 @@ class CalendarController final : public QObject
     bool canCreate() const { return client_.canCreate() && !reconnect_; }
     bool canSend() const { return client_.canSend() && !reconnect_; }
     qint64 sending() const { return sending_; }
-    bool saved() const { return !slot_.isEmpty(); }
+    bool saved() const { return accounts_.value(slot_).stored; }
+    QVariantList accounts() const;
+    bool canCancelLogin() const { return operation_ == "login" || operation_ == "add" || operation_ == "picker"; }
     QVariantList events() const { return events_; }
     QVariantMap selection() const { return selection_; }
     QVariantMap eventSource() const { return source_; }
@@ -43,6 +48,9 @@ class CalendarController final : public QObject
     Q_INVOKABLE void openEmail(const QString &url);
     Q_INVOKABLE void searchGmail(const QString &title);
     Q_INVOKABLE void signIn(bool write = false, bool gmail = false);
+    Q_INVOKABLE void addAccount(bool chooseClient = false);
+    Q_INVOKABLE void useAccount(const QString &id);
+    Q_INVOKABLE void removeAccount(const QString &id, bool revoke = false);
     Q_INVOKABLE QVariantMap reviewMail(qint64 id, const QString &to, const QString &subject, const QString &body);
     Q_INVOKABLE void discardMailReview();
     Q_INVOKABLE bool sendReviewed(const QString &attempt);
@@ -63,8 +71,16 @@ class CalendarController final : public QObject
 
   private:
     Backend *b;
-    CalendarClient client_;
-    QJsonObject credentials_;
+    // A second OAuth flow must never inherit the active account's identity,
+    // refresh token or grants. Only a verified login can change the selection.
+    CalendarClient client_, linking_;
+    struct Account {
+        QJsonObject credentials;
+        bool stored = false;
+        bool reconnect = false;
+        bool unsaved = false;
+    };
+    QMap<QString, Account> accounts_;
     qint64 profile_ = 0, app_ = 0, posting_ = 0;
     qint64 sending_ = 0;
     QVariantMap review_;
@@ -81,7 +97,11 @@ class CalendarController final : public QObject
     void workspace();
     void setState(const QString &message, const QString &activity = {});
     void clearResults();
-    void saveAccount(const QJsonObject &account);
+    void pickClient(bool write, bool gmail);
+    void startAdding(const QJsonObject &config, bool write, bool gmail);
+    void activate(QString slot);
+    bool forgetSlot(qint64 profile, const QString &slot);
+    void saveAccount(const QString &id, const QJsonObject &account);
     bool usable() const;
     bool ready();
 };

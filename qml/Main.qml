@@ -130,9 +130,10 @@ ApplicationWindow {
         { label: "Talk Track", page: "talk" },
         { label: "Question Bank", page: "library" }
     ]
-    readonly property var settingsTabs: ["Routing", "ChatGPT", "Ollama", "Transcription", "Question bank", "API & privacy", "Diagnostics", "Development"]
+    readonly property var settingsTabs: ["Routing", "ChatGPT", "Ollama", "Transcription", "Question bank", "API & privacy", "Google", "Diagnostics", "Development"]
     readonly property var pages: ["dashboard", "profile", "jobs", "preparation", "talk", "library", "live",
-                                  "routing", "chatgpt", "ollama", "transcription", "matching", "privacy", "diagnostics", "development"]
+                                  "routing", "chatgpt", "ollama", "transcription", "matching", "privacy", "google", "diagnostics", "development"]
+    readonly property int diagnosticsIndex: settingsTabs.indexOf("Diagnostics")
     readonly property string section: backend.page === "live" ? "live"
         : backend.page === "settings" || backend.page === "diagnostics" ? "settings"
         : backend.page === "talk" || backend.page === "library" ? "talk" : "dashboard"
@@ -143,7 +144,7 @@ ApplicationWindow {
     function switchSection(page) {
         if (page === "dashboard" && dashboardHost.item && dashboardHost.item.toCalendar)
             dashboardHost.item.toCalendar()
-        if (page === "settings" && settingsIndex === 6)
+        if (page === "settings" && settingsIndex === diagnosticsIndex)
             backend.page = "diagnostics"
         else
             backend.page = page
@@ -151,7 +152,7 @@ ApplicationWindow {
 
     function switchSetting(index) {
         settingsIndex = index
-        backend.page = index === 6 ? "diagnostics" : "settings"
+        backend.page = index === diagnosticsIndex ? "diagnostics" : "settings"
     }
 
     onVisiblePageChanged: {
@@ -165,7 +166,7 @@ ApplicationWindow {
         target: backend
         function onPageChanged() {
             if (backend.page === "diagnostics")
-                window.settingsIndex = 6
+                window.settingsIndex = window.diagnosticsIndex
         }
     }
 
@@ -337,6 +338,7 @@ ApplicationWindow {
                 Component {
                     id: trackedDashboard
                     OpportunityDashboard {
+                        onGoogleSettingsRequested: window.switchSetting(window.settingsTabs.indexOf("Google"))
                         onAddRole: jobDialog.open()
                         onEditRole: jobDialog.editSelected()
                         onDeleteRequested: function(id, roundName, sessionCount) {
@@ -1718,6 +1720,10 @@ ApplicationWindow {
             }
 
             PageHost {
+                sourceComponent: Component { GoogleSettings { onCreateProfile: createDialog.open() } }
+            }
+
+            PageHost {
                 sourceComponent: Component {
                     PageFrame {
                         title: "Diagnostics"
@@ -1893,9 +1899,12 @@ ApplicationWindow {
                 text: "Create"
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
                 onClicked: {
+                    const returnToGoogle = window.visiblePage === "google"
                     if (backend.createProfile(newProfileName.text)) {
                         newProfileName.text = ""
                         createDialog.close()
+                        if (returnToGoogle)
+                            window.switchSetting(window.settingsTabs.indexOf("Google"))
                     }
                 }
             }

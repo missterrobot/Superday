@@ -33,16 +33,33 @@
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
+    },
+    {
+      "name": "windows-msvc",
+      "displayName": "Windows MSVC and Qt 6",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/builds/windows-x64",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
     }
   ],
   "buildPresets": [
     { "name": "linux-userspace", "configurePreset": "linux-userspace" },
     { "name": "linux-userspace-cuda", "configurePreset": "linux-userspace-cuda" },
-    { "name": "linux-system", "configurePreset": "linux-system" }
+    { "name": "linux-system", "configurePreset": "linux-system" },
+    { "name": "windows-msvc", "configurePreset": "windows-msvc", "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" } }
   ],
   "testPresets": [
     { "name": "linux-userspace", "configurePreset": "linux-userspace", "output": { "outputOnFailure": true } },
     { "name": "linux-userspace-cuda", "configurePreset": "linux-userspace-cuda", "output": { "outputOnFailure": true } },
-    { "name": "linux-system", "configurePreset": "linux-system", "output": { "outputOnFailure": true } }
+    { "name": "linux-system", "configurePreset": "linux-system", "output": { "outputOnFailure": true } },
+    { "name": "windows-msvc", "configurePreset": "windows-msvc", "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }, "output": { "outputOnFailure": true } }
   ]
 }

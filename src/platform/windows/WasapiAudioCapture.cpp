@@ -22,6 +22,8 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QHash>
+#include <QMetaObject>
+#include <QSet>
 #include <QTimer>
 
 #include <atomic>
@@ -240,6 +242,7 @@ public:
         reclaimPlayback();
         if (pcm16.isEmpty())
             return;
+        reapPlayback();
         auto chunk = std::make_unique<PlaybackChunk>();
         chunk->data = pcm16;
         chunk->header.lpData = chunk->data.data();
@@ -273,6 +276,35 @@ public:
             waveOutPause(wave_);
         else
             waveOutRestart(wave_);
+    }
+
+    void finishLoopback(IStream *marshalled, HRESULT hr, unsigned generation, DWORD pid)
+    {
+        IAudioClient *client = nullptr;
+        if (marshalled) {
+            if (FAILED(CoGetInterfaceAndReleaseStream(marshalled, IID_PPV_ARGS(&client))))
+                client = nullptr;
+        }
+        if (generation != generation_ || !zoomOnly_ || pid != pendingPid_) {
+            if (client)
+                client->Release();
+            return;
+        }
+        activating_ = false;
+        if (FAILED(hr) || !client) {
+            apiFailed_ = true;
+            zoomPoll_.stop();
+            emit captureError(QStringLiteral("Could not capture Zoom's audio (%1). Other application audio was not included.")
+                                  .arg(QString::number(quint32(hr), 16)));
+            if (client)
+                client->Release();
+            return;
+        }
+        if (!takeClient(client, true))
+            return;
+        attachedPid_ = pid;
+        timer_->start();
+        emit captureState(QStringLiteral("listening"));
     }
 
 private:
@@ -798,6 +830,60 @@ private:
     HWAVEOUT wave_ = nullptr;
     std::vector<std::unique_ptr<PlaybackChunk>> playbackChunks_;
 };
+
+HRESULT EndpointNotifications::poke()
+{
+    const auto life = life_;
+    auto *owner = owner_;
+    if (!life || !owner)
+        return S_OK;
+    QMetaObject::invokeMethod(
+        owner, [life, owner] {
+            if (life->alive)
+                owner->refreshDevices();
+        },
+        Qt::QueuedConnection);
+    return S_OK;
+}
+
+STDMETHODIMP ActivationHandler::ActivateCompleted(IActivateAudioInterfaceAsyncOperation *operation)
+{
+    HRESULT activate = E_FAIL;
+    IUnknown *unknown = nullptr;
+    HRESULT hr = operation ? operation->GetActivateResult(&activate, &unknown) : E_FAIL;
+    if (SUCCEEDED(hr))
+        hr = activate;
+    IAudioClient *client = nullptr;
+    if (SUCCEEDED(hr) && unknown)
+        hr = unknown->QueryInterface(IID_PPV_ARGS(&client));
+    if (unknown)
+        unknown->Release();
+    IStream *marshalled = nullptr;
+    if (SUCCEEDED(hr) && client) {
+        hr = CoMarshalInterThreadInterfaceInStream(__uuidof(IAudioClient), client, &marshalled);
+        client->Release();
+    }
+    auto *app = QCoreApplication::instance();
+    const auto life = life_;
+    auto *owner = owner_;
+    if (!app || !life || !owner) {
+        releaseMarshalled(marshalled);
+        return S_OK;
+    }
+    const unsigned generation = generation_;
+    const DWORD pid = pid_;
+    const HRESULT result = hr;
+    QMetaObject::invokeMethod(
+        app, [life, owner, marshalled, result, generation, pid] {
+            if (!life->alive) {
+                releaseMarshalled(marshalled);
+                return;
+            }
+            owner->finishLoopback(marshalled, result, generation, pid);
+        },
+        Qt::QueuedConnection);
+    return S_OK;
+}
 
 }  // namespace
 

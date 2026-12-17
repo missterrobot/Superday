@@ -209,7 +209,36 @@ bool requestWindowBlur(QWindow *window, bool enabled, const QRect &area, int cor
 
 void ic::notifyInterviewReminder()
 {
-#if defined(IC_HAVE_KWIN_DBUS)
+#if defined(Q_OS_WIN)
+    HWND hwnd = nullptr;
+    if (auto *window = QGuiApplication::focusWindow())
+        hwnd = reinterpret_cast<HWND>(window->winId());
+    if (!hwnd) {
+        const auto windows = QGuiApplication::topLevelWindows();
+        if (!windows.isEmpty())
+            hwnd = reinterpret_cast<HWND>(windows.first()->winId());
+    }
+    if (!hwnd)
+        return;
+    NOTIFYICONDATAW icon{};
+    icon.cbSize = sizeof(icon);
+    icon.hWnd = hwnd;
+    icon.uID = 1;
+    icon.uFlags = NIF_INFO | NIF_ICON | NIF_TIP;
+    icon.dwInfoFlags = NIIF_INFO;
+    icon.hIcon = LoadIconW(nullptr, IDI_INFORMATION);
+    const auto title = QStringLiteral("Reminder due");
+    const auto body = QStringLiteral("Open your dashboard to review it.");
+    const auto tip = QStringLiteral("Superday");
+    title.toWCharArray(icon.szInfoTitle);
+    body.toWCharArray(icon.szInfo);
+    tip.toWCharArray(icon.szTip);
+    icon.szInfoTitle[title.size()] = L'\0';
+    icon.szInfo[body.size()] = L'\0';
+    icon.szTip[tip.size()] = L'\0';
+    if (!Shell_NotifyIconW(NIM_MODIFY, &icon))
+        Shell_NotifyIconW(NIM_ADD, &icon);
+#elif defined(IC_HAVE_KWIN_DBUS)
     auto msg=QDBusMessage::createMethodCall("org.freedesktop.Notifications","/org/freedesktop/Notifications",
                                             "org.freedesktop.Notifications","Notify");
     msg << QString("Superday") << uint(0) << QString() << QString("Reminder due")

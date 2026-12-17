@@ -14,7 +14,7 @@ Updated 2026-12-08.
 - Resumes imported before schema v2 have no copied original file. Upload them again to preview pages. A database backup is written to `interview-copilot.sqlite.bak-before-v2` on the first v2 open.
 - The overlay uses `Qt.Tool`, frameless, and stay-on-top hints. Layer-shell attachment is not implemented. Those hints do not guarantee stacking, position, or focus on Wayland. The window is not claimed to be invisible to screen capture.
 - Pulse capture asks the server for 48 kHz mono S16LE and also converts float32le if that is what the stream delivers. Enumeration and a real capture have not been run in this session. Other sample formats report an error.
-- WASAPI and Windows Credential Manager code has not been compiled. `wincred::store` is not wired into the shared credential store.
+- The Windows path (WASAPI microphone, output loopback, Zoom process loopback, Credential Manager, the system file dialog, overlay stacking, and reminder balloons) is compiled only when `WIN32` is set. A MinGW cross link produced `superday.exe`, and that executable has not been run. Zoom-only capture does not fall back to the mixed output. Global shortcuts are still not registered.
 - Global shortcuts are not registered. Session controls are in the window.
 - PDF extraction reads literal text from content streams. Scanned pages are reported as a limitation. There is no OCR. Complex multi-column layout is best-effort.
 - Question search uses the in-memory hybrid index. The FTS5 table is created and unused.

@@ -15,4 +15,8 @@ if(WIN32)
     target_link_libraries(superday_tests PRIVATE advapi32 shell32 user32)
 endif()
 
+if(WIN32)
+    target_link_libraries(superday_tests PRIVATE shell32 user32)
+endif()
+
 add_test(NAME superday_tests COMMAND superday_tests)

@@ -31,7 +31,7 @@ bool writeCredential(const QString &account, const QString &secret, QString *err
     cred.Type = CRED_TYPE_GENERIC;
     cred.TargetName = const_cast<LPWSTR>(target.c_str());
     cred.CredentialBlobSize = DWORD(blob.size());
-    cred.CredentialBlob = reinterpret_cast<LPBYTE>(const_cast<char *>(blob.constData()));
+    cred.CredentialBlob = blob.isEmpty() ? nullptr : reinterpret_cast<LPBYTE>(const_cast<char *>(blob.constData()));
     cred.Persist = CRED_PERSIST_LOCAL_MACHINE;
     cred.UserName = const_cast<LPWSTR>(L"Superday");
     if (CredWriteW(&cred, 0))

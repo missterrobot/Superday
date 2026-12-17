@@ -163,6 +163,11 @@ bool CredentialStore::store(const QString &key, QString *error)
     setSessionKey(key);
     sessionKeyStored_ = !sessionKey_.isEmpty();
     return true;
+#elif defined(Q_OS_WIN)
+    if (!wincred::storeAccount(QStringLiteral("openai"), key, error))
+        return false;
+    setSessionKey(key);
+    return true;
 #else
     Q_UNUSED(key);
     if (error)

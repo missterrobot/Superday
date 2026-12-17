@@ -22,7 +22,7 @@ Updated 2026-12-16.
 | 5 Practice pipeline | Implemented | Manual questions and deterministic transcript injection use the same retrieval path. The example interview loads without an AI call. Refinement validation is tested. Live model refinement is not. |
 | 6 Linux audio and transcription | Compiled | Pulse capture converts S16LE and float32le to 24 kHz mono PCM16. whisper.cpp 1.9.6 is linked CPU-only. No ggml model is on disk, so transcription has not run. Device enumeration and live capture are not manually verified. |
 | 7 Linux overlay | Implemented | Compact floating window: live transcript, projected question, match score, stable prepared answer, and a separate refined answer. Ordinary Qt window flags. KDE layer-shell is not attached. Not click-tested on Plasma in this pass. |
-| 8 Windows adapters | Implemented | WASAPI and Credential Manager sources are in the tree and have not been compiled or run. |
+| 8 Windows adapters | Implemented | Native `windows-msvc` preset. WASAPI (microphone, output loopback, and Zoom process loopback), Credential Manager, the system file dialog, overlay stacking, and reminder notifications are wired. Not compiled or run on Windows. |
 | 9 Integration | Partial | Example retrieval is automatic. Live ChatGPT, Ollama generation, Whisper, and the example WAV have not been run. No latency measurements. |
 | 10 Distribution | Not started | No release artifacts. |
 
@@ -191,3 +191,9 @@ On the Plasma desktop, load the example interview and practice a paraphrase with
 - Saving a question copies the reviewed wording into ordinary local preparation storage. Practice questions require a written, approved answer before use in live retrieval. Questions for the interviewer append to **My questions**. Existing answers and variants are protected. Starting a live session closes the brief and cancels outstanding generation.
 - Both Linux builds passed 59/59 core tests, including application isolation, transcript corrections and expiry, partial capture, question coverage, duplicate protection and suggestion checks. All three Python QA checks passed.
 - Offscreen CUDA UI checks at 100% and 125% scaling used fictional interviews and local Ollama with qwen3.5:9b. Both runs opened the selected round and source transcript, generated both kinds of question, saved to both destinations, filtered gaps, preserved earlier preparation and canceled work on live-session setup. The ChatGPT preview and invalidation after a model change used a simulated account. Live ChatGPT generation, real interview performance and Windows remain unverified. Gmail authorization is deferred.
+
+### 2026-12-16 · Windows build path
+
+- `WIN32` builds no longer search the Linux OpenSSL, libsecret, or Pulse paths. The native preset is `windows-msvc`. WASAPI captures a microphone, a playback-device loopback, and one Zoom process without falling back to the mixed output. 16-bit PCM and 32-bit float are converted. `CredentialStore` writes Credential Manager. Overlay keep-above sets `WS_EX_TOPMOST`. Reminders use a notification-area balloon.
+- This host has no user-space toolchain and no system Qt. System g++ with Qt 6.10.2 linked the Linux sources. Pulse and libsecret headers were absent, and whisper.cpp was not in the tree. `superday_tests` reported 59 passed and 0 failed.
+- A MinGW cross link against Qt 6.10.2 `win64_mingw` produced a Windows GUI `superday.exe` and `superday_tests.exe`. Neither program was executed. Microphone capture, Zoom loopback, Credential Manager, the file dialog, overlay placement, DPI, and reminders remain unverified on Windows.

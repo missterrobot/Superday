@@ -31,15 +31,22 @@ add_library(superday_core STATIC
 )
 
 target_include_directories(superday_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_include_directories(superday_core PRIVATE
-    "${CMAKE_SOURCE_DIR}/.deps/root/usr/include"
-    "${CMAKE_SOURCE_DIR}/.deps/root/usr/include/x86_64-linux-gnu")
-target_link_directories(superday_core PUBLIC /usr/lib/x86_64-linux-gnu)
-target_link_libraries(superday_core PUBLIC crypto)
 if(WIN32)
-    target_sources(superday_core PRIVATE platform/windows/InterviewKey.cpp)
-    target_link_libraries(superday_core PRIVATE advapi32)
+    target_link_libraries(superday_core PUBLIC OpenSSL::Crypto)
+    target_sources(superday_core PRIVATE
+        platform/windows/InterviewKey.cpp
+        platform/windows/WindowsCredentialStore.cpp)
+    target_link_libraries(superday_core PRIVATE advapi32 crypt32)
+    target_compile_definitions(superday_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
+    if(MSVC)
+        target_compile_options(superday_core PUBLIC /utf-8)
+    endif()
 else()
+    target_include_directories(superday_core PRIVATE
+        "${CMAKE_SOURCE_DIR}/.deps/root/usr/include"
+        "${CMAKE_SOURCE_DIR}/.deps/root/usr/include/x86_64-linux-gnu")
+    target_link_directories(superday_core PUBLIC /usr/lib/x86_64-linux-gnu)
+    target_link_libraries(superday_core PUBLIC crypto)
     target_sources(superday_core PRIVATE platform/common/InterviewKey.cpp)
 endif()
 target_link_libraries(superday_core
@@ -53,7 +60,7 @@ target_link_libraries(superday_core
 )
 
 set(IC_STAGE "${CMAKE_SOURCE_DIR}/.deps/root/usr")
-if(EXISTS "${IC_STAGE}/include/libsecret-1/libsecret/secret.h")
+if(NOT WIN32 AND EXISTS "${IC_STAGE}/include/libsecret-1/libsecret/secret.h")
     target_compile_definitions(superday_core PUBLIC IC_HAVE_LIBSECRET=1)
     target_include_directories(superday_core PUBLIC
         "${IC_STAGE}/include/libsecret-1"
@@ -69,8 +76,7 @@ set(PLATFORM_SOURCES
 if(WIN32)
     list(APPEND PLATFORM_SOURCES
         platform/windows/FilePicker.cpp
-        platform/windows/WasapiAudioCapture.cpp
-        platform/windows/WindowsCredentialStore.cpp)
+        platform/windows/WasapiAudioCapture.cpp)
 elseif(UNIX AND NOT APPLE)
     list(APPEND PLATFORM_SOURCES platform/linux/FilePicker.cpp platform/linux/PulseAudioCapture.cpp)
 endif()
@@ -190,7 +196,7 @@ target_link_libraries(superday
         Qt6::Concurrent
 )
 
-if(EXISTS "${IC_STAGE}/include/pulse/pulseaudio.h")
+if(NOT WIN32 AND EXISTS "${IC_STAGE}/include/pulse/pulseaudio.h")
     target_compile_definitions(superday PRIVATE IC_HAVE_PULSE=1)
     target_include_directories(superday PRIVATE "${IC_STAGE}/include")
     target_link_directories(superday PRIVATE "${IC_STAGE}/lib/x86_64-linux-gnu" /usr/lib/x86_64-linux-gnu)
@@ -198,7 +204,8 @@ if(EXISTS "${IC_STAGE}/include/pulse/pulseaudio.h")
 endif()
 
 if(WIN32)
-    target_link_libraries(superday PRIVATE ole32 oleaut32 uuid winmm comdlg32)
+    set_target_properties(superday PROPERTIES WIN32_EXECUTABLE TRUE)
+    target_link_libraries(superday PRIVATE ole32 oleaut32 uuid winmm mmdevapi propsys comdlg32 shell32 user32)
 endif()
 
 target_include_directories(superday PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

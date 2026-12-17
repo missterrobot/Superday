@@ -22,6 +22,10 @@ qt_policy(SET QTP0004 NEW)
 
 enable_testing()
 
+if(WIN32)
+    find_package(OpenSSL REQUIRED)
+endif()
+
 set(WHISPER_ROOT "${CMAKE_SOURCE_DIR}/.deps/src/whisper.cpp")
 if(GGML_CUDA AND NOT EXISTS "${WHISPER_ROOT}/CMakeLists.txt")
     message(FATAL_ERROR "Whisper CUDA requires whisper.cpp at ${WHISPER_ROOT}.")

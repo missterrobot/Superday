@@ -1681,7 +1681,7 @@ ApplicationWindow {
                             title: "Notes"
                             Layout.fillWidth: true
                             DiagRow { label: "Scores"; value: "Lexical scores are overlap plus a hash embedding. They are not calibrated probabilities." }
-                            DiagRow { label: "Windows"; value: "Windows audio, overlay, and credential behavior have not been executed on Windows." }
+                            DiagRow { label: "Windows"; value: "Windows builds use WASAPI, Credential Manager, and the system file dialog. Those paths have not been executed on Windows." }
                             DiagRow { label: "PDF preview"; value: "Page preview uses pdftocairo when it is installed. Qt PDF is not linked." }
                             DiagRow { label: "Transcripts"; value: "Transcripts are not stored unless retention is turned on." }
                         }

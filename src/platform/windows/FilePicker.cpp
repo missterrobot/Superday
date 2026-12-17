@@ -4,7 +4,6 @@
 #include <QGuiApplication>
 #include <QWindow>
 
-#define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <commdlg.h>
 #include <vector>

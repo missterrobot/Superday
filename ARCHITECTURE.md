@@ -13,10 +13,10 @@ Superday is one C++20 / Qt 6 codebase. Shared logic lives in `superday_core`. Th
 | Retrieval | `src/retrieval` | Token overlap, local hash vectors, approval boost, match hysteresis |
 | Conversation | `src/conversation` | Follow-up cues, compact summary, refinement JSON checks |
 | Transcription | `src/transcription` | Interim delta and completed-segment reconciliation by `item_id` |
-| Audio | `src/audio`, `src/platform` | Format conversion, Pulse or WASAPI capture, and whisper.cpp transcription |
+| Audio | `src/audio`, `src/platform` | Format conversion, Pulse capture on Linux or WASAPI on Windows, and whisper.cpp transcription |
 | AI | `src/ai` | OpenAI Realtime and Responses, ChatGPT OAuth, Ollama HTTP |
 | Example | `src/example` | Synthetic ten-question interview loaded without a model |
-| Security | `src/security` | Secret Service accounts `openai` and `chatgpt`, session-only fallback, log redaction |
+| Security | `src/security`, `src/platform` | Secret Service on Linux and Credential Manager on Windows, session-only fallback, log redaction |
 
 ## Records
 
@@ -52,7 +52,7 @@ ChatGPT sign-in, Ollama, and whisper.cpp follow the contracts recorded on 2026-1
 
 ## Boundaries
 
-- Listening starts only after an explicit session acknowledgement. Stopping the session disconnects the stream and releases the Pulse stream.
+- Listening starts only after an explicit session acknowledgement. Stopping the session disconnects the stream and releases the Pulse or WASAPI client.
 - Full transcript retention is off unless the user turns it on. Ending a session deletes segments when retention is off.
 - Job page text is untrusted data. URL fetches allow only public `http` and `https` targets and re-check redirects.
 - The overlay is a visible companion window. It does not request screen-capture exclusion.

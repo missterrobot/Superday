@@ -5,6 +5,8 @@
 #include <QHash>
 #include <QTimer>
 
+#include <atomic>
+
 #if defined(IC_HAVE_PULSE)
 #include <pulse/context.h>
 #include <pulse/introspect.h>
@@ -20,11 +22,17 @@ namespace {
 
 class PulseAudioCapture final : public AudioCaptureService {
 public:
-    explicit PulseAudioCapture(QObject *parent = nullptr)
-        : AudioCaptureService(parent)
+    explicit PulseAudioCapture(QObject *parent = nullptr, bool microphone=false)
+        : AudioCaptureService(parent), microphone_(microphone)
     {
         loop_ = pa_threaded_mainloop_new();
         pa_threaded_mainloop_start(loop_);
+        zoomPoll_.setInterval(300);
+        connect(&zoomPoll_, &QTimer::timeout, this, [this] {
+            pa_threaded_mainloop_lock(loop_);
+            scanZoomUnlocked();
+            pa_threaded_mainloop_unlock(loop_);
+        });
     }
 
     ~PulseAudioCapture() override
@@ -45,12 +53,30 @@ public:
 
     QString backendName() const override { return QStringLiteral("PipeWire PulseAudio"); }
 
+    AudioCaptureService *createMicrophone(QObject *parent) override {
+        return new PulseAudioCapture(parent,true);
+    }
+
     void refreshDevices() override
     {
         ensureContext();
+        if (microphone_) {
+            pa_threaded_mainloop_lock(loop_);
+            if (context_ && pa_context_get_state(context_) == PA_CONTEXT_READY && !stream_)
+                listSourcesUnlocked();
+            pa_threaded_mainloop_unlock(loop_);
+        }
     }
 
-    QStringList devices() const override { return devices_; }
+    QStringList devices() const override
+    {
+        pa_threaded_mainloop_lock(loop_);
+        auto result = devices_;
+        pa_threaded_mainloop_unlock(loop_);
+        if (!microphone_)
+            result.append(zoomLabel());
+        return result;
+    }
 
     void start(const QString &source) override
     {
@@ -58,6 +84,11 @@ public:
         if (!loop_)
             return;
         pa_threaded_mainloop_lock(loop_);
+        zoomOnly_ = !microphone_ && source == zoomLabel();
+        if (zoomOnly_) {
+            zoomPoll_.start();
+            postState(QStringLiteral("waiting-zoom"));
+        }
         pendingSource_ = source;
         pendingStart_ = true;
         pa_threaded_mainloop_unlock(loop_);
@@ -80,15 +111,15 @@ public:
             return;
         pa_threaded_mainloop_lock(loop_);
         pendingStart_ = false;
+        const bool hadCapture = stream_ != nullptr || zoomOnly_;
+        zoomPoll_.stop();
+        ++captureId_;
+        zoomOnly_ = false;
+        zoomIndex_ = PA_INVALID_INDEX;
         pendingSource_.clear();
-        const bool hadStream = stream_ != nullptr;
-        if (stream_) {
-            pa_stream_disconnect(stream_);
-            pa_stream_unref(stream_);
-            stream_ = nullptr;
-        }
+        closeInputUnlocked();
         pa_threaded_mainloop_unlock(loop_);
-        if (hadStream)
+        if (hadCapture)
             emit captureState(QStringLiteral("stopped"));
     }
 
@@ -150,7 +181,7 @@ private:
         if (context_)
             return;
         pa_threaded_mainloop_lock(loop_);
-        context_ = pa_context_new(pa_threaded_mainloop_get_api(loop_), "InterviewCopilot");
+        context_ = pa_context_new(pa_threaded_mainloop_get_api(loop_), "Superday");
         pa_context_set_state_callback(context_, &PulseAudioCapture::contextState, this);
         pa_context_connect(context_, nullptr, PA_CONTEXT_NOFLAGS, nullptr);
         pa_threaded_mainloop_unlock(loop_);
@@ -159,7 +190,7 @@ private:
     QString resolveSource(const QString &label) const
     {
         const QString mapped = sourceForLabel_.value(label);
-        if (!mapped.isEmpty())
+        if (microphone_ || !mapped.isEmpty())
             return mapped;
         if (label.isEmpty() || label == QStringLiteral("default"))
             return defaultMonitor_;
@@ -182,7 +213,7 @@ private:
         if (!playPending_ || !context_ || pa_context_get_state(context_) != PA_CONTEXT_READY || playStream_)
             return;
         pa_sample_spec spec{PA_SAMPLE_S16LE, uint32_t(playRate_), uint8_t(playChannels_)};
-        playStream_ = pa_stream_new(context_, "Interview Copilot playback", &spec, nullptr);
+        playStream_ = pa_stream_new(context_, "Superday playback", &spec, nullptr);
         if (!playStream_) {
             playPending_ = false;
             QMetaObject::invokeMethod(this, [this] {
@@ -263,12 +294,90 @@ private:
         pa_threaded_mainloop_unlock(loop_);
     }
 
+    static QString zoomLabel() { return QStringLiteral("Zoom only"); }
+
+    void postState(const QString &state)
+    {
+        QMetaObject::invokeMethod(this, [this, state, id = captureId_.load()] {
+            if (captureId_ == id)
+                emit captureState(state);
+        }, Qt::QueuedConnection);
+    }
+
+    void closeInputUnlocked()
+    {
+        if (!stream_)
+            return;
+        pa_stream_set_read_callback(stream_, nullptr, nullptr);
+        pa_stream_set_state_callback(stream_, nullptr, nullptr);
+        pa_stream_disconnect(stream_);
+        pa_stream_unref(stream_);
+        stream_ = nullptr;
+    }
+
+    // PulseAudio's monitor-stream targets one playback stream, even when
+    // Firefox and Zoom are using the same headphones. Never fall back to a mix.
+    void scanZoomUnlocked()
+    {
+        if (!zoomOnly_ || scanning_ || !context_ || pa_context_get_state(context_) != PA_CONTEXT_READY)
+            return;
+        zoomCandidates_.clear();
+        auto *op = pa_context_get_sink_input_info_list(context_, &PulseAudioCapture::zoomInput, this);
+        if (op) {
+            scanning_ = true;
+            pa_operation_unref(op);
+        }
+    }
+
+    static void zoomInput(pa_context *, const pa_sink_input_info *info, int eol, void *userdata)
+    {
+        auto *self = static_cast<PulseAudioCapture *>(userdata);
+        if (eol)
+            self->scanning_ = false;
+        if (!self->zoomOnly_)
+            return;
+        if (!eol) {
+            if (!info || !info->proplist || info->corked)
+                return;
+            const auto prop = [info](const char *key) {
+                return QByteArray(pa_proplist_gets(info->proplist, key)).toLower();
+            };
+            const auto binary = prop(PA_PROP_APPLICATION_PROCESS_BINARY);
+            if (binary == "firefox" || prop(PA_PROP_APPLICATION_NAME).contains("firefox"))
+                return;
+            if (binary == "zoom" || binary == "zoom.real" || prop(PA_PROP_APPLICATION_ID) == "us.zoom.zoom"
+                || prop("flatpak.app-id") == "us.zoom.zoom")
+                self->zoomCandidates_.append(info->index);
+            return;
+        }
+        const auto &ids = self->zoomCandidates_;
+        // Keep the selected conference stream stable if Zoom also plays a chime.
+        if (eol > 0 && self->stream_ && ids.contains(self->zoomIndex_)
+            && PA_STREAM_IS_GOOD(pa_stream_get_state(self->stream_)))
+            return;
+        if (self->stream_) {
+            ++self->captureId_;
+            self->closeInputUnlocked();
+            self->zoomIndex_ = PA_INVALID_INDEX;
+            self->postState(QStringLiteral("waiting-zoom"));
+        }
+        if (eol < 0 || ids.size() != 1)
+            return;
+        self->zoomIndex_ = ids.first();
+        self->pendingStart_ = true;
+        self->openStreamUnlocked();
+    }
+
     void openStreamUnlocked()
     {
         if (!pendingStart_ || !context_ || pa_context_get_state(context_) != PA_CONTEXT_READY || stream_)
             return;
+        if (zoomOnly_ && zoomIndex_ == PA_INVALID_INDEX) {
+            scanZoomUnlocked();
+            return;
+        }
         pa_sample_spec spec{PA_SAMPLE_S16LE, 48000, 1};
-        stream_ = pa_stream_new(context_, "Interview Copilot capture", &spec, nullptr);
+        stream_ = pa_stream_new(context_, "Superday capture", &spec, nullptr);
         if (!stream_) {
             pendingStart_ = false;
             QMetaObject::invokeMethod(this, [this] {
@@ -279,19 +388,25 @@ private:
         pa_stream_set_read_callback(stream_, &PulseAudioCapture::readCallback, this);
         pa_stream_set_state_callback(stream_, &PulseAudioCapture::streamState, this);
         const QString resolved = resolveSource(pendingSource_);
-        if (resolved.isEmpty()) {
+        if (!zoomOnly_ && resolved.isEmpty()) {
             pa_stream_unref(stream_);
             stream_ = nullptr;
-            if (!devices_.isEmpty() || !defaultMonitor_.isEmpty()) {
+            if (microphone_ || !devices_.isEmpty() || !defaultMonitor_.isEmpty()) {
                 pendingStart_ = false;
                 QMetaObject::invokeMethod(this, [this] {
-                    emit captureError(QStringLiteral("Choose a PC output. Microphone inputs are not used."));
+                    emit captureError(microphone_ ? QStringLiteral("The selected microphone is unavailable.") : QStringLiteral("Choose a PC output."));
                 }, Qt::QueuedConnection);
             }
             return;
         }
         const QByteArray name = resolved.toUtf8();
-        if (pa_stream_connect_record(stream_, name.constData(), nullptr, PA_STREAM_ADJUST_LATENCY) < 0) {
+        const pa_buffer_attr zoomBuffer{UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, 3840};
+        const bool failed = zoomOnly_
+            ? pa_stream_set_monitor_stream(stream_, zoomIndex_) < 0
+                || pa_stream_connect_record(stream_, nullptr, &zoomBuffer, PA_STREAM_DONT_MOVE) < 0
+            : microphone_ ? pa_stream_connect_record(stream_, name.constData(), &zoomBuffer, PA_STREAM_DONT_MOVE) < 0
+            : pa_stream_connect_record(stream_, name.constData(), nullptr, PA_STREAM_ADJUST_LATENCY) < 0;
+        if (failed) {
             pa_stream_unref(stream_);
             stream_ = nullptr;
             pendingStart_ = false;
@@ -301,9 +416,6 @@ private:
             return;
         }
         pendingStart_ = false;
-        QMetaObject::invokeMethod(this, [this] {
-            emit captureState(QStringLiteral("listening"));
-        }, Qt::QueuedConnection);
     }
 
     void listSourcesUnlocked()
@@ -311,15 +423,32 @@ private:
         devices_.clear();
         sourceForLabel_.clear();
         defaultMonitor_.clear();
-        pa_operation *op = pa_context_get_server_info(context_, &PulseAudioCapture::serverInfo, this);
+        pa_operation *op = microphone_ ? pa_context_get_source_info_list(context_, &PulseAudioCapture::micInfo, this)
+                                      : pa_context_get_server_info(context_, &PulseAudioCapture::serverInfo, this);
         if (op)
             pa_operation_unref(op);
+    }
+
+    static void micInfo(pa_context *, const pa_source_info *info, int eol, void *userdata) {
+        auto *self = static_cast<PulseAudioCapture *>(userdata);
+        if (eol) {
+            QMetaObject::invokeMethod(self, [self] {emit self->devicesChanged();}, Qt::QueuedConnection);
+            return;
+        }
+        if (!info || !info->name || info->monitor_of_sink != PA_INVALID_INDEX) return;
+        const auto name=QString::fromUtf8(info->name);
+        if (name.endsWith(".monitor")) return;
+        auto label=info->description ? QString::fromUtf8(info->description) : name;
+        if (self->sourceForLabel_.contains(label)) label+=" · "+name;
+        self->sourceForLabel_.insert(label, name);
+        self->devices_.append(label);
     }
 
     static void serverInfo(pa_context *context, const pa_server_info *info, void *userdata)
     {
         auto *self = static_cast<PulseAudioCapture *>(userdata);
-        self->defaultSinkName_ = info && info->default_sink_name ? QString::fromUtf8(info->default_sink_name) : QString();
+        self->defaultSinkName_ =
+            info && info->default_sink_name ? QString::fromUtf8(info->default_sink_name) : QString();
         pa_operation *op = pa_context_get_sink_info_list(context, &PulseAudioCapture::sinkInfo, self);
         if (op)
             pa_operation_unref(op);
@@ -356,7 +485,9 @@ private:
     static void streamState(pa_stream *stream, void *userdata)
     {
         auto *self = static_cast<PulseAudioCapture *>(userdata);
-        if (pa_stream_get_state(stream) == PA_STREAM_FAILED) {
+        if (pa_stream_get_state(stream) == PA_STREAM_READY) {
+            self->postState(QStringLiteral("listening"));
+        } else if (pa_stream_get_state(stream) == PA_STREAM_FAILED && !self->zoomOnly_) {
             QMetaObject::invokeMethod(self, [self] {
                 emit self->captureError(QStringLiteral("The audio source disconnected."));
             }, Qt::QueuedConnection);
@@ -388,14 +519,52 @@ private:
             }, Qt::QueuedConnection);
             return;
         }
+        auto stamp = clockMs();
+        pa_usec_t latency = 0;
+        int negative = 0;
+        if (pa_stream_get_latency(stream, &latency, &negative) == 0 && !negative)
+            stamp -= qMin<qint64>(latency / 1000, 2000);
+        if (self->microphone_ && self->queued_.load() >= 64) {
+            if (!self->overrun_) {
+                self->overrun_ = true;
+                QMetaObject::invokeMethod(
+                    self,
+                    [self, id = self->captureId_.load()] {
+                        if (id == self->captureId_)
+                            emit self->captureOverrun();
+                    },
+                    Qt::QueuedConnection);
+            }
+            return;
+        }
+        self->overrun_ = false;
+        if (self->microphone_)
+            ++self->queued_;
         const QByteArray converted = AudioConvert::toPcm16Mono(pcm, format, 24000);
         const float level = AudioConvert::rmsLevel(converted);
-        QMetaObject::invokeMethod(self, [self, converted, level] {
-            emit self->levelChanged(level);
-            emit self->pcmReady(converted);
-        }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(
+            self,
+            [self, converted, level, stamp, id = self->captureId_.load()] {
+                if (self->microphone_)
+                    --self->queued_;
+                if (id != self->captureId_)
+                    return;
+                emit self->levelChanged(level);
+                self->packetTime_ = stamp;
+                emit self->pcmReady(converted);
+            },
+            Qt::QueuedConnection);
     }
 
+    const bool microphone_;
+    bool overrun_ = false;
+    std::atomic_int queued_{0};
+    QTimer zoomPoll_;
+    bool zoomOnly_ = false;
+    bool scanning_ = false;
+    uint32_t zoomIndex_ = PA_INVALID_INDEX;
+    QList<uint32_t> zoomCandidates_;
+    std::atomic<unsigned> captureId_{0};
     pa_threaded_mainloop *loop_ = nullptr;
     pa_context *context_ = nullptr;
     pa_stream *stream_ = nullptr;

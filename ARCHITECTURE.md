@@ -1,6 +1,6 @@
 # Architecture
 
-Interview Copilot is one C++20 / Qt 6 codebase. Shared logic lives in `interviewcopilot_core`. The executable adds the QML shell and one platform audio adapter. Windows sources are compiled only on `WIN32`.
+Superday is one C++20 / Qt 6 codebase. Shared logic lives in `superday_core`. The executable adds the QML shell and one platform audio adapter. Windows sources are compiled only on `WIN32`.
 
 ## Modules
 

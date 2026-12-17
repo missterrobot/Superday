@@ -1,4 +1,4 @@
-# Interview Copilot agent guide
+# Superday agent guide
 
 Read this file, then `PROJECT_STATUS.md`, before changing the repository.
 
@@ -8,4 +8,4 @@ Read this file, then `PROJECT_STATUS.md`, before changing the repository.
 - Do not add stealth, screen-capture exclusion, or keyboard hooks that collect unrelated input.
 - Secrets stay in the Secret Service, Credential Manager, or process memory. Never commit API keys or real resumes.
 - This machine has no root access. The user-space compiler and extracted Qt headers live in `.deps/` (gitignored). Configure with the `linux-userspace` CMake preset and link using the host sysroot (`cmake/UserSpaceLinux.cmake`).
-- Run `interviewcopilot_tests` after core changes. A green compile is not a completed feature.
+- Run `superday_tests` after core changes. A green compile is not a completed feature.

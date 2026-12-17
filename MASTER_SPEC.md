@@ -1,11 +1,11 @@
 # MASTER PROJECT SPECIFICATION
-# INTERVIEW COPILOT — CROSS-PLATFORM NATIVE DESKTOP APPLICATION
+# SUPERDAY — CROSS-PLATFORM NATIVE DESKTOP APPLICATION
 
 ## 1. YOUR ASSIGNMENT
 
 Act as a senior software architect, C++ engineer, Qt desktop application developer, real-time audio engineer, AI integration specialist, and UI/UX designer.
 
-Your assignment is to design, implement, compile, test, optimize, and package a fully functional cross-platform desktop application provisionally named **Interview Copilot**.
+Your assignment is to design, implement, compile, test, optimize, and package a fully functional cross-platform desktop application named **Superday**.
 
 This is a real software development project. It is not a request for a conceptual demonstration, architectural proposal, pseudocode, or nonfunctional interface.
 
@@ -1771,7 +1771,7 @@ Maintain structured local diagnostics without recording sensitive conversation c
 Use a maintainable repository structure similar to:
 
 ```text
-InterviewCopilot/
+Superday/
   CMakeLists.txt
   CMakePresets.json
   AGENTS.md

@@ -19,7 +19,7 @@ Use a Windows 10 or 11 x64 machine, or a Windows CI runner, with MSVC and a matc
 cmake -S . -B builds\windows-x64 -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build builds\windows-x64 --parallel
 ctest --test-dir builds\windows-x64
-windeployqt --qmldir qml builds\windows-x64\src\interview-copilot.exe
+windeployqt --qmldir qml builds\windows-x64\src\superday.exe
 ```
 
 Those commands are the planned layout. They have not been run. Cross-compilation from Linux is not assumed to work for the Qt Quick and WASAPI dependencies.

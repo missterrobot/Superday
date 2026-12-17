@@ -1,11 +1,15 @@
-qt_add_executable(interviewcopilot_tests
+qt_add_executable(superday_tests
     test_main.cpp
+    ../src/transcription/TranscriptWriter.cpp
+    ../src/audio/WhisperEngine.cpp
+    ../src/platform/common/PlatformInfo.cpp
 )
 
-target_link_libraries(interviewcopilot_tests
+target_link_libraries(superday_tests
     PRIVATE
-        interviewcopilot_core
+        superday_core
         Qt6::Test
+        Qt6::Gui
 )
 
-add_test(NAME interviewcopilot_tests COMMAND interviewcopilot_tests)
+add_test(NAME superday_tests COMMAND superday_tests)

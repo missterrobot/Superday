@@ -34,17 +34,20 @@ class OllamaClient : public QObject {
 public:
     explicit OllamaClient(QObject *parent = nullptr);
 
+    bool restrictToLocal(const QString &url);
     void setBaseUrl(const QString &url);
     QString baseUrl() const { return baseUrl_; }
     static bool isLoopback(const QString &url);
 
     void probe(const std::function<void(OllamaProbe)> &done);
     void listModels(const std::function<void(QVector<OllamaModel>, QString)> &done);
-    void chat(const QString &model, const QString &instructions, const QString &user, bool jsonObject,
+    QNetworkReply *chat(const QString &model, const QString &instructions, const QString &user, bool jsonObject,
               const std::function<void(const QString &chunk)> &onChunk,
               const std::function<void(bool, QString, QString)> &done,
-              const QJsonObject &schema = {}, int numPredict = 4096);
+              const QJsonObject &schema = {}, int numPredict = 4096, double temperature = -1);
     void embed(const QString &model, const QString &text, const std::function<void(QVector<float>, QString)> &done);
+    void embedMany(const QString &model, const QStringList &texts,
+                   const std::function<void(QVector<QVector<float>>, QString)> &done);
     void pull(const QString &model, const std::function<void(QString, qint64, qint64)> &progress,
               const std::function<void(bool, QString)> &done);
     void cancel();
@@ -52,6 +55,7 @@ public:
 private:
     QUrl endpoint(const QString &path) const;
 
+    bool localOnly_ = false;
     QNetworkAccessManager network_;
     QNetworkReply *active_ = nullptr;
     QString baseUrl_ = QStringLiteral("http://127.0.0.1:11434");

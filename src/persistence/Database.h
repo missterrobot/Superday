@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QSqlDatabase>
 #include <QString>
 #include <QVariantMap>
@@ -35,6 +36,12 @@ struct QuestionRecord {
     bool approved = false;
     qint64 answerId = 0;
     QVector<qint64> parentIds;
+};
+
+struct TalkTrackImportResult {
+    int copied = 0;
+    int skipped = 0;
+    QString error;
 };
 
 class Database {
@@ -81,6 +88,10 @@ public:
                    const QString &extractedJson);
     bool deleteJob(qint64 id);
 
+    QVariantMap interviewMaterials(qint64 profileId, qint64 jobId) const;
+    bool saveInterviewMaterials(qint64 profileId, qint64 jobId, const QString &intro,
+                                const QStringList &questions, const QString &outro);
+
     qint64 createPreparation(qint64 profileId, qint64 jobId, int targetLibrarySize, qint64 resumeId = 0,
                              const QString &resumeChecksum = {}, const QString &jobRevision = {});
     qint64 compatiblePreparation(qint64 profileId, qint64 resumeId, const QString &resumeChecksum,
@@ -91,6 +102,12 @@ public:
     QVariantList preparationsForProfile(qint64 profileId) const;
 
     qint64 upsertQuestion(const QuestionRecord &question);
+    QVariantList talkTrackImportSources(qint64 profileId, qint64 resumeId, qint64 destinationJobId) const;
+    TalkTrackImportResult loadTalkTrackTemplates(qint64 preparationId);
+    TalkTrackImportResult importTalkTrack(qint64 sourcePreparationId, qint64 profileId, qint64 resumeId,
+                                         qint64 destinationJobId);
+    bool saveTalkTrack(qint64 preparationId, qint64 questionId, const QString &canonical, const QString &spoken);
+    bool deleteQuestion(qint64 questionId);
     bool setAnswerApproval(qint64 answerId, bool approved);
     bool updateAnswer(qint64 answerId, const QString &spoken, const QString &detailed, const QStringList &points);
     bool updateAnswerText(qint64 answerId, const QString &spoken, const QString &detailed);
@@ -99,14 +116,17 @@ public:
     void replaceFollowUps(qint64 preparationId, const QVector<QPair<qint64, qint64>> &edges);
     qint64 profileIdByName(const QString &name) const;
     void storeEmbedding(qint64 questionId, const QString &model, const QVector<float> &vector);
+    QHash<qint64, QVector<float>> embeddings(const QString &model) const;
 
-    void setPreference(const QString &key, const QString &value);
+    bool setPreference(const QString &key, const QString &value);
     QString preference(const QString &key, const QString &fallback = {}) const;
 
-    qint64 startSession(qint64 preparationId, bool retainTranscript);
+    qint64 startSession(qint64 preparationId, bool retainTranscript, bool development = false,
+                        qint64 ownerProfile = 0, qint64 ownerJob = 0);
     bool finishSession(qint64 sessionId);
-    bool insertTranscriptSegment(qint64 sessionId, const QString &itemId, const QString &source,
-                                 const QString &text, bool interim);
+    bool saveCallNotes(qint64 sessionId, qint64 profileId, qint64 jobId, const QString &text);
+    QVariantList callNotes(qint64 profileId, qint64 jobId) const;
+    bool deleteCallNotes(qint64 sessionId);
     void recordUsage(const QString &scope, const QString &model, int inputTokens, int outputTokens, double usd);
     QVariantMap usageSummary() const;
     bool deleteProfile(qint64 profileId);

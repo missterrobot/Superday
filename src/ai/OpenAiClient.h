@@ -36,6 +36,7 @@ public:
     void stopTranscription();
 
 signals:
+    void audioCommitted(const QString &itemId);
     void transcriptionDelta(const QString &itemId, const QString &delta);
     void transcriptionCompleted(const QString &itemId, const QString &transcript);
     void transcriptionStatus(const QString &status);

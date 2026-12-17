@@ -34,6 +34,6 @@ WASAPI, Credential Manager, and the Windows system libraries are operating-syste
 
 ## Application code
 
-Project source written for Interview Copilot is not a Qt derivative. Do not copy Qt source into the tree. Document parsers are implemented here specifically to avoid linking Poppler, which is GPL.
+Project source written for Superday is not a Qt derivative. Do not copy Qt source into the tree. Document parsers are implemented here specifically to avoid linking Poppler, which is GPL.
 
 No third-party font files or icons are vendored yet.

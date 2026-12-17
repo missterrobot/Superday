@@ -29,10 +29,30 @@ Run the application against the system Qt plugins:
 ```bash
 export QT_PLUGIN_PATH=/usr/lib/x86_64-linux-gnu/qt6/plugins
 export QML_IMPORT_PATH="/usr/lib/x86_64-linux-gnu/qt6/qml:$PWD/builds/linux-userspace/src"
-./builds/linux-userspace/src/interview-copilot
+./builds/linux-userspace/src/superday
 ```
 
 An offscreen check uses `QT_QPA_PLATFORM=offscreen`. That does not verify Wayland overlay behavior.
+
+## Whisper CUDA on the RTX 5090
+
+The `linux-userspace-cuda` preset builds a separate executable for the RTX 5090 (`sm_120a`). It requires a CUDA Toolkit with support for that architecture (12.8 or newer), an NVIDIA driver compatible with that toolkit, and a host compiler supported by the toolkit. The user-space preset selects the repository's GCC. If your toolkit requires a different GCC, configure with `-DCMAKE_CUDA_HOST_COMPILER=/path/to/compatible/g++` in a fresh build directory. See [NVIDIA's host compiler compatibility table](https://docs.nvidia.com/cuda/cuda-installation-guide-linux/#host-compiler-support-policy).
+
+With the same `PATH` and `LD_LIBRARY_PATH` exports as above, run:
+
+```bash
+cmake --preset linux-userspace-cuda \
+  -DCUDAToolkit_ROOT=/usr/local/cuda-13.1 \
+  -DCMAKE_CUDA_COMPILER=/usr/local/cuda-13.1/bin/nvcc \
+  -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++-15
+cmake --build --preset linux-userspace-cuda --parallel 4
+ctest --preset linux-userspace-cuda
+./builds/linux-userspace-cuda/src/superday
+```
+
+These paths are for Ubuntu's CUDA 13.1 and GCC 15 packages. Adjust them for a different installation. When `nvcc` is on `PATH`, you can omit `CUDAToolkit_ROOT` and `CMAKE_CUDA_COMPILER`. Use `-DCMAKE_CUDA_ARCHITECTURES` to target a different NVIDIA GPU. The CUDA executable needs the toolkit's CUDA runtime and cuBLAS libraries at launch. If needed, add the directory containing those libraries to `LD_LIBRARY_PATH`. The regular `linux-userspace` preset has no CUDA dependencies.
+
+In **Settings → Transcription**, leave **Compute** on **Automatic (CUDA when available)** and select a Whisper model. Run **Play example WAV** in **Live session** and check that the Whisper status names the CUDA device. The app falls back to the CPU if CUDA has no device or CUDA model initialization returns an error. Select **CPU** and replay with the same model for a comparison. Compute changes take effect at the next model load.
 
 ## What is linked
 
@@ -40,6 +60,6 @@ Qt 6.10 Core, Gui, Qml, Quick, QuickControls2 (Basic), Sql, Network, WebSockets,
 
 OpenSSL headers are not in `/usr/include` on this machine. `libssl-dev` was extracted into `.deps/root`, and the multiarch directory `.deps/root/usr/include/x86_64-linux-gnu` is on the include path so `openssl/opensslconf.h` resolves. The shared library is the system `libcrypto.so.3`.
 
-whisper.cpp v1.9.6 is extracted at `.deps/src/whisper.cpp`. When that `CMakeLists.txt` is present, configure adds it as a static CPU library and defines `IC_HAVE_WHISPER`. GPU backends stay off. The build prints a harmless `fatal: ambiguous argument 'HEAD'` because the extracted tree is not a git checkout. Model files are not part of the build. Confirm a download in the app before a `ggml-*.bin` file is fetched. `ggml-base.en.bin` was 147964211 bytes on 2026-12-08.
+whisper.cpp v1.9.6 is extracted at `.deps/src/whisper.cpp`. When that `CMakeLists.txt` is present, configure adds it as a static library and defines `IC_HAVE_WHISPER`. CUDA is opt-in through `GGML_CUDA`. The build prints a harmless `fatal: ambiguous argument 'HEAD'` because the extracted tree is not a git checkout. Model files are not part of the build. Confirm a download in the app before a `ggml-*.bin` file is fetched. `ggml-base.en.bin` was 147964211 bytes on 2026-12-08.
 
 Release layout, AppImage, and a Debian package are not produced yet. End users are not expected to install this compiler toolchain; packaging is still milestone 10.

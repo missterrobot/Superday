@@ -5,6 +5,7 @@ CMakeUserPresets.json
 *.user
 *.autosave
 .cache/
+__pycache__/
 Testing/
 *.o
 *.obj
@@ -25,3 +26,7 @@ Example Questions.wav
 *.wav
 *.gguf
 ggml-*.bin
+# Google desktop app credentials stay outside the repository.
+client_secret*.json
+credentials.json
+token.json

@@ -35,7 +35,7 @@ bool CredentialStore::storeNamed(const QString &account, const QString &secret, 
 {
 #if defined(IC_HAVE_LIBSECRET)
     GError *gerror = nullptr;
-    const gboolean ok = secret_password_store_sync(schema(), SECRET_COLLECTION_DEFAULT, "Interview Copilot credential",
+    const gboolean ok = secret_password_store_sync(schema(), SECRET_COLLECTION_DEFAULT, "Superday credential",
                                                    secret.toUtf8().constData(), nullptr, &gerror, "application",
                                                    "InterviewCopilot", "account", account.toUtf8().constData(), nullptr);
     if (!ok) {
@@ -124,7 +124,7 @@ bool CredentialStore::store(const QString &key, QString *error)
 {
 #if defined(IC_HAVE_LIBSECRET)
     GError *gerror = nullptr;
-    const gboolean ok = secret_password_store_sync(schema(), SECRET_COLLECTION_DEFAULT, "Interview Copilot OpenAI",
+    const gboolean ok = secret_password_store_sync(schema(), SECRET_COLLECTION_DEFAULT, "Superday OpenAI",
                                                    key.toUtf8().constData(), nullptr, &gerror, "application",
                                                    "InterviewCopilot", "account", "openai", nullptr);
     if (!ok) {

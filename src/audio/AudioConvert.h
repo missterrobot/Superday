@@ -25,6 +25,7 @@ public:
     explicit AudioBuffer(int maxBytes = 48000 * 2 * 4);
     void append(const QByteArray &pcm);
     QByteArray take(int maxBytes);
+    QByteArray snapshot() const { return data_; }
     int size() const { return data_.size(); }
     void clear();
 

@@ -2,10 +2,14 @@
 
 #include "audio/AudioConvert.h"
 #include "example/ExampleInterview.h"
+#include "platform/common/PlatformInfo.h"
 #include "security/CredentialStore.h"
 #include "transcription/TranscriptReconciler.h"
 
+#include <algorithm>
 #include <cstring>
+#include <iterator>
+#include <utility>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -15,13 +19,17 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
-#include <QProcess>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QtConcurrent>
 
 namespace ic {
 namespace {
+
+constexpr int kWhisperSampleRate = 16000;
+constexpr int kRecoveryMinBytes = kWhisperSampleRate;
+constexpr int kRecoveryEchoSamples = kWhisperSampleRate * 5 / 2;
 
 QJsonObject extractJsonObject(QString text)
 {
@@ -53,7 +61,7 @@ bool Backend::providerReady(const QString &purpose, QString *message) const
     if (provider == QStringLiteral("off") || provider == QStringLiteral("none")) {
         if (message)
             *message = purpose == QStringLiteral("refinement")
-                           ? QStringLiteral("Refinement is disabled.")
+                           ? QStringLiteral("Choose a live answer provider in Settings → Model routing.")
                            : QStringLiteral("Choose a provider before generating preparation.");
         return false;
     }
@@ -89,7 +97,8 @@ bool Backend::providerReady(const QString &purpose, QString *message) const
 void Backend::dispatchText(const QString &purpose, const QString &modelHint, const QString &instructions,
                            const QString &input, const QJsonObject &schema, int maxTokens,
                            const std::function<void(CompletionResult)> &done,
-                           const std::function<void(const QString &)> &onChunk, int numPredict)
+                           const std::function<void(const QString &)> &onChunk, int numPredict,
+                           double temperature, QPointer<QNetworkReply> *localRequest)
 {
     const QString key = purpose == QStringLiteral("refinement") ? QStringLiteral("ai.refinement")
                                                                : QStringLiteral("ai.preparation");
@@ -100,7 +109,7 @@ void Backend::dispatchText(const QString &purpose, const QString &modelHint, con
         QJsonObject ollamaSchema = schema.value(QStringLiteral("schema")).toObject();
         if (ollamaSchema.isEmpty())
             ollamaSchema = schema;
-        ollama_.chat(model, instructions + QStringLiteral("\nReturn one JSON object and no other text."), input, true,
+        auto *reply = ollama_.chat(model, instructions + QStringLiteral("\nReturn one JSON object and no other text."), input, true,
                      onChunk, [done, model](bool ok, const QString &text, const QString &error) {
                          CompletionResult result;
                          result.ok = ok && extractJsonObject(text).isEmpty() == false;
@@ -115,7 +124,9 @@ void Backend::dispatchText(const QString &purpose, const QString &modelHint, con
                          else
                              result.error = QStringLiteral("Ollama returned %1 characters that were not a JSON object.").arg(text.size());
                          done(result);
-                     }, ollamaSchema, numPredict > 0 ? numPredict : 4096);
+                     }, ollamaSchema, numPredict > 0 ? numPredict : 4096, temperature);
+        if (localRequest)
+            *localRequest = reply;
         return;
     }
     if (provider == QStringLiteral("chatgpt")) {
@@ -126,15 +137,29 @@ void Backend::dispatchText(const QString &purpose, const QString &modelHint, con
             done(result);
             return;
         }
-        chatgpt_.infer(model, instructions + QStringLiteral("\nReturn one JSON object and no other text."), input, onChunk,
-                       [done, model](bool ok, const QString &text, const QString &error) {
+        const bool structured = !schema.isEmpty();
+        const auto mode = purpose == QStringLiteral("refinement") ? ChatGptAuth::InferenceMode::Live
+                                                                  : ChatGptAuth::InferenceMode::Standard;
+        chatgpt_.infer(model, structured ? instructions + QStringLiteral("\nReturn one JSON object and no other text.")
+                                        : instructions,
+                       input, onChunk, [done, model, structured](bool ok, const QString &text, const QString &error) {
                            CompletionResult result;
-                           const auto obj = extractJsonObject(text);
-                           result.ok = ok && !obj.isEmpty();
-                           result.text = result.ok ? QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact)) : text;
-                           result.error = result.ok ? QString() : error;
+                           const auto obj = structured && ok ? extractJsonObject(text) : QJsonObject{};
+                           result.ok = ok && (structured ? !obj.isEmpty() : !text.trimmed().isEmpty());
+                           result.text = result.ok && structured
+                               ? QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact)) : text;
+                           if (!result.ok)
+                               result.error = error.isEmpty() ? QStringLiteral("ChatGPT did not return a usable answer.") : error;
                            result.model = model;
                            done(result);
+                       }, mode, [this, mode, model, check = checkingQuestion_, serial = questionCheckSerial_,
+                                 refinement = refinementSerial_] {
+                           if (mode != ChatGptAuth::InferenceMode::Live)
+                               return true;
+                           return preference(QStringLiteral("chatgpt.model")) == model
+                               && preference(QStringLiteral("ai.refinement")) == QStringLiteral("chatgpt")
+                               && (check ? checkingQuestion_ && questionCheckSerial_ == serial
+                                         : refinementSerial_ == refinement);
                        });
         return;
     }
@@ -144,7 +169,9 @@ void Backend::dispatchText(const QString &purpose, const QString &modelHint, con
 
 void Backend::loadExampleInterview()
 {
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/examples");
+    if (!canChangeWorkspace())
+        return;
+    const QString dir = appDataDirectory() + QStringLiteral("/examples");
     const auto loaded = ic::loadExampleInterview(*db_, dir);
     if (!loaded.ok) {
         setStatus(loaded.message);
@@ -160,7 +187,7 @@ void Backend::loadExampleInterview()
     reloadQuestions();
     rememberWorkspace();
     emit dataChanged();
-    setPage(QStringLiteral("practice"));
+    setPage(QStringLiteral("talk"));
     setStatus(loaded.message + QStringLiteral(" %1 questions are ready.").arg(retriever_.size()));
 }
 
@@ -194,8 +221,10 @@ void Backend::applyAiPreset(const QString &preset)
 
 void Backend::signInWithChatGpt()
 {
+    chatgptStatus_ = QStringLiteral("Waiting for ChatGPT authorization in your browser…");
+    setStatus(chatgptStatus_);
+    emit settingsChanged();
     chatgpt_.startSignIn();
-    setStatus(QStringLiteral("A browser window should open for ChatGPT sign-in."));
 }
 
 void Backend::disconnectChatGpt()
@@ -209,20 +238,31 @@ void Backend::testChatGptInference()
     const QString model = preference(QStringLiteral("chatgpt.model"));
     chatgpt_.infer(model, QStringLiteral("Reply with exactly the word pong."), QStringLiteral("ping"), {},
                    [this](bool ok, const QString &text, const QString &error) {
-                       setStatus(ok ? QStringLiteral("ChatGPT inference returned: %1").arg(text.left(80)) : error);
+                       chatgptStatus_ = ok ? QStringLiteral("ChatGPT inference returned: %1").arg(text.left(80)) : error;
+                       setStatus(chatgptStatus_);
+                       emit settingsChanged();
                    });
 }
 
 void Backend::refreshChatGptModels()
 {
     chatgpt_.listModels([this](const QList<QPair<QString, QString>> &models, const QString &error) {
-        chatgptModels_.clear();
-        for (const auto &model : models) {
-            chatgptModels_.push_back(QVariantMap{{QStringLiteral("slug"), model.first},
-                                                 {QStringLiteral("name"), model.second}});
+        if (!error.isEmpty()) {
+            chatgptStatus_ = error;
+        } else {
+            chatgptModels_.clear();
+            const QString selected = preference(QStringLiteral("chatgpt.model"));
+            bool selectionAvailable = false;
+            for (const auto &model : models) {
+                chatgptModels_.push_back(QVariantMap{{QStringLiteral("slug"), model.first},
+                                                     {QStringLiteral("name"), model.second}});
+                selectionAvailable |= model.first == selected;
+            }
+            if (!models.isEmpty() && !selectionAvailable)
+                db_->setPreference(QStringLiteral("chatgpt.model"), models.first().first);
+            chatgptStatus_ = QStringLiteral("ChatGPT models loaded. You can now test inference.");
         }
-        if (!error.isEmpty())
-            setStatus(error);
+        setStatus(chatgptStatus_);
         emit settingsChanged();
     });
 }
@@ -313,16 +353,18 @@ void Backend::assignOllamaModels(const QVector<OllamaModel> &models)
                             .arg(chat, embed.isEmpty() ? QString() : QStringLiteral(". Embeddings use %1").arg(embed));
 }
 
-void Backend::refreshOllamaModels()
+void Backend::refreshOllamaModels(bool announce)
 {
-    ollama_.listModels([this](const QVector<OllamaModel> &models, const QString &error) {
+    ollama_.listModels([this, announce](const QVector<OllamaModel> &models, const QString &error) {
         if (!error.isEmpty()) {
             ollamaStatus_ = error;
             emit settingsChanged();
             return;
         }
         assignOllamaModels(models);
-        setStatus(ollamaStatus_);
+        if (announce)
+            setStatus(ollamaStatus_);
+        indexQuestionMeanings();
         emit settingsChanged();
     });
 }
@@ -360,21 +402,27 @@ QVariantList Backend::ollamaOffers() const
         {"qwen3.5:9b", "9.0B", "6.6 GB", "chat", "https://ollama.com/library/qwen3.5:9b"},
         {"nomic-embed-text", "137M", "274 MB", "embed", "https://ollama.com/library/nomic-embed-text"},
     };
+    const QString chatModel = preference(QStringLiteral("ollama.preparationModel"));
+    const QString embedModel = preference(QStringLiteral("ollama.embeddingModel"));
     QVariantList out;
     for (const auto &offer : catalog) {
+        const QString offerName = QString::fromLatin1(offer.name);
         bool installed = false;
         for (const auto &row : ollamaModels_) {
             const QString name = row.toMap().value(QStringLiteral("name")).toString();
-            if (name == QLatin1String(offer.name) || name.startsWith(QString::fromLatin1(offer.name) + QLatin1Char(':')))
+            if (name == offerName || name.startsWith(offerName + QLatin1Char(':')))
                 installed = true;
         }
+        const QString selected = QLatin1String(offer.role) == QLatin1String("embed") ? embedModel : chatModel;
+        const bool active = selected == offerName || selected.startsWith(offerName + QLatin1Char(':'));
         out.push_back(QVariantMap{
-            {QStringLiteral("name"), QString::fromLatin1(offer.name)},
+            {QStringLiteral("name"), offerName},
             {QStringLiteral("parameters"), QString::fromLatin1(offer.parameters)},
             {QStringLiteral("size"), QString::fromLatin1(offer.size)},
             {QStringLiteral("role"), QString::fromLatin1(offer.role)},
             {QStringLiteral("url"), QString::fromLatin1(offer.url)},
             {QStringLiteral("installed"), installed},
+            {QStringLiteral("active"), active},
         });
     }
     return out;
@@ -411,7 +459,7 @@ QVariantList Backend::whisperOffers() const
     };
     const Offer catalog[] = {
         {"tiny.en", "39M", 77704715},
-        {"base.en", "74M", 147964211},
+        {"base.en", "74M", WhisperEngine::knownBaseEnglishBytes()},
         {"small.en", "244M", 487614201},
         {"medium.en", "769M", 1533774781},
         {"large-v3-turbo", "809M", 1624555275},
@@ -431,9 +479,10 @@ QVariantList Backend::whisperOffers() const
             {QStringLiteral("parameters"), QString::fromLatin1(offer.parameters)},
             {QStringLiteral("bytes"), offer.bytes},
             {QStringLiteral("size"), size},
-            {QStringLiteral("url"), QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/%1").arg(file)},
+            {QStringLiteral("url"), QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/blob/main/%1").arg(file)},
             {QStringLiteral("installed"), installed},
             {QStringLiteral("selected"), selected.endsWith(file)},
+            {QStringLiteral("active"), selected.endsWith(file)},
         });
     }
     return out;
@@ -457,17 +506,76 @@ void Backend::useWhisperOffer(const QString &name)
     loadWhisperModel();
 }
 
+QStringList Backend::activeModelDownloads() const
+{
+    QStringList keys;
+    for (const auto &download : modelDownloads_)
+        keys.append(download.key);
+    return keys;
+}
+
+QVariantMap Backend::modelDownload() const
+{
+    if (!completedModelDownload_.isEmpty())
+        return {{QStringLiteral("name"), completedModelDownload_}, {QStringLiteral("progress"), 1.0}};
+    if (modelDownloads_.isEmpty())
+        return {};
+    const auto &download = modelDownloads_.last();
+    return {{QStringLiteral("name"), download.name}, {QStringLiteral("progress"), download.progress},
+            {QStringLiteral("perLayer"), download.perLayer}, {QStringLiteral("stage"), download.stage}};
+}
+
+bool Backend::beginModelDownload(const QString &key, const QString &name, bool perLayer)
+{
+    if (activeModelDownloads().contains(key))
+        return false;
+    completedModelDownload_.clear();
+    modelDownloadCompletionTimer_.stop();
+    modelDownloads_.append({key, name, perLayer, -1.0, {}});
+    emit modelDownloadsChanged();
+    return true;
+}
+
+void Backend::updateModelDownload(const QString &key, qint64 bytes, qint64 total, const QString &stage)
+{
+    const auto it = std::ranges::find(modelDownloads_, key, &ModelDownload::key);
+    if (it == modelDownloads_.end())
+        return;
+    const double progress = total > 0 ? qBound(0.0, double(bytes) / double(total), 0.999) : -1.0;
+    if (it->progress != progress || it->stage != stage) {
+        it->progress = progress;
+        it->stage = stage;
+        emit modelDownloadsChanged();
+    }
+}
+
+void Backend::finishModelDownload(const QString &key, bool success)
+{
+    const auto it = std::ranges::find(modelDownloads_, key, &ModelDownload::key);
+    if (it == modelDownloads_.end())
+        return;
+    if (success && std::next(it) == modelDownloads_.end()) {
+        completedModelDownload_ = it->name;
+        modelDownloadCompletionTimer_.start();
+    }
+    modelDownloads_.erase(it);
+    emit modelDownloadsChanged();
+}
+
 void Backend::pullOllamaModel(const QString &model)
 {
-    setStatus(QStringLiteral("Downloading %1 through Ollama.").arg(model));
-    ollama_.pull(model, [this](const QString &status, qint64 completed, qint64 total) {
-                    if (total > 0)
-                        setStatus(QStringLiteral("%1 %2/%3").arg(status).arg(completed).arg(total));
-                },
-                [this](bool ok, const QString &error) {
-                    setStatus(ok ? QStringLiteral("Ollama model download finished.") : error);
-                    refreshOllamaModels();
-                });
+    const QString key = QStringLiteral("ollama:") + model;
+    if (model.trimmed().isEmpty() || !beginModelDownload(key, model, true))
+        return;
+    ollama_.pull(model, [this, key](const QString &status, qint64 completed, qint64 total) {
+        updateModelDownload(key, completed, total, status);
+    }, [this, key, model](bool ok, const QString &error) {
+        finishModelDownload(key, ok);
+        setStatus(ok ? QStringLiteral("Downloaded %1 through Ollama.").arg(model)
+                     : QStringLiteral("Ollama download failed for %1: %2").arg(model, error));
+        if (ok)
+            refreshOllamaModels(false);
+    });
 }
 
 QStringList Backend::whisperCatalog() const
@@ -481,103 +589,105 @@ void Backend::downloadWhisperModel(const QString &name)
         setStatus(QStringLiteral("That name is not in the whisper.cpp model list."));
         return;
     }
+    const QString key = QStringLiteral("whisper:") + name;
+    if (!beginModelDownload(key, name, false))
+        return;
     const QUrl url(QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-%1.bin").arg(name));
     const QString destination = WhisperEngine::modelDirectory() + QStringLiteral("/ggml-%1.bin").arg(name);
-    const QString partialPath = destination + QStringLiteral(".partial");
-    setStatus(name == QStringLiteral("base.en")
-                  ? QStringLiteral("Downloading ggml-base.en.bin (%1 bytes, measured from Hugging Face on 2026-12-08).")
-                        .arg(WhisperEngine::knownBaseEnglishBytes())
-                  : QStringLiteral("Downloading ggml-%1.bin from the whisper.cpp model repository.").arg(name));
     QNetworkRequest request(url);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("InterviewCopilot/0.1"));
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Superday/0.1"));
     request.setTransferTimeout(0);
-    auto *file = new QFile(partialPath, this);
-    if (!file->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    auto *file = new QSaveFile(destination, this);
+    if (!file->open(QIODevice::WriteOnly)) {
+        setStatus(QStringLiteral("Failed to open %1 for download: %2").arg(destination, file->errorString()));
         delete file;
-        setStatus(QStringLiteral("Could not create %1.").arg(partialPath));
+        finishModelDownload(key, false);
         return;
     }
     auto *reply = http_.get(request);
-    connect(reply, &QNetworkReply::readyRead, this, [reply, file] { file->write(reply->readAll()); });
-    connect(reply, &QNetworkReply::downloadProgress, this, [this, name](qint64 received, qint64 total) {
-        setStatus(total > 0 ? QStringLiteral("Downloading ggml-%1.bin: %2 of %3 bytes.").arg(name).arg(received).arg(total)
-                            : QStringLiteral("Downloading ggml-%1.bin: %2 bytes.").arg(name).arg(received));
+    const auto writeAvailable = [reply, file] {
+        const QByteArray data = reply->readAll();
+        return data.isEmpty() || file->write(data) == data.size();
+    };
+    connect(reply, &QNetworkReply::readyRead, this, [reply, writeAvailable] {
+        if (!writeAvailable())
+            reply->abort();
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, file, destination, partialPath, name] {
-        file->write(reply->readAll());
-        file->close();
-        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const QString error = reply->error() == QNetworkReply::NoError ? QString() : reply->errorString();
-        const qint64 bytes = file->size();
+    connect(reply, &QNetworkReply::downloadProgress, this, [this, key](qint64 received, qint64 total) {
+        updateModelDownload(key, received, total);
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, file, writeAvailable, destination, name, key] {
+        QString error;
+        if (!writeAvailable() || file->error() != QFileDevice::NoError)
+            error = file->errorString();
+        else if (reply->error() != QNetworkReply::NoError)
+            error = reply->errorString();
+        else if (file->size() < 1000000)
+            error = QStringLiteral("The downloaded file is incomplete.");
+        if (!error.isEmpty())
+            file->cancelWriting();
+        else if (!file->commit())
+            error = file->errorString();
         reply->deleteLater();
         file->deleteLater();
-        if (!error.isEmpty() || status >= 400 || bytes < 1000000) {
-            QFile::remove(partialPath);
-            setStatus(QStringLiteral("The Whisper model download failed (%1, HTTP %2, %3 bytes). Choose the file with the system dialog instead.")
-                          .arg(error.isEmpty() ? QStringLiteral("incomplete response") : error)
-                          .arg(status)
-                          .arg(bytes));
-            return;
-        }
-        QFile::remove(destination);
-        if (!QFile::rename(partialPath, destination)) {
-            setStatus(QStringLiteral("The download finished, but it could not be moved into place."));
+        if (!error.isEmpty()) {
+            finishModelDownload(key, false);
+            setStatus(QStringLiteral("Whisper download failed for %1: %2").arg(name, error));
             return;
         }
         db_->setPreference(QStringLiteral("whisper.modelPath"), destination);
-        whisperStatus_ = QStringLiteral("Saved %1 (%2 bytes). CPU transcription. CUDA is not compiled into this build.").arg(name).arg(bytes);
-        setStatus(whisperStatus_);
-        emit settingsChanged();
         loadWhisperModel();
+        finishModelDownload(key, true);
     });
 }
 
-void Backend::chooseLocalFile(const QString &title, const QString &directory, const QString &filter,
-                              const std::function<void(const QString &)> &apply)
+void Backend::chooseLocalFiles(const FilePickerOptions &options, std::function<void(const QList<QUrl> &)> apply)
 {
-    auto *process = new QProcess(this);
-    process->setProgram(QStringLiteral("kdialog"));
-    process->setArguments({QStringLiteral("--title"), title, QStringLiteral("--getopenfilename"), directory, filter});
-    connect(process, &QProcess::finished, this, [this, process, apply](int code, QProcess::ExitStatus status) {
-        const QString path = QString::fromUtf8(process->readAllStandardOutput()).trimmed();
-        const QString error = QString::fromUtf8(process->readAllStandardError()).trimmed();
-        process->deleteLater();
-        if (status != QProcess::NormalExit) {
-            setStatus(QStringLiteral("The system file dialog did not start."));
-            return;
-        }
-        if (code != 0 || path.isEmpty()) {
-            if (!error.isEmpty() && code != 1)
-                setStatus(error);
-            return;
-        }
-        apply(path);
+    if (filePickerOpen_)
+        return;
+    filePickerOpen_ = true;
+    pickLocalFiles(this, options, [this, apply = std::move(apply)](const QList<QUrl> &files, const QString &error) {
+        filePickerOpen_ = false;
+        if (!error.isEmpty())
+            setStatus(error);
+        else if (!files.isEmpty())
+            apply(files);
     });
-    process->start();
-    if (!process->waitForStarted(1500)) {
-        process->deleteLater();
-        setStatus(QStringLiteral("KDE's file dialog (kdialog) is not available."));
-    }
+}
+
+void Backend::chooseQuestionBankFiles()
+{
+    chooseLocalFiles({QStringLiteral("Add question bank files"),
+                      QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
+                      QStringLiteral("Question banks"), {QStringLiteral("*.json")}, true},
+                     [this](const QList<QUrl> &files) { addQuestionBankFiles(files); });
 }
 
 void Backend::chooseResumeFile()
 {
-    const QString start = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    chooseLocalFile(QStringLiteral("Upload resume"), start,
-                    QStringLiteral("Resumes (*.pdf *.docx *.txt *.md *.markdown)"),
-                    [this](const QString &path) { importResume(path); });
+    chooseLocalFiles({QStringLiteral("Upload resume"),
+                      QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
+                      QStringLiteral("Resumes"), {QStringLiteral("*.pdf"), QStringLiteral("*.docx"),
+                                                  QStringLiteral("*.txt"), QStringLiteral("*.md"),
+                                                  QStringLiteral("*.markdown")}},
+                     [this, profile = profileId_](const QList<QUrl> &files) {
+                         if (profile == profileId_)
+                             importResume(files.first().toLocalFile());
+                         else
+                             setStatus(QStringLiteral("The candidate changed. Choose the resume again."));
+                     });
 }
 
 void Backend::chooseWhisperFile()
 {
-    chooseLocalFile(QStringLiteral("Choose a Whisper model"),
-                    QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
-                    QStringLiteral("Whisper models (*.bin)"),
-                    [this](const QString &path) {
-                        importWhisperModel(path);
-                        loadWhisperModel();
-                    });
+    chooseLocalFiles({QStringLiteral("Choose a Whisper model"),
+                      QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
+                      QStringLiteral("Whisper models"), {QStringLiteral("*.bin")}},
+                     [this](const QList<QUrl> &files) {
+                         importWhisperModel(files.first().toLocalFile());
+                         loadWhisperModel();
+                     });
 }
 
 void Backend::importWhisperModel(const QString &path)
@@ -593,15 +703,30 @@ void Backend::importWhisperModel(const QString &path)
     emit settingsChanged();
 }
 
-void Backend::loadWhisperModel()
+bool Backend::prepareWhisperModel()
 {
     QString error;
     const QString path = preference(QStringLiteral("whisper.modelPath"));
-    if (whisper_.load(path, &error))
-        whisperStatus_ = QStringLiteral("Loaded %1 on the CPU. The NVIDIA driver is separate from this build, and nvcc is not installed, so CUDA stays off.")
-                             .arg(QFileInfo(path).fileName());
-    else
-        whisperStatus_ = error;
+    const bool preferCuda = preference(QStringLiteral("whisper.compute"), QStringLiteral("auto")) != QStringLiteral("cpu");
+    const bool loaded = whisper_.load(path, &error, preferCuda);
+    whisperStatus_ = loaded ? QStringLiteral("%1 loaded · %2").arg(QFileInfo(path).fileName(), whisper_.computeDescription())
+                           : error;
+    verifyNumbers_ = false;
+    const auto alternate = QFileInfo(path).dir().filePath(QStringLiteral("ggml-large-v3-turbo.bin"));
+    if (loaded && !whisperBusy_ && whisper_.computeDescription().startsWith(QStringLiteral("CUDA ("))
+        && QFileInfo(path).fileName() != QStringLiteral("ggml-large-v3-turbo.bin") && QFileInfo::exists(alternate)) {
+        QString alternateError;
+        verifyNumbers_ = numberVerifier_.load(alternate, &alternateError, true)
+            && numberVerifier_.computeDescription().startsWith(QStringLiteral("CUDA ("));
+        whisperStatus_ += verifyNumbers_ ? QStringLiteral(" · turbo number check")
+                                         : QStringLiteral(" · number check unavailable");
+    }
+    return loaded;
+}
+
+void Backend::loadWhisperModel()
+{
+    prepareWhisperModel();
     setStatus(whisperStatus_);
     emit settingsChanged();
 }
@@ -613,6 +738,10 @@ QUrl Backend::downloadsDirectory() const
 
 void Backend::startPracticeListening()
 {
+    if (development_.playing() || development_.listening()) {
+        setStatus(QStringLiteral("Stop the development test first."));
+        return;
+    }
     if (!canPractice()) {
         setStatus(preparationNotice_.isEmpty()
                       ? QStringLiteral("Load a preparation before listening.")
@@ -626,19 +755,12 @@ void Backend::startPracticeListening()
     clearQuestionState();
     sessionState_ = QStringLiteral("listening");
     overlayOpen_ = false;
-    QString error;
-    const QString path = preference(QStringLiteral("whisper.modelPath"));
-    if (!path.isEmpty())
-        whisper_.load(path, &error);
+    const bool modelLoaded = prepareWhisperModel();
     audio_->start(audioDevice_);
-    if (!whisper_.loaded()) {
-        whisperStatus_ = error.isEmpty()
-                             ? QStringLiteral("No Whisper model is loaded. The meter can still move.")
-                             : error;
-        setStatus(QStringLiteral("Microphone is on. Whisper has no model yet, so words will not appear. Use Choose model file and pick a ggml .bin, such as the one in Downloads."));
+    if (!modelLoaded) {
+        setStatus(whisperStatus_);
     } else {
-        whisperStatus_ = QStringLiteral("Listening with %1 on the CPU.").arg(QFileInfo(path).fileName());
-        setStatus(QStringLiteral("Listening. Prepared answers update from the local library and do not need Ollama. Whisper on the CPU can take a moment after you stop talking."));
+        setStatus(QStringLiteral("Listening with Whisper · %1").arg(whisper_.computeDescription()));
     }
     emit sessionChanged();
     emit settingsChanged();
@@ -657,6 +779,10 @@ void Backend::stopPracticeListening()
 
 void Backend::startAudioTest()
 {
+    if (development_.playing() || development_.listening()) {
+        setStatus(QStringLiteral("Stop the development test first."));
+        return;
+    }
     audioTestOnly_ = true;
     audioFrameCount_ = 0;
     audio_->start(audioDevice_);
@@ -688,18 +814,24 @@ QString Backend::exampleRecordingPath() const
 
 void Backend::replayWavFile(const QString &path)
 {
+    if (!development_.playing() && !development_.listening())
+        beginWavReplay(path);
+}
+
+bool Backend::beginWavReplay(const QString &path)
+{
     const QString local = path == QStringLiteral("example") ? exampleRecordingPath()
                          : QUrl(path).isLocalFile() ? QUrl(path).toLocalFile()
                                                     : path;
     QFile file(local);
     if (!file.open(QIODevice::ReadOnly)) {
         setStatus(QStringLiteral("The WAV file could not be opened."));
-        return;
+        return false;
     }
     const QByteArray data = file.readAll();
     if (data.size() < 44 || !data.startsWith("RIFF") || !data.mid(8, 4).startsWith("WAVE")) {
         setStatus(QStringLiteral("That file is not a PCM WAV."));
-        return;
+        return false;
     }
     auto read16 = [](const QByteArray &bytes, int offset) {
         quint16 value = 0;
@@ -713,6 +845,8 @@ void Backend::replayWavFile(const QString &path)
             memcpy(&value, bytes.constData() + offset, 4);
         return value;
     };
+    replayPcm_.clear();
+    int format = 0;
     int channels = 1;
     int rate = 16000;
     int bits = 16;
@@ -720,7 +854,10 @@ void Backend::replayWavFile(const QString &path)
     while (dataOffset + 8 < data.size()) {
         const QByteArray id = data.mid(dataOffset, 4);
         const quint32 size = read32(data, dataOffset + 4);
-        if (id == "fmt " && dataOffset + 24 <= data.size()) {
+        if (size > data.size() - dataOffset - 8)
+            break;
+        if (id == "fmt " && size >= 16) {
+            format = read16(data, dataOffset + 8);
             channels = read16(data, dataOffset + 10);
             rate = int(read32(data, dataOffset + 12));
             bits = read16(data, dataOffset + 22);
@@ -733,9 +870,10 @@ void Backend::replayWavFile(const QString &path)
             break;
         dataOffset += step;
     }
-    if (bits != 16 || replayPcm_.isEmpty()) {
+    if (format != 1 || bits != 16 || replayPcm_.isEmpty() || channels < 1 || channels > 8
+        || rate < 8000 || rate > 192000 || replayPcm_.size() % (channels * 2)) {
         setStatus(QStringLiteral("The replay test needs 16-bit PCM audio."));
-        return;
+        return false;
     }
     replayRate_ = rate;
     replayChannels_ = qMax(1, channels);
@@ -743,10 +881,20 @@ void Backend::replayWavFile(const QString &path)
     audioFrameCount_ = 0;
     resetSpeech();
     reloadQuestions();
+    const bool modelLoaded = prepareWhisperModel();
+    if (development_.playing()) {
+        if (!modelLoaded) {
+            setStatus(whisperStatus_);
+            return false;
+        }
+        // Exercise the same silence endpoint as a live speaker.
+        replayPcm_.append(QByteArray(rate * channels * 2 * 2, '\0'));
+    }
     if (sessionId_ == 0)
         sessionState_ = QStringLiteral("replaying");
     if (!replayTimer_) {
         replayTimer_ = new QTimer(this);
+        replayTimer_->setTimerType(Qt::PreciseTimer);
         connect(replayTimer_, &QTimer::timeout, this, [this] {
             const int bytesPerFrame = 2 * replayChannels_;
             const int frames = qMax(1, replayRate_ / 10);
@@ -759,7 +907,10 @@ void Backend::replayWavFile(const QString &path)
                     queueWhisperWindow(true);
                 if (sessionId_ == 0)
                     sessionState_ = QStringLiteral("ready");
-                setStatus(QStringLiteral("Example recording finished."));
+                if (development_.playing())
+                    development_.playbackEnded();
+                else
+                    setStatus(QStringLiteral("Example recording finished."));
                 emit sessionChanged();
                 return;
             }
@@ -767,7 +918,11 @@ void Backend::replayWavFile(const QString &path)
             replayOffset_ += chunk.size();
             audio_->writePlayback(chunk);
             const QByteArray mono = AudioConvert::toPcm16Mono(chunk, AudioFormat{replayRate_, replayChannels_}, 16000);
-            appendWhisperPcm(mono);
+            if (!paused_) {
+                recentAudio_.append(mono);
+                audioSamplesSeen_ += mono.size() / 2;
+                appendWhisperPcm(mono);
+            }
             ++audioFrameCount_;
             speechDetected_ = !AudioConvert::isSilence(mono);
             if (speechDetected_ && whisperSamples_.size() > 16000 * 2)
@@ -775,26 +930,37 @@ void Backend::replayWavFile(const QString &path)
             emit sessionChanged();
         });
     }
-    QString error;
-    whisper_.load(preference(QStringLiteral("whisper.modelPath")), &error);
     const bool playing = audio_->startPlayback(QByteArray(), replayRate_, replayChannels_);
     if (!playing)
         setStatus(QStringLiteral("The recording could not be played through the speakers or headphones."));
-    else if (!whisper_.loaded())
+    else if (!modelLoaded)
         setStatus(QStringLiteral("Playing the example recording through the default speakers or headphones. Load a Whisper model to transcribe it."));
+    else if (development_.playing())
+        setStatus(QStringLiteral("Transcribing the test recording · %1").arg(whisper_.computeDescription()));
     else
-        setStatus(QStringLiteral("Playing the example recording through the default speakers or headphones."));
+        setStatus(QStringLiteral("Transcribing the example recording · %1").arg(whisper_.computeDescription()));
     examplePlayback_ = QStringLiteral("playing");
     replayTimer_->start(100);
     emit sessionChanged();
+    emit settingsChanged();
+    return true;
 }
 
 void Backend::toggleExampleWav()
 {
+    if (history_->active()) {
+        setStatus("Finish the interview before playing an example.");
+        return;
+    }
+    if (development_.playing() || development_.listening()) {
+        setStatus(QStringLiteral("Stop the development test first."));
+        return;
+    }
     if (examplePlayback_ == QStringLiteral("playing")) {
         if (replayTimer_)
             replayTimer_->stop();
         audio_->setPlaybackPaused(true);
+        resetRecovery();
         examplePlayback_ = QStringLiteral("paused");
         setStatus(QStringLiteral("Example recording paused."));
         emit sessionChanged();
@@ -816,11 +982,20 @@ void Backend::noteAudio(const QByteArray &pcm24k)
 {
     ++audioFrameCount_;
     speechDetected_ = !AudioConvert::isSilence(pcm24k);
+    if (audioTestOnly_)
+        return;
+    const QByteArray mono = AudioConvert::toPcm16Mono(pcm24k, AudioFormat{24000, 1}, kWhisperSampleRate);
+    const bool couldRecover = canRecoverQuestion();
+    recentAudio_.append(mono);
+    audioSamplesSeen_ += mono.size() / 2;
+    if (history_->active())
+        history_->zoomAudio(mono, audioSamplesSeen_);
+    if (!couldRecover && canRecoverQuestion())
+        emit sessionChanged();
     if (preference(QStringLiteral("ai.transcription"), QStringLiteral("whisper")) != QStringLiteral("whisper"))
         return;
-    if (!whisper_.loaded() || audioTestOnly_)
+    if (!whisper_.loaded())
         return;
-    const QByteArray mono = AudioConvert::toPcm16Mono(pcm24k, AudioFormat{24000, 1}, 16000);
     appendWhisperPcm(mono);
     if (speechDetected_ && whisperSamples_.size() > 16000)
         transcribeWindow();
@@ -828,11 +1003,17 @@ void Backend::noteAudio(const QByteArray &pcm24k)
 
 void Backend::resetSpeech()
 {
+    zoomEndpointTimer_.stop();
     ++whisperSerial_;
+    ++matchSerial_;
+    cancelQuestionCheck();
+    latestSpeechStart_ = -1;
+    conversation_.finishLiveSpeech();
     collecting_ = false;
     queuedWhisper_.clear();
     whisperSamples_.clear();
     accumulatedTranscript_.clear();
+    pendingFigures_.clear();
     utteranceClosed_ = true;
     silenceMs_ = 0;
     inSpeech_ = false;
@@ -840,15 +1021,130 @@ void Backend::resetSpeech()
     speechBuffer_.clear();
     turn_.reset();
     transcripts_.reset();
+    resetRecovery();
     publishHeard({});
 }
 
-void Backend::queueWhisperWindow(bool endpoint)
+bool Backend::canRecoverQuestion() const
+{
+    return !paused_ && !recoveringQuestion_ && recentAudio_.size() >= kRecoveryMinBytes;
+}
+
+void Backend::resetRecovery()
+{
+    ++recoverySerial_;
+    recentAudio_.clear();
+    pendingRecoveryAudio_.clear();
+    recoveringQuestion_ = false;
+    recoveryStatus_.clear();
+    recoveryContext_.reset();
+    recoveredQuestions_.clear();
+    answeredQuestions_.clear();
+    recoveredQuestionIndex_ = -1;
+    recoveredThrough_ = -1;
+}
+
+void Backend::recoverRecentQuestion()
+{
+    if (!canRecoverQuestion())
+        return;
+    if (!whisper_.loaded() && preference(QStringLiteral("whisper.modelPath")).isEmpty()) {
+        recoveryStatus_ = QStringLiteral("Choose a local Whisper model in Settings → Transcription.");
+        emit sessionChanged();
+        return;
+    }
+    recoverySnapshotEnd_ = audioSamplesSeen_;
+    recoveryTurnRevision_ = liveTurnRevision_;
+    recoveryContext_ = conversation_;
+    pendingRecoveryAudio_ = recentAudio_.snapshot();
+    recoveringQuestion_ = true;
+    recoveryStatus_ = QStringLiteral("Checking the last 15 seconds…");
+    recoveredQuestions_.clear();
+    recoveredQuestionIndex_ = -1;
+    emit sessionChanged();
+    transcribeWindow();
+}
+
+void Backend::transcribeRecovery()
+{
+    whisperBusy_ = true;
+    const QByteArray snapshot = std::exchange(pendingRecoveryAudio_, {});
+    const QString prompt = whisperPrompt_;
+    const bool useLiveWhisper = whisper_.loaded();
+    const QString modelPath = useLiveWhisper ? QString() : preference(QStringLiteral("whisper.modelPath"));
+    const bool preferCuda = preference(QStringLiteral("whisper.compute"), QStringLiteral("auto")) != QStringLiteral("cpu");
+    const int serial = recoverySerial_;
+    auto *watcher = new QFutureWatcher<RecoveryDecode>(this);
+    connect(watcher, &QFutureWatcher<RecoveryDecode>::finished, this, [this, watcher, serial] {
+        whisperBusy_ = false;
+        const auto [segments, error] = watcher->result();
+        watcher->deleteLater();
+        if (serial == recoverySerial_) {
+            recoveringQuestion_ = false;
+            QStringList answered = answeredQuestions_;
+            if (!liveAnswer_.isEmpty())
+                answered.append(liveQuestion_);
+            QStringList normalized;
+            for (const auto &segment : segments)
+                normalized.append(TranscriptReconciler::normalizeHeard(segment));
+            recoveredQuestions_ = QuestionRecognizer::recoveryQuestions(normalized, answered);
+            if (!error.isEmpty())
+                recoveryStatus_ = error;
+            else if (recoveredQuestions_.isEmpty())
+                recoveryStatus_ = QStringLiteral("No unanswered question found in the last 15 seconds.");
+            else if (liveTurnRevision_ != recoveryTurnRevision_ && liveQuestionEndSample_ > recoverySnapshotEnd_)
+                recoveryStatus_ = QStringLiteral("Choose a recovered question.");
+            else
+                chooseRecoveredQuestion(0);
+            emit sessionChanged();
+        }
+        if (!pendingRecoveryAudio_.isEmpty() || !queuedWhisper_.isEmpty())
+            transcribeWindow();
+    });
+    recoveryFuture_ = QtConcurrent::run([this, snapshot, prompt, useLiveWhisper, modelPath, preferCuda] {
+        RecoveryDecode result;
+        const auto *pcm = reinterpret_cast<const qint16 *>(snapshot.constData());
+        if (std::none_of(pcm, pcm + snapshot.size() / 2, [](qint16 sample) { return sample > 32 || sample < -32; }))
+            return result;
+        QVector<float> samples(snapshot.size() / 2);
+        for (qsizetype i = 0; i < samples.size(); ++i)
+            samples[i] = pcm[i] / 32768.f;
+        if (useLiveWhisper) {
+            whisper_.transcribe(samples, prompt, &result.second, &result.first);
+        } else {
+            WhisperEngine recoveryWhisper;
+            if (recoveryWhisper.load(modelPath, &result.second, preferCuda))
+                recoveryWhisper.transcribe(samples, prompt, &result.second, &result.first);
+        }
+        return result;
+    });
+    watcher->setFuture(recoveryFuture_);
+}
+
+void Backend::chooseRecoveredQuestion(int index)
+{
+    if (paused_ || recoveringQuestion_ || index < 0 || index >= recoveredQuestions_.size()
+        || (index == recoveredQuestionIndex_ && liveQuestion_ == recoveredQuestions_.at(index)))
+        return;
+    ++matchSerial_;
+    cancelQuestionCheck();
+    conversation_.finishLiveSpeech();
+    recoveredThrough_ = recoverySnapshotEnd_;
+    recoveredQuestionIndex_ = index;
+    recoveryStatus_.clear();
+    applyUtterance(recoveredQuestions_.at(index), true, {}, true, true);
+}
+
+void Backend::queueWhisperWindow(bool endpoint, int omittedSamples)
 {
     if (whisperSamples_.isEmpty())
         return;
-    queuedWhisper_.enqueue({whisperSamples_, endpoint});
+    // Silence detection can close the window before its last frame is added to whisperSamples_.
+    // Preserve the existing live endpoint and describe the actual first sample separately.
+    queuedWhisper_.enqueue({whisperSamples_, endpoint, audioSamplesSeen_,
+                            audioSamplesSeen_ - omittedSamples - whisperSamples_.size()});
     if (endpoint) {
+        zoomEndpointTimer_.stop();
         utteranceClosed_ = true;
         whisperSamples_.clear();
     } else {
@@ -868,48 +1164,79 @@ void Backend::appendWhisperPcm(const QByteArray &mono16)
         return;
     if (silent) {
         silenceMs_ += qMax(1, sampleCount * 1000 / 16000);
-        if (silenceMs_ >= 2000) {
-            queueWhisperWindow(true);
+        if (silenceMs_ >= endpointSilenceMs) {
+            queueWhisperWindow(true, sampleCount);
             return;
         }
     } else {
+        if (sessionOpen() && audioDevice_ == QStringLiteral("Zoom only"))
+            zoomEndpointTimer_.start(endpointSilenceMs + 100);
+        if (utteranceClosed_)
+            speechResumed();
         silenceMs_ = 0;
         utteranceClosed_ = false;
     }
     const auto *samples = reinterpret_cast<const qint16 *>(mono16.constData());
     for (int i = 0; i < sampleCount; ++i)
         whisperSamples_.push_back(samples[i] / 32768.f);
-    if (whisperSamples_.size() >= 16000 * 12)
+    // Preserve clauses that cross the old 12 s cut. Leave room for endpoint
+    // silence inside Whisper's 30 s context. Prefer an actual pause to a split.
+    if (whisperSamples_.size() >= 16000 * 24 && (!silent || whisperSamples_.size() >= 16000 * 27))
         queueWhisperWindow(false);
 }
 
 void Backend::transcribeWindow()
 {
-    if (whisperBusy_ || !whisper_.loaded())
+    if (whisperBusy_)
+        return;
+    if (!pendingRecoveryAudio_.isEmpty()) {
+        transcribeRecovery();
+        return;
+    }
+    if (!whisper_.loaded())
         return;
     const bool frozen = !queuedWhisper_.isEmpty();
     if (!frozen && whisperSamples_.size() < 8000)
         return;
-    const WhisperWindow window = frozen ? queuedWhisper_.dequeue() : WhisperWindow{whisperSamples_, false};
+    const WhisperWindow window = frozen ? queuedWhisper_.dequeue() : WhisperWindow{whisperSamples_, false, audioSamplesSeen_};
     whisperBusy_ = true;
     transcribing_ = true;
     emit sessionChanged();
     const int serial = whisperSerial_;
-    auto *watcher = new QFutureWatcher<QString>(this);
-    connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher, serial, frozen, endpoint = window.endpoint] {
+    auto *watcher = new QFutureWatcher<WindowResult>(this);
+    connect(watcher, &QFutureWatcher<WindowResult>::finished, this,
+            [this, watcher, serial, frozen, endpoint = window.endpoint, endSample = window.endSample,
+             session = sessionId_, firstSample = window.firstSample] {
         whisperBusy_ = false;
         transcribing_ = false;
-        const QString text = watcher->result().trimmed();
+        const auto result = watcher->result();
+        const QString text = result.text.trimmed();
         watcher->deleteLater();
+        if (frozen && serial == whisperSerial_ && history_->active() && !result.failed)
+            history_->zoomFinal(session, firstSample, endSample, text, endpoint);
         if (serial == whisperSerial_ && !paused_ && (frozen || queuedWhisper_.isEmpty())) {
             if (text.isEmpty() || text.startsWith(QStringLiteral("Whisper")) || text.startsWith(QStringLiteral("Not enough speech"))
                 || text.startsWith(QStringLiteral("Load a Whisper model"))) {
                 if (!text.isEmpty())
                     whisperStatus_ = text;
-            } else {
+            } else if (!endpoint || endSample > recoveredThrough_) {
                 const QString joined = TranscriptReconciler::stitch(accumulatedTranscript_, TranscriptReconciler::normalizeHeard(text));
                 publishHeard(turn_.preview(joined));
-                handleUtterance(joined, endpoint);
+                // A live endpoint can include the same speech plus silence after the recovery click.
+                const bool canBeEcho = endpoint && recoveredThrough_ >= 0 && endSample - recoveredThrough_ <= kRecoveryEchoSamples;
+                const bool sameQuestion = canBeEcho && !QuestionRecognizer::recoveryQuestions({joined}).isEmpty()
+                    && QuestionRecognizer::recoveryQuestions({joined}, recoveredQuestions_).isEmpty();
+                if (!sameQuestion) {
+                    if (!result.conflict.isEmpty() && !pendingFigures_.contains(result.conflict)) {
+                        if (!pendingFigures_.isEmpty())
+                            pendingFigures_ += QStringLiteral(", ");
+                        pendingFigures_ += result.conflict;
+                        pendingFigures_.truncate(160);
+                    }
+                    handleUtterance(joined, endpoint, endSample);
+                } else {
+                    turn_.reset();
+                }
                 if (frozen)
                     accumulatedTranscript_ = joined;
             }
@@ -917,13 +1244,22 @@ void Backend::transcribeWindow()
                 accumulatedTranscript_.clear();
         }
         emit sessionChanged();
-        if (!queuedWhisper_.isEmpty())
+        if (!pendingRecoveryAudio_.isEmpty() || !queuedWhisper_.isEmpty())
             transcribeWindow();
     });
-    whisperFuture_ = QtConcurrent::run([this, samples = window.samples] {
+    const QString prompt = whisperPrompt_;
+    const bool verify = frozen && verifyNumbers_ && usesChatGptQuestionCheck();
+    whisperFuture_ = QtConcurrent::run([this, samples = window.samples, prompt, verify] {
         QString error;
-        const QString text = whisper_.transcribe(samples, &error);
-        return error.isEmpty() ? text : error;
+        const QString text = whisper_.transcribe(samples, prompt, &error);
+        WindowResult result{error.isEmpty() ? text : error, {}, !error.isEmpty()};
+        static const QRegularExpression digits(QStringLiteral(R"(\d)"));
+        if (verify && error.isEmpty() && text.contains(digits)) {
+            const auto second = numberVerifier_.transcribe(samples, prompt, &error);
+            if (error.isEmpty())
+                result.conflict = TranscriptReconciler::figureConflict(text, second);
+        }
+        return result;
     });
     watcher->setFuture(whisperFuture_);
 }

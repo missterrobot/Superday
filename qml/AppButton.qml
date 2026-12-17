@@ -3,102 +3,55 @@ import QtQuick.Controls
 
 Button {
     id: control
+
     property bool selected: false
     property bool alignLeft: false
+    property bool prominent: false
+    property bool quiet: false
+    property bool downloading: false
     property color textColor: Theme.text
     property string mark: ""
 
     implicitHeight: Theme.controlHeight
-    leftPadding: 14
-    rightPadding: 14
+    leftPadding: 13
+    rightPadding: 13
     font.pixelSize: Theme.fontBody
-    opacity: enabled ? 1 : 0.4
-    scale: pressed ? 0.97 : 1
-    Behavior on scale {
-        NumberAnimation { duration: 90; easing.type: Easing.OutQuad }
+    font.weight: prominent || selected ? Font.DemiBold : Font.Normal
+    hoverEnabled: true
+    opacity: enabled || downloading ? 1 : 0.5
+
+    contentItem: Text {
+        text: control.mark === "play" ? "▸  " + control.text
+              : control.mark === "pause" ? "Ⅱ  " + control.text : control.text
+        textFormat: Text.PlainText
+        color: control.downloading ? Theme.good
+             : control.prominent ? Theme.ink : control.selected ? Theme.accent : control.textColor
+        font: control.font
+        horizontalAlignment: control.alignLeft ? Text.AlignLeft : Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
     }
 
-    contentItem: Item {
-        implicitWidth: labelRow.implicitWidth
-        implicitHeight: labelRow.implicitHeight
-        Row {
-            id: labelRow
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.left: control.alignLeft ? parent.left : undefined
-            anchors.horizontalCenter: control.alignLeft ? undefined : parent.horizontalCenter
-            spacing: control.mark === "play" || control.mark === "pause" ? 8 : 0
-            Item {
-                width: control.mark === "play" || control.mark === "pause" ? 12 : 0
-                height: 12
-                visible: width > 0
-                anchors.verticalCenter: parent.verticalCenter
-                Canvas {
-                    id: markIcon
-                    anchors.fill: parent
-                    onPaint: {
-                        const ctx = getContext("2d")
-                        ctx.clearRect(0, 0, width, height)
-                        ctx.fillStyle = control.enabled ? control.textColor : Theme.muted
-                        if (control.mark === "play") {
-                            ctx.beginPath()
-                            ctx.moveTo(1, 0)
-                            ctx.lineTo(11, 6)
-                            ctx.lineTo(1, 12)
-                            ctx.closePath()
-                            ctx.fill()
-                        } else {
-                            ctx.fillRect(1, 0, 3, 12)
-                            ctx.fillRect(7, 0, 3, 12)
-                        }
-                    }
-                    onWidthChanged: requestPaint()
-                    onHeightChanged: requestPaint()
-                    Connections {
-                        target: control
-                        function onMarkChanged() { markIcon.requestPaint() }
-                        function onEnabledChanged() { markIcon.requestPaint() }
-                    }
-                }
-            }
-            Text {
-                text: control.text
-                color: control.enabled ? control.textColor : Theme.muted
-                font.pixelSize: Theme.fontBody
-                font.bold: control.selected
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-            }
-        }
-    }
-
-    background: Item {
+    background: Rectangle {
+        radius: Theme.buttonRadius
+        color: control.prominent ? (control.down ? "#d4a16c" : control.hovered ? "#f7cc9b" : Theme.accent)
+             : control.selected ? Theme.accentSurface
+             : control.down || control.hovered ? Theme.panelAlt
+             : control.quiet ? "transparent" : Theme.panel
+        border.width: control.visualFocus || (!control.quiet && !control.prominent) ? 1 : 0
+        border.color: control.visualFocus || control.selected ? Theme.accent : Theme.line
+        Behavior on color { ColorAnimation { duration: 100 } }
         Rectangle {
-            anchors.fill: face
-            anchors.topMargin: 3
-            radius: Theme.buttonRadius
-            color: "#000000"
-            opacity: control.pressed ? 0.18 : 0.42
-            Behavior on opacity { NumberAnimation { duration: 90 } }
-        }
-        Rectangle {
-            id: face
             anchors.fill: parent
-            anchors.topMargin: control.pressed ? 2 : 0
-            anchors.bottomMargin: control.pressed ? 0 : 3
-            radius: Theme.buttonRadius
-            border.width: 1
-            border.color: control.hovered || control.selected ? "#8b95a6" : "#667184"
-            color: control.selected ? "#4c5668" : (control.hovered ? "#414b5e" : "#343d4e")
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.leftMargin: 2
-                anchors.rightMargin: 2
-                height: 1
-                color: "#99000000"
+            radius: parent.radius
+            color: Theme.good
+            visible: control.downloading
+            opacity: 0.10
+            SequentialAnimation on opacity {
+                running: control.downloading && control.visible
+                loops: Animation.Infinite
+                NumberAnimation { from: 0.10; to: 0.26; duration: 1250; easing.type: Easing.InOutSine }
+                NumberAnimation { from: 0.26; to: 0.10; duration: 1250; easing.type: Easing.InOutSine }
             }
-            Behavior on anchors.topMargin { NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
         }
     }
 }

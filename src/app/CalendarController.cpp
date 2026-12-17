@@ -1,5 +1,6 @@
 #include "app/CalendarController.h"
 #include "app/Backend.h"
+#include "calendar/EventLinks.h"
 #include "calendar/ThankYou.h"
 #include "platform/common/InterviewKey.h"
 #include <QDesktopServices>
@@ -30,6 +31,13 @@ void CalendarController::initialize()
             [this](const QString &s, bool reconnect)
             {
                 reconnect_ |= reconnect;
+                if (operation_ == "source" || operation_ == "launch")
+                {
+                    source_["error"] = s;
+                    sourceRef_.clear();
+                    if (operation_ == "launch")
+                        b->setStatus(s);
+                }
                 // Only preflight failures use this signal. Once submitted, mailResult
                 // distinguishes a definitive rejection from an uncertain outcome.
                 if (sending_)
@@ -92,6 +100,35 @@ void CalendarController::initialize()
                 emit resultsChanged();
                 setState("Check the date and select only the interviewers you want to save.");
             });
+    connect(&client_, &CalendarClient::sourceReady, this, [this](QVariantMap web) {
+        const auto key = source_.value("key").toLongLong();
+        const bool launch = operation_ == "launch";
+        if (!key || (!launch && operation_ != "source"))
+            return;
+        try {
+            // A link can be removed or replaced while Google is responding.
+            const auto current = store().eventReference(profile_, key);
+            if (!usable() || current["subject"] != client_.subject()
+                || !CalendarClient::sameOccurrence(sourceRef_, current))
+                throw TrackerError{"Reopen this event to check the current link."};
+            web["key"] = key;
+            if (web["calendar"].toUrl().isEmpty())
+                web["error"] = "Google did not provide a Calendar link.";
+            source_ = web;
+        } catch (const TrackerError &e) {
+            source_ = {{"key",key}, {"error",e.message}};
+        }
+        sourceRef_.clear();
+        const auto issue = source_.value("error").toString();
+        if (launch) {
+            if (issue.isEmpty())
+                openCalendar(source_["calendar"].toString());
+            source_.clear();
+        }
+        if (launch && !issue.isEmpty())
+            b->setStatus(issue);
+        setState(issue);
+    });
     connect(&client_, &CalendarClient::revoked, this,
             [this]
             {
@@ -132,6 +169,8 @@ void CalendarController::setState(const QString &message, const QString &activit
 }
 void CalendarController::clearResults()
 {
+    source_.clear();
+    sourceRef_.clear();
     events_.clear();
     selection_.clear();
     emit resultsChanged();
@@ -158,7 +197,7 @@ void CalendarController::cancel()
 }
 void CalendarController::beforeLive()
 {
-    if (busy() || !review_.isEmpty() || !events_.isEmpty() || !selection_.isEmpty())
+    if (busy() || !review_.isEmpty() || !events_.isEmpty() || !selection_.isEmpty() || !source_.isEmpty())
         cancel();
 }
 bool CalendarController::usable() const
@@ -478,6 +517,64 @@ void CalendarController::select(int index)
     setState("Checking event and interviewers…", "select");
     client_.select(events_[index].toMap());
 }
+void CalendarController::inspectEvent(qint64 key, bool launch)
+{
+    if (!key || !usable() || busy())
+        return;
+    source_ = {{"key",key}};
+    if (!ready()) {
+        source_["error"] = status_;
+        emit changed();
+        b->setStatus(status_);
+        return;
+    }
+    try {
+        sourceRef_ = store().eventReference(profile_, key);
+    } catch (const TrackerError &e) {
+        source_["error"] = e.message;
+        b->setStatus(e.message);
+        setState(e.message);
+        return;
+    }
+    setState("Checking Google Calendar…", launch ? "launch" : "source");
+    client_.loadSource(sourceRef_);
+}
+
+void CalendarController::closeSource(qint64 key)
+{
+    if (!key || operation_ == "launch" || source_.value("key").toLongLong() != key)
+        return;
+    if (operation_ == "source") {
+        client_.cancel();
+        setState({});
+    }
+    source_.clear();
+    sourceRef_.clear();
+    emit changed();
+}
+
+void CalendarController::openWeb(const QUrl &url)
+{
+    if (!usable() || !store().vault.unlocked())
+        return;
+    if (url.isEmpty() || !QDesktopServices::openUrl(url))
+        b->setStatus("Could not open this link in the system browser.");
+    else
+        b->setStatus("Opened in the system browser.");
+}
+void CalendarController::openCalendar(const QString &url)
+{
+    openWeb(EventLinks::calendar(url));
+}
+void CalendarController::openEmail(const QString &url)
+{
+    openWeb(EventLinks::message(url));
+}
+void CalendarController::searchGmail(const QString &title)
+{
+    openWeb(EventLinks::search(title, email()));
+}
+
 void CalendarController::refresh()
 {
     if (!ready())
@@ -533,6 +630,8 @@ bool CalendarController::resolve(qint64 meeting, const QString &action, const QS
     try
     {
         store().resolveCalendar(profile_, app_, meeting, client_.subject(), action, revision);
+        if (action == "unlink")
+            closeSource(meeting);
         if (action == "cancel" && b->tracker_.nextMeeting_ == meeting)
             b->tracker_.nextMeeting_ = 0;
         b->tracker_.refresh();

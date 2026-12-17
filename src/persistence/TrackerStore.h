@@ -27,6 +27,7 @@ class TrackerStore
     void removeItem(qint64 profile, qint64 key);
     void completeItem(qint64 profile, qint64 key, bool done);
     QVariantMap preparePost(qint64 profile, qint64 key, const QString &subject);
+    QVariantMap eventReference(qint64 profile, qint64 key) const;
     void confirmPost(qint64 profile, qint64 key, const QString &subject, const QVariantMap &event);
     QString calendarSlot(qint64 profile, bool create = false);
     void removeCalendarSlot(qint64 profile);

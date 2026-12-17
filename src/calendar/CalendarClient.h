@@ -30,6 +30,7 @@ class CalendarClient final : public QObject
     void createEvent(const QVariantMap &draft);
     void list();
     void select(const QVariantMap &entry);
+    void loadSource(const QVariantMap &link);
     void refresh(const QVariantList &links);
     void revoke();
     void cancel();
@@ -39,6 +40,7 @@ class CalendarClient final : public QObject
     void failed(const QString &message, bool reconnect);
     void listed(const QVariantList &events);
     void selected(const QVariantMap &event);
+    void sourceReady(const QVariantMap &source);
     void created(const QVariantMap &event);
     void mailResult(const QString &messageId, bool uncertain, const QString &error);
     void checked(const QVariantMap &link, const QVariantMap &event);

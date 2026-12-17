@@ -39,6 +39,13 @@ A Google Cloud project gives Google a name and identity to show when you sign in
 
 The agenda puts the next event and the most recently completed event first. Use **Prepare** or **Set up live** for the upcoming round, **Review call** for a completed interview, and **Follow-ups** or **Reminders** to review pending tasks. On narrow windows the agenda sits below the grid.
 
+## Open the event or invitation
+
+- Click **Google Calendar ↗** on a linked agenda entry or **Open in Google Calendar ↗** in its details. Superday checks the saved event against the connected account, including the date of a recurring occurrence. This works for earlier imports and for independent events added to Google. Unlock storage and connect the same account to look up a link.
+- **Open original email ↗** opens a Gmail message in your browser. [Google Calendar event details](https://developers.google.com/workspace/calendar/api/v3/reference/events) can include a source URL, but only the event creator can see the source field. An invitation can show the organizer without providing the email link.
+- When a direct link is missing, **Search Gmail ↗** opens a [subject search](https://support.google.com/mail/answer/7190) using the Google event title. Results can include updates and unrelated messages. If the subject differs, try the organizer's address in Gmail. Superday receives no inbox access or search results.
+- To keep a specific email, open it in Gmail, copy its browser address and choose **Link email** on the interview or **Link original email** in the event editor. Paste the address and save. This also works for local events. A saved link takes precedence over Google's source. Use **Clear link → Save** in the editor to remove it. Check the signed-in account in your browser if you use multiple Google accounts.
+
 ## Review a call and write a thank-you
 
 1. Select a completed interview or **Review call**. The review brings together notes, your saved takeaway, transcript links when available, **Debrief**, accepted next steps and the next round for this opportunity.
@@ -61,7 +68,7 @@ The sign-in window lasts five minutes. Once it expires, close the old browser ta
 ## What stays private
 
 - Google's [read-only permission](https://developers.google.com/workspace/calendar/api/auth) covers events on all calendars you own. Superday queries only the primary calendar. It requests your email to identify the account. Event creation and Gmail sending each require additional consent. Superday does not send invitations, edit events or RSVP.
-- Event titles stay in memory while browsing. Superday fetches contacts when you open an event. Only selected contacts and the link details enter encrypted interview storage. Interview round, time and status remain ordinary local scheduling fields. Calendar data is excluded from AI prompts.
+- Event titles stay in memory while browsing. Superday fetches contacts when you review an import. Opening a linked entry requests its Calendar link, source, organizer and title. Only selected contacts, event references and Gmail links you save enter encrypted interview storage. Pasted Gmail links stay out of Google event creation, thank-you drafts and AI prompts. Interview round, time and status remain ordinary local scheduling fields.
 - Sign-in uses the [desktop browser flow](https://developers.google.com/identity/protocols/oauth2/native-app) with a temporary loopback listener. Superday uses the system credential store for the desktop client and refresh token. A warning tells you if the connection will last only for this session.
 - With this [Testing configuration](https://developers.google.com/identity/protocols/oauth2#expiration), Google expires the refresh token after seven days. Use **Google Calendar → Reconnect** for reading or **Enable Google event creation** for writing. To change accounts, use **Disconnect account** first. **Disconnect locally** keeps your interviews. **Revoke and disconnect** also withdraws Google access for that app and account, which can affect other devices.
 - Starting a live session cancels pending Google work. Cancellation cannot recall an email already submitted. Closing Superday ends the app. There is no tray process.

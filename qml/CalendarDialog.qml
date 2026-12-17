@@ -233,6 +233,12 @@ Dialog {
                             Heading { text: eventRow.entry.title || "Untitled event"; font.pixelSize: 14 }
                             Copy { text: panel.stamp(eventRow.entry.start) + (eventRow.entry.series ? "   ·   Recurring" : "") + (eventRow.entry.tentative ? "   ·   Tentative" : "") }
                         }
+                        Action {
+                            visible: !!String(eventRow.entry.calendar || "")
+                            text: "Calendar ↗"
+                            quiet: true
+                            onClicked: panel.service.openCalendar(String(eventRow.entry.calendar))
+                        }
                         Action { text: "Review"; enabled: panel.canBrowse; onClicked: panel.service.select(eventRow.modelData.number) }
                     }
                 }
@@ -254,6 +260,7 @@ Dialog {
                 spacing: 14
                 Heading { text: panel.choice.title || "Untitled event" }
                 Copy { text: panel.stamp(panel.choice.start)+"   –   "+panel.stamp(panel.choice.end); color: Theme.accent }
+                EventLinks { entry: panel.choice; showing: panel.visible; preview: true }
                 Copy { visible: !!panel.target.id; text: [panel.current.company,panel.current.title].filter(Boolean).join("   ·   ") }
                 InterviewRoles {
                     id: roles

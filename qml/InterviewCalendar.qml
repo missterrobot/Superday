@@ -513,7 +513,23 @@ ColumnLayout {
                                             maximumLineCount: 2; wrapMode: Text.Wrap
                                         }
                                         Copy { text: [card.e.kind || card.e.round, card.standalone ? card.e.company : card.e.company ? card.e.title : ""].filter(Boolean).join("  ·  "); color: Theme.text }
-                                        Copy { text: [card.e.status,card.e.linked ? (card.standalone ? "Google copy" : "Google Calendar") : card.e.pendingPost ? "Google unconfirmed" : "",card.e.archived ? "Archived" : ""].filter(Boolean).join("  ·  "); font.pixelSize: 11 }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Copy { text: [card.e.status, card.e.pendingPost ? "Google unconfirmed" : "",card.e.archived ? "Archived" : ""].filter(Boolean).join("  ·  "); font.pixelSize: 11 }
+                                            ButtonSmall {
+                                                visible: !!card.e.linked
+                                                text: "Google Calendar ↗"
+                                                quiet: true
+                                                textColor: Theme.accent
+                                                implicitHeight: 25
+                                                enabled: !backend.calendar.busy
+                                                onClicked: {
+                                                    if (!backend.tracker.view.unlocked || !month.connected)
+                                                        month.openRound(card.e,"details")
+                                                    else backend.calendar.inspectEvent(card.e.id,true)
+                                                }
+                                            }
+                                        }
                                         Flow {
                                             Layout.fillWidth: true
                                             Layout.topMargin: 6

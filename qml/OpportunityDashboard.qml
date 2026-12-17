@@ -542,6 +542,7 @@ Flickable {
     component MeetingPanel: Panel {
         id: meetingCard
         required property var m
+        property bool inDialog: false
         readonly property bool past: m.status==="Completed"
         readonly property var linked: m.calendar || ({})
         readonly property bool changedTime: !!linked.start && m.status==="Scheduled" && !linked.cancelled && linked.start !== m.scheduled
@@ -559,6 +560,7 @@ Flickable {
         Strip {
             visible: !!meetingCard.m.hasCalendar && !!meetingCard.linked.checked && !backend.sessionOpen
             enabled: !backend.calendar.busy
+            Action { text: "Google Calendar ↗"; visible: !meetingCard.inDialog; onClicked: backend.calendar.inspectEvent(meetingCard.m.id,true) }
             Action { text: "Use Google time"; visible: meetingCard.changedTime; onClicked: backend.calendar.resolve(meetingCard.m.id,"move",meetingCard.linked.revision) }
             Action { text: "Confirm cancellation"; visible: meetingCard.withdrawn; textColor: Theme.danger; onClicked: backend.calendar.resolve(meetingCard.m.id,"cancel",meetingCard.linked.revision) }
             Action { text: "Check for changes"; visible: meetingCard.m.status==="Scheduled"; onClicked: backend.calendar.refresh() }
@@ -674,6 +676,15 @@ Flickable {
                     id: detailPanel
                     width: detailScroll.width - (detailScroll.height < implicitHeight ? 12 : 0)
                     spacing:13
+                    EventLinks {
+                        entry: detail.meeting
+                        showing: detail.visible && !calendarPanel.visible
+                        allowLink: ["Scheduled","Completed"].includes(detail.meeting.status)
+                        onLinkRequested: {
+                            editor.show(detail.meeting, detail.finished)
+                            editor.editEmailLink()
+                        }
+                    }
                     ColumnLayout {
                         visible: detail.finished
                         Layout.fillWidth:true
@@ -748,7 +759,7 @@ Flickable {
                         }
                         Action { text: detail.more ? "Hide interview details" : "More interview details"; quiet:true; onClicked:detail.more=!detail.more }
                     }
-                    MeetingPanel { visible:!detail.finished || detail.more; m: detail.meeting }
+                    MeetingPanel { visible:!detail.finished || detail.more; m: detail.meeting; inDialog:true }
                 }
             }
         }
@@ -761,7 +772,12 @@ Flickable {
         onOpenPreparation: root.go(root.current.id,0)
         onShowSource: (session,segment) => transcript.show(session,segment)
     }
-    EventEditor { id: editor; onSaved: at => root.revealSaved(at); onPrivacyRequested: dialogs.privacy() }
+    EventEditor {
+        id: editor
+        shareSource: detail.visible && detail.meetingId === original.id
+        onSaved: at => root.revealSaved(at)
+        onPrivacyRequested: dialogs.privacy()
+    }
     CalendarDialog { id: calendarPanel; onPrivacyRequested: dialogs.privacy(); onScheduled: at => root.revealSaved(at) }
     DebriefDialog { id: recap; onShowSource: (session,segment) => transcript.show(session,segment) }
     TranscriptDialog { id: transcript }

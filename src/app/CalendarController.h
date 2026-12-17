@@ -19,6 +19,7 @@ class CalendarController final : public QObject
     Q_PROPERTY(bool saved READ saved NOTIFY changed)
     Q_PROPERTY(QVariantList events READ events NOTIFY resultsChanged)
     Q_PROPERTY(QVariantMap selection READ selection NOTIFY resultsChanged)
+    Q_PROPERTY(QVariantMap eventSource READ eventSource NOTIFY changed)
   public:
     explicit CalendarController(Backend *owner);
     void initialize();
@@ -35,6 +36,12 @@ class CalendarController final : public QObject
     bool saved() const { return !slot_.isEmpty(); }
     QVariantList events() const { return events_; }
     QVariantMap selection() const { return selection_; }
+    QVariantMap eventSource() const { return source_; }
+    Q_INVOKABLE void inspectEvent(qint64 key, bool launch = false);
+    Q_INVOKABLE void closeSource(qint64 key);
+    Q_INVOKABLE void openCalendar(const QString &url);
+    Q_INVOKABLE void openEmail(const QString &url);
+    Q_INVOKABLE void searchGmail(const QString &title);
     Q_INVOKABLE void signIn(bool write = false, bool gmail = false);
     Q_INVOKABLE QVariantMap reviewMail(qint64 id, const QString &to, const QString &subject, const QString &body);
     Q_INVOKABLE void discardMailReview();
@@ -66,6 +73,8 @@ class CalendarController final : public QObject
     QString slot_, operation_, status_, warning_;
     QVariantList events_;
     QVariantMap selection_;
+    QVariantMap source_, sourceRef_;
+    void openWeb(const QUrl &url);
     int serial_ = 0, skipped_ = 0;
     bool reconnect_ = false, autoCheck_ = false;
     TrackerStore &store();

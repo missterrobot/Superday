@@ -7,6 +7,10 @@
 
 #include "security/CredentialStore.h"
 
+#if defined(_WIN32)
+#include "platform/windows/WindowsCredentialStore.h"
+#endif
+
 #include <QHash>
 
 namespace ic {
@@ -48,6 +52,13 @@ bool CredentialStore::storeNamed(const QString &account, const QString &secret, 
     }
     sessionNamed.remove(account);
     return true;
+#elif defined(_WIN32)
+    if (wincred::writeCredential(account, secret, error)) {
+        sessionNamed.remove(account);
+        return true;
+    }
+    sessionNamed.insert(account, secret);
+    return false;
 #else
     Q_UNUSED(error);
     sessionNamed.insert(account, secret);
@@ -74,6 +85,8 @@ QString CredentialStore::loadNamed(const QString &account, QString *error)
     const QString secret = QString::fromUtf8(password);
     secret_password_free(password);
     return secret;
+#elif defined(_WIN32)
+    return wincred::readCredential(account, error);
 #else
     Q_UNUSED(account);
     Q_UNUSED(error);
@@ -95,6 +108,8 @@ bool CredentialStore::clearNamed(const QString &account, QString *error)
         return false;
     }
     return true;
+#elif defined(_WIN32)
+    return wincred::deleteCredential(account, error);
 #else
     Q_UNUSED(error);
     return true;
@@ -113,7 +128,7 @@ QString CredentialStore::sessionKey()
 
 bool CredentialStore::secureStorageAvailable()
 {
-#if defined(IC_HAVE_LIBSECRET)
+#if defined(IC_HAVE_LIBSECRET) || defined(_WIN32)
     return true;
 #else
     return false;
@@ -134,6 +149,11 @@ bool CredentialStore::store(const QString &key, QString *error)
             g_error_free(gerror);
         return false;
     }
+    setSessionKey(key);
+    return true;
+#elif defined(_WIN32)
+    if (!wincred::writeCredential(QStringLiteral("openai"), key, error))
+        return false;
     setSessionKey(key);
     return true;
 #else
@@ -164,6 +184,11 @@ QString CredentialStore::load(QString *error)
     secret_password_free(password);
     sessionKey_ = key;
     return key;
+#elif defined(_WIN32)
+    const QString stored = wincred::readCredential(QStringLiteral("openai"), error);
+    if (!stored.isEmpty())
+        sessionKey_ = stored;
+    return stored;
 #else
     Q_UNUSED(error);
     return {};
@@ -184,6 +209,8 @@ bool CredentialStore::clear(QString *error)
         return false;
     }
     return true;
+#elif defined(_WIN32)
+    return wincred::deleteCredential(QStringLiteral("openai"), error);
 #else
     Q_UNUSED(error);
     return true;

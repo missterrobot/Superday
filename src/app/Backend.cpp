@@ -750,8 +750,15 @@ void Backend::refreshPreview()
         process->deleteLater();
         emit dataChanged();
     });
+#if defined(Q_OS_WIN)
+    const QString beside = QCoreApplication::applicationDirPath() + QStringLiteral("/pdftocairo.exe");
+    const QString tool = QFileInfo::exists(beside) ? beside : QStringLiteral("pdftocairo");
+    process->start(tool, {QStringLiteral("-png"), QStringLiteral("-r"), QStringLiteral("120"),
+                          stored, cache + QStringLiteral("/page")});
+#else
     process->start(QStringLiteral("pdftocairo"), {QStringLiteral("-png"), QStringLiteral("-r"), QStringLiteral("120"),
                                                   stored, cache + QStringLiteral("/page")});
+#endif
 }
 
 QStringList Backend::audioDevices() const
@@ -765,8 +772,13 @@ bool Backend::overlayUsesWayland() const { return usesWayland(); }
 
 QString Backend::apiKeyState() const
 {
-    if (ai_.hasApiKey() && CredentialStore::secureStorageAvailable())
+    if (ai_.hasApiKey() && CredentialStore::secureStorageAvailable()) {
+#if defined(Q_OS_WIN)
+        return QStringLiteral("Stored in Windows Credential Manager");
+#else
         return QStringLiteral("Stored in the system secret service");
+#endif
+    }
     if (ai_.hasApiKey())
         return QStringLiteral("Session only");
     return QStringLiteral("Not set");

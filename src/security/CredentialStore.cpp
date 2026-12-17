@@ -33,6 +33,7 @@ const SecretSchema *schema()
 }  // namespace
 
 QString CredentialStore::sessionKey_;
+bool CredentialStore::sessionKeyStored_ = false;
 QHash<QString, QString> sessionNamed;
 
 bool CredentialStore::storeNamed(const QString &account, const QString &secret, QString *error)
@@ -119,7 +120,11 @@ bool CredentialStore::clearNamed(const QString &account, QString *error)
 void CredentialStore::setSessionKey(const QString &key)
 {
     sessionKey_ = key.trimmed();
+    sessionKeyStored_ = false;
 }
+
+bool CredentialStore::sessionKeyStored() { return sessionKeyStored_; }
+bool CredentialStore::namedSessionOnly(const QString &account) { return sessionNamed.contains(account); }
 
 QString CredentialStore::sessionKey()
 {
@@ -150,11 +155,13 @@ bool CredentialStore::store(const QString &key, QString *error)
         return false;
     }
     setSessionKey(key);
+    sessionKeyStored_ = !sessionKey_.isEmpty();
     return true;
 #elif defined(_WIN32)
     if (!wincred::writeCredential(QStringLiteral("openai"), key, error))
         return false;
     setSessionKey(key);
+    sessionKeyStored_ = !sessionKey_.isEmpty();
     return true;
 #else
     Q_UNUSED(key);
@@ -183,11 +190,12 @@ QString CredentialStore::load(QString *error)
     const QString key = QString::fromUtf8(password);
     secret_password_free(password);
     sessionKey_ = key;
+    sessionKeyStored_ = !sessionKey_.isEmpty();
     return key;
 #elif defined(_WIN32)
     const QString stored = wincred::readCredential(QStringLiteral("openai"), error);
-    if (!stored.isEmpty())
-        sessionKey_ = stored;
+    sessionKey_ = stored;
+    sessionKeyStored_ = !stored.isEmpty();
     return stored;
 #else
     Q_UNUSED(error);
@@ -198,6 +206,7 @@ QString CredentialStore::load(QString *error)
 bool CredentialStore::clear(QString *error)
 {
     sessionKey_.clear();
+    sessionKeyStored_ = false;
 #if defined(IC_HAVE_LIBSECRET)
     GError *gerror = nullptr;
     secret_password_clear_sync(schema(), nullptr, &gerror, "application", "InterviewCopilot", "account", "openai",

@@ -13,12 +13,15 @@ public:
     static QString loadNamed(const QString &account, QString *error);
     static bool clearNamed(const QString &account, QString *error);
     static bool secureStorageAvailable();
+    static bool sessionKeyStored();
+    static bool namedSessionOnly(const QString &account);
 
     static void setSessionKey(const QString &key);
     static QString sessionKey();
 
 private:
     static QString sessionKey_;
+    static bool sessionKeyStored_;
 };
 
 }  // namespace ic

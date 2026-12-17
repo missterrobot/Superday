@@ -7,21 +7,24 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <windows.h>
+#include <objbase.h>
 #include <audioclient.h>
 #include <audiopolicy.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <mmdeviceapi.h>
 #include <mmsystem.h>
-#include <windows.h>
+#include <mmreg.h>
 
 #include "audio/AudioConvert.h"
 
+#include "platform/windows/ZoomCapture.h"
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QHash>
 #include <QTimer>
 
 #include <atomic>
-#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -74,23 +77,33 @@ public:
     explicit WasapiAudioCapture(QObject *parent = nullptr, bool microphone = false)
         : AudioCaptureService(parent)
         , microphone_(microphone)
-        , alive_(std::make_shared<std::atomic_bool>(true))
         , processLoopbackSupported_(windowsBuildSupportsProcessLoopback())
         , pumpTimer_(new QTimer(this))
         , zoomTimer_(new QTimer(this))
     {
         const HRESULT apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        releaseCom_ = apartment == S_OK;
+        releaseCom_ = SUCCEEDED(apartment);
         pumpTimer_->setInterval(20);
         zoomTimer_->setInterval(300);
         connect(pumpTimer_, &QTimer::timeout, this, &WasapiAudioCapture::pump);
         connect(zoomTimer_, &QTimer::timeout, this, &WasapiAudioCapture::scanZoom);
+        // A COM notification may race object destruction. Let the callback
+        // touch only an atomic flag, then refresh on the Qt thread.
+        auto *refresh = new QTimer(this);
+        connect(refresh, &QTimer::timeout, this, [this] {
+            if (!devicesDirty_->exchange(false))
+                return;
+            refreshDevices();
+            if (listening_ && !currentDeviceId_.isEmpty() && !idForLabel_.values().contains(currentDeviceId_))
+                failCapture(QStringLiteral("The audio source disconnected."));
+        });
+        refresh->start(300);
         ensureEnumerator();
     }
 
     ~WasapiAudioCapture() override
     {
-        alive_->store(false);
+        stopPlayback();
         stop();
         if (enumerator_ && notifier_)
             enumerator_->UnregisterEndpointNotificationCallback(notifier_);
@@ -173,7 +186,6 @@ public:
         stop();
         zoomOnly_ = !microphone_ && source == QStringLiteral("Zoom only");
         if (zoomOnly_) {
-            waitingPosted_ = true;
             zoomTimer_->start();
             postState(QStringLiteral("waiting-zoom"));
             scanZoom();
@@ -190,7 +202,6 @@ public:
             emit captureError(error.isEmpty() ? QStringLiteral("Could not open the selected audio source.") : error);
             return;
         }
-        currentDeviceId_ = id.isEmpty() ? currentDeviceId_ : id;
         postState(QStringLiteral("listening"));
     }
 
@@ -200,7 +211,6 @@ public:
         zoomTimer_->stop();
         ++captureId_;
         zoomOnly_ = false;
-        waitingPosted_ = false;
         zoomPid_ = 0;
         releaseAudio();
         if (hadCapture)
@@ -265,34 +275,16 @@ public:
             waveOutRestart(wave_);
     }
 
-    void endpointGone(const QString &id)
-    {
-        if (!listening_ || currentDeviceId_.isEmpty() || id != currentDeviceId_)
-            return;
-        releaseAudio();
-        emit captureError(QStringLiteral("The audio source disconnected."));
-    }
-
 private:
     struct PlaybackChunk {
         QByteArray data;
         WAVEHDR header{};
     };
 
-    struct ZoomTarget {
-        DWORD pid = 0;
-        QString deviceId;
-        bool processLoopback = false;
-        bool valid = false;
-    };
-
     class EndpointNotifier final : public IMMNotificationClient {
     public:
-        EndpointNotifier(WasapiAudioCapture *owner, std::shared_ptr<std::atomic_bool> alive)
-            : owner_(owner)
-            , alive_(std::move(alive))
-        {
-        }
+        explicit EndpointNotifier(std::shared_ptr<std::atomic_bool> dirty)
+            : dirty_(std::move(dirty)) {}
 
         HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **object) override
         {
@@ -314,50 +306,36 @@ private:
                 delete this;
             return ULONG(count);
         }
-        HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR id, DWORD newState) override
-        {
-            if (newState == DEVICE_STATE_ACTIVE || !id)
-                return S_OK;
-            queue(QString::fromWCharArray(id));
-            return S_OK;
-        }
-        HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { return S_OK; }
-        HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR id) override
-        {
-            if (id)
-                queue(QString::fromWCharArray(id));
-            return S_OK;
-        }
-        HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow, ERole, LPCWSTR) override { return S_OK; }
+        HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) override { return changed(); }
+        HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { return changed(); }
+        HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override { return changed(); }
+        HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow, ERole, LPCWSTR) override { return changed(); }
         HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
 
     private:
-        void queue(const QString &id)
-        {
-            auto alive = alive_;
-            auto *owner = owner_;
-            QMetaObject::invokeMethod(owner, [owner, alive, id] {
-                if (alive->load())
-                    owner->endpointGone(id);
-            }, Qt::QueuedConnection);
+        HRESULT changed() {
+            dirty_->store(true);
+            return S_OK;
         }
-
-        WasapiAudioCapture *owner_ = nullptr;
-        std::shared_ptr<std::atomic_bool> alive_;
+        std::shared_ptr<std::atomic_bool> dirty_;
         LONG refs_ = 1;
     };
 
-    class ActivateHandler final : public IActivateAudioInterfaceCompletionHandler {
+    // No GUI pointers or COM interfaces cross threads. Poll completion on
+    // the normal audio timer and obtain the result on the calling apartment.
+    class ActivateHandler final : public IActivateAudioInterfaceCompletionHandler, public IAgileObject {
     public:
-        explicit ActivateHandler(HANDLE done)
-            : done_(done)
-        {
-        }
+        std::atomic_bool completed{false};
 
         HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **object) override
         {
             if (!object)
                 return E_POINTER;
+            if (riid == __uuidof(IAgileObject)) {
+                *object = static_cast<IAgileObject *>(this);
+                AddRef();
+                return S_OK;
+            }
             if (riid == __uuidof(IUnknown) || riid == __uuidof(IActivateAudioInterfaceCompletionHandler)) {
                 *object = static_cast<IActivateAudioInterfaceCompletionHandler *>(this);
                 AddRef();
@@ -374,31 +352,13 @@ private:
                 delete this;
             return ULONG(count);
         }
-        HRESULT STDMETHODCALLTYPE ActivateCompleted(IActivateAudioInterfaceAsyncOperation *operation) override
+        HRESULT STDMETHODCALLTYPE ActivateCompleted(IActivateAudioInterfaceAsyncOperation *) override
         {
-            IUnknown *unknown = nullptr;
-            HRESULT status = E_FAIL;
-            const HRESULT call = operation->GetActivateResult(&status, &unknown);
-            result_ = FAILED(call) ? call : status;
-            if (SUCCEEDED(result_) && unknown) {
-                unknown->QueryInterface(__uuidof(IAudioClient), reinterpret_cast<void **>(&client_));
-                unknown->Release();
-            }
-            SetEvent(done_);
+            completed.store(true);
             return S_OK;
         }
 
-        ~ActivateHandler()
-        {
-            if (client_)
-                client_->Release();
-        }
-
-        IAudioClient *client_ = nullptr;
-        HRESULT result_ = E_FAIL;
-
     private:
-        HANDLE done_ = nullptr;
         LONG refs_ = 1;
     };
 
@@ -408,7 +368,7 @@ private:
             return true;
         if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator_))))
             return false;
-        notifier_ = new EndpointNotifier(this, alive_);
+        notifier_ = new EndpointNotifier(devicesDirty_);
         if (FAILED(enumerator_->RegisterEndpointNotificationCallback(notifier_))) {
             notifier_->Release();
             notifier_ = nullptr;
@@ -452,9 +412,26 @@ private:
         }, Qt::QueuedConnection);
     }
 
+    void failCapture(const QString &message)
+    {
+        stop();
+        emit captureError(message);
+    }
+
+    void releaseActivation()
+    {
+        if (operation_)
+            operation_->Release();
+        operation_ = nullptr;
+        if (handler_)
+            handler_->Release();
+        handler_ = nullptr;
+    }
+
     void releaseAudio()
     {
         pumpTimer_->stop();
+        releaseActivation();
         if (client_)
             client_->Stop();
         if (capture_) {
@@ -467,7 +444,6 @@ private:
         }
         listening_ = false;
         currentDeviceId_.clear();
-        usingProcessLoopback_ = false;
     }
 
     bool describeMix(const WAVEFORMATEX *mix)
@@ -504,28 +480,40 @@ private:
 
     bool adoptClient(IAudioClient *client, bool loopback, QString *error)
     {
-        WAVEFORMATEX *mix = nullptr;
-        if (FAILED(client->GetMixFormat(&mix)) || !mix) {
+        WAVEFORMATEX *allocated = nullptr;
+        WAVEFORMATEX processFormat{};
+        if (zoomOnly_) {
+            // The virtual process device need not expose a physical mix format.
+            processFormat.wFormatTag = WAVE_FORMAT_PCM;
+            processFormat.nChannels = 2;
+            processFormat.nSamplesPerSec = 44100;
+            processFormat.wBitsPerSample = 16;
+            processFormat.nBlockAlign = 4;
+            processFormat.nAvgBytesPerSec = processFormat.nSamplesPerSec * processFormat.nBlockAlign;
+        } else if (FAILED(client->GetMixFormat(&allocated)) || !allocated) {
             client->Release();
             if (error)
                 *error = QStringLiteral("The audio device did not report a mix format.");
             return false;
         }
+        const WAVEFORMATEX *mix = zoomOnly_ ? &processFormat : allocated;
         mix_ = *mix;
-        const bool described = describeMix(mix);
-        const DWORD flags = loopback ? AUDCLNT_STREAMFLAGS_LOOPBACK : 0;
+        if (!describeMix(mix)) {
+            CoTaskMemFree(allocated);
+            client->Release();
+            if (error)
+                *error = QStringLiteral("The audio source uses an unsupported sample format.");
+            return false;
+        }
+        DWORD flags = loopback ? AUDCLNT_STREAMFLAGS_LOOPBACK : 0;
+        if (zoomOnly_)
+            flags |= AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM;
         const HRESULT initialized = client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 1000000, 0, mix, nullptr);
-        CoTaskMemFree(mix);
+        CoTaskMemFree(allocated);
         if (FAILED(initialized)) {
             client->Release();
             if (error)
                 *error = QStringLiteral("Could not initialize WASAPI capture (%1).").arg(quint32(initialized), 0, 16);
-            return false;
-        }
-        if (!described) {
-            client->Release();
-            if (error)
-                *error = QStringLiteral("The audio source uses an unsupported sample format.");
             return false;
         }
         if (FAILED(client->GetService(IID_PPV_ARGS(&capture_)))) {
@@ -550,6 +538,12 @@ private:
 
     bool openEndpoint(EDataFlow flow, const QString &id, bool loopback, QString *error)
     {
+        // Device loopback includes other applications. Never use it for Zoom only.
+        if (zoomOnly_) {
+            if (error)
+                *error = QStringLiteral("Mixed PC audio is disabled for Zoom only.");
+            return false;
+        }
         if (!ensureEnumerator()) {
             if (error)
                 *error = QStringLiteral("WASAPI is unavailable.");
@@ -578,67 +572,69 @@ private:
         if (!adoptClient(client, loopback, error))
             return false;
         currentDeviceId_ = openedId;
-        usingProcessLoopback_ = false;
         return true;
     }
 
-    bool openProcessLoopback(DWORD pid, QString *error)
+    void beginProcessLoopback(DWORD pid)
     {
         AudioActivationParams params{};
         params.activationType = 1;
         params.loopback.targetProcessId = pid;
         params.loopback.mode = ProcessLoopbackIncludeTree;
-        PROPVARIANT activate;
-        PropVariantInit(&activate);
+        PROPVARIANT activate{};
         activate.vt = VT_BLOB;
         activate.blob.cbSize = sizeof(params);
-        activate.blob.pBlobData = reinterpret_cast<BYTE *>(CoTaskMemAlloc(sizeof(params)));
-        if (!activate.blob.pBlobData) {
-            if (error)
-                *error = QStringLiteral("Could not prepare Zoom audio capture.");
-            return false;
+        activate.blob.pBlobData = reinterpret_cast<BYTE *>(&params);
+        handler_ = new ActivateHandler;
+        zoomPid_ = pid;
+        activationTime_.start();
+        const HRESULT started = ActivateAudioInterfaceAsync(L"VAD\\Process_Loopback", __uuidof(IAudioClient),
+                                                            &activate, handler_, &operation_);
+        if (FAILED(started) || !operation_) {
+            failCapture(QStringLiteral("Could not start isolated Zoom capture. No PC audio was captured."));
+            return;
         }
-        memcpy(activate.blob.pBlobData, &params, sizeof(params));
-        HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        auto *handler = new ActivateHandler(done);
-        IActivateAudioInterfaceAsyncOperation *operation = nullptr;
-        const HRESULT started = ActivateAudioInterfaceAsync(L"VAD\\Process_Loopback", __uuidof(IAudioClient), &activate, handler, &operation);
-        PropVariantClear(&activate);
-        if (FAILED(started)) {
-            handler->Release();
-            CloseHandle(done);
-            if (error)
-                *error = QStringLiteral("Zoom process capture is unavailable on this Windows version.");
-            return false;
-        }
-        const DWORD wait = WaitForSingleObject(done, 3000);
-        if (operation)
-            operation->Release();
-        if (wait != WAIT_OBJECT_0) {
-            if (error)
-                *error = QStringLiteral("Zoom process capture did not start.");
-            return false;
-        }
-        IAudioClient *client = handler->client_;
-        const HRESULT result = handler->result_;
-        handler->client_ = nullptr;
-        handler->Release();
-        CloseHandle(done);
-        if (FAILED(result) || !client) {
-            if (error)
-                *error = QStringLiteral("Could not capture the Zoom process (%1).").arg(quint32(result), 0, 16);
-            return false;
-        }
-        if (!adoptClient(client, true, error))
-            return false;
-        usingProcessLoopback_ = true;
-        currentDeviceId_.clear();
-        return true;
+        pumpTimer_->start();
     }
 
-    ZoomTarget findZoomTarget()
+    void finishProcessLoopback()
     {
-        ZoomTarget chosen;
+        if (!handler_->completed.load()) {
+            if (activationTime_.elapsed() >= 3000)
+                failCapture(QStringLiteral("Isolated Zoom capture timed out. Audio capture is off."));
+            return;
+        }
+        IUnknown *unknown = nullptr;
+        IAudioClient *client = nullptr;
+        HRESULT status = E_FAIL;
+        const HRESULT result = operation_->GetActivateResult(&status, &unknown);
+        if (SUCCEEDED(result) && SUCCEEDED(status) && unknown)
+            status = unknown->QueryInterface(IID_PPV_ARGS(&client));
+        if (unknown)
+            unknown->Release();
+        releaseActivation();
+        if (!client) {
+            failCapture(QStringLiteral("Could not isolate Zoom (%1). Audio capture is off.")
+                            .arg(quint32(FAILED(result) ? result : status), 0, 16));
+            return;
+        }
+        if (findZoomTarget().target() != zoomPid_) {
+            client->Release();
+            releaseAudio();
+            zoomPid_ = 0;
+            return;
+        }
+        QString error;
+        if (!adoptClient(client, true, &error)) {
+            failCapture(error);
+            return;
+        }
+        postState(QStringLiteral("listening"));
+    }
+
+    ZoomCapture findZoomTarget()
+    {
+        ZoomCapture chosen;
         if (!ensureEnumerator())
             return chosen;
         IMMDeviceCollection *collection = nullptr;
@@ -646,20 +642,11 @@ private:
             return chosen;
         UINT count = 0;
         collection->GetCount(&count);
-        struct DeviceActivity {
-            QString id;
-            QList<DWORD> zoomPids;
-            int others = 0;
-        };
-        QList<DeviceActivity> activity;
-        QList<DWORD> allZoom;
         const DWORD self = GetCurrentProcessId();
         for (UINT index = 0; index < count; ++index) {
             IMMDevice *device = nullptr;
             if (FAILED(collection->Item(index, &device)) || !device)
                 continue;
-            DeviceActivity row;
-            row.id = deviceId(device);
             IAudioSessionManager2 *sessions = nullptr;
             if (SUCCEEDED(device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, reinterpret_cast<void **>(&sessions))) && sessions) {
                 IAudioSessionEnumerator *enumerator = nullptr;
@@ -684,42 +671,16 @@ private:
                         control->Release();
                         if (system || state != AudioSessionStateActive || pid == 0 || pid == self)
                             continue;
-                        if (processFileName(pid) == QStringLiteral("zoom.exe")) {
-                            if (!row.zoomPids.contains(pid))
-                                row.zoomPids.append(pid);
-                            if (!allZoom.contains(pid))
-                                allZoom.append(pid);
-                        } else {
-                            ++row.others;
-                        }
+                        if (processFileName(pid) == QStringLiteral("zoom.exe"))
+                            chosen.observe(pid);
                     }
                     enumerator->Release();
                 }
                 sessions->Release();
             }
             device->Release();
-            activity.append(row);
         }
         collection->Release();
-        if (processLoopbackSupported_ && allZoom.size() == 1) {
-            chosen.valid = true;
-            chosen.pid = allZoom.first();
-            chosen.processLoopback = true;
-            return chosen;
-        }
-        const DeviceActivity *match = nullptr;
-        for (const auto &row : activity) {
-            if (row.zoomPids.size() == 1 && row.others == 0) {
-                if (match)
-                    return {};
-                match = &row;
-            }
-        }
-        if (!match)
-            return {};
-        chosen.valid = true;
-        chosen.pid = match->zoomPids.first();
-        chosen.deviceId = match->id;
         return chosen;
     }
 
@@ -727,64 +688,54 @@ private:
     {
         if (!zoomOnly_)
             return;
-        const ZoomTarget target = findZoomTarget();
-        const bool same = listening_ && target.valid && zoomPid_ == target.pid && usingProcessLoopback_ == target.processLoopback
-                          && currentDeviceId_ == target.deviceId;
-        if (same)
+        const auto target = processLoopbackSupported_ ? findZoomTarget() : ZoomCapture{};
+        switch (target.decide(processLoopbackSupported_, zoomPid_)) {
+        case ZoomCapture::Action::Keep:
             return;
-        if (!target.valid) {
-            if (listening_) {
+        case ZoomCapture::Action::Fail:
+            failCapture(QStringLiteral("Zoom only requires Windows build 20348 or later. Audio capture is off."));
+            return;
+        case ZoomCapture::Action::Wait:
+            if (zoomPid_) {
+                ++captureId_;
                 releaseAudio();
                 zoomPid_ = 0;
-                waitingPosted_ = true;
                 postState(QStringLiteral("waiting-zoom"));
             }
             return;
-        }
-        const unsigned id = ++captureId_;
-        releaseAudio();
-        QString error;
-        ZoomTarget selected = target;
-        bool opened = false;
-        if (selected.processLoopback) {
-            opened = openProcessLoopback(selected.pid, &error);
-            if (!opened) {
-                processLoopbackSupported_ = false;
-                error.clear();
-                selected = findZoomTarget();
-            }
-        }
-        if (!opened)
-            opened = selected.valid && !selected.processLoopback && openEndpoint(eRender, selected.deviceId, true, &error);
-        if (!opened) {
-            zoomPid_ = 0;
-            if (!error.isEmpty() && !zoomErrorPosted_) {
-                zoomErrorPosted_ = true;
-                emit captureError(error);
-                return;
-            }
-            waitingPosted_ = true;
+        case ZoomCapture::Action::Activate:
+            ++captureId_;
+            releaseAudio();
             postState(QStringLiteral("waiting-zoom"));
+            beginProcessLoopback(target.target());
             return;
         }
-        captureId_ = id;
-        zoomPid_ = selected.pid;
-        zoomErrorPosted_ = false;
-        waitingPosted_ = false;
-        postState(QStringLiteral("listening"));
     }
 
     void pump()
     {
-        if (!capture_)
+        if (handler_) {
+            finishProcessLoopback();
             return;
-        UINT32 packet = 0;
-        while (SUCCEEDED(capture_->GetNextPacketSize(&packet)) && packet > 0) {
+        }
+        while (capture_) {
+            UINT32 packet = 0;
+            if (FAILED(capture_->GetNextPacketSize(&packet))) {
+                failCapture(QStringLiteral("Audio capture was interrupted. Check the selected source and restart."));
+                return;
+            }
+            if (!packet)
+                break;
             BYTE *data = nullptr;
             UINT32 frames = 0;
             DWORD flags = 0;
-            if (FAILED(capture_->GetBuffer(&data, &frames, &flags, nullptr, nullptr)))
+            const HRESULT read = capture_->GetBuffer(&data, &frames, &flags, nullptr, nullptr);
+            if (read == AUDCLNT_S_BUFFER_EMPTY)
                 break;
+            if (FAILED(read)) {
+                failCapture(QStringLiteral("The audio stream could not be read. Check the source and restart."));
+                return;
+            }
             const int bytes = int(frames) * int(mix_.nBlockAlign);
             QByteArray raw;
             if (bytes > 0) {
@@ -793,7 +744,10 @@ private:
                 else
                     raw = QByteArray(reinterpret_cast<const char *>(data), bytes);
             }
-            capture_->ReleaseBuffer(frames);
+            if (FAILED(capture_->ReleaseBuffer(frames))) {
+                failCapture(QStringLiteral("The audio stream was interrupted. Check the source and restart."));
+                return;
+            }
             if (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY)
                 emit captureOverrun();
             if (raw.isEmpty())
@@ -820,14 +774,14 @@ private:
     }
 
     const bool microphone_;
-    std::shared_ptr<std::atomic_bool> alive_;
-    bool processLoopbackSupported_ = false;
+    std::shared_ptr<std::atomic_bool> devicesDirty_ = std::make_shared<std::atomic_bool>(false);
+    const bool processLoopbackSupported_;
     bool releaseCom_ = false;
     bool zoomOnly_ = false;
     bool listening_ = false;
-    bool usingProcessLoopback_ = false;
-    bool waitingPosted_ = false;
-    bool zoomErrorPosted_ = false;
+    QElapsedTimer activationTime_;
+    ActivateHandler *handler_ = nullptr;
+    IActivateAudioInterfaceAsyncOperation *operation_ = nullptr;
     unsigned captureId_ = 0;
     DWORD zoomPid_ = 0;
     QTimer *pumpTimer_ = nullptr;

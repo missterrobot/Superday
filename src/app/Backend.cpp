@@ -349,6 +349,8 @@ Backend::Backend(QObject *parent)
         chatgptStatus_ = !account.signedIn ? QStringLiteral("Not signed in")
                          : account.inferenceAllowed ? QStringLiteral("Signed in. Plan inference is granted.")
                                                     : QStringLiteral("Signed in. Plan inference is not granted.");
+        if (account.signedIn && CredentialStore::namedSessionOnly(QStringLiteral("chatgpt")))
+            chatgptStatus_ += QStringLiteral(" Sign-in could not be saved. You may need to reconnect after restarting.");
         emit settingsChanged();
     });
     connect(this, &Backend::settingsChanged, this, [this] {
@@ -772,7 +774,7 @@ bool Backend::overlayUsesWayland() const { return usesWayland(); }
 
 QString Backend::apiKeyState() const
 {
-    if (ai_.hasApiKey() && CredentialStore::secureStorageAvailable()) {
+    if (ai_.hasApiKey() && CredentialStore::sessionKeyStored()) {
 #if defined(Q_OS_WIN)
         return QStringLiteral("Stored in Windows Credential Manager");
 #else
@@ -2684,7 +2686,7 @@ void Backend::saveApiKey(const QString &key, bool sessionOnly)
             setStatus(error + QStringLiteral(" Using a session-only key instead."));
         } else {
             ai_.setApiKey(key.trimmed());
-            setStatus(QStringLiteral("Key stored in the system secret service."));
+            setStatus(apiKeyState());
         }
     }
     emit settingsChanged();

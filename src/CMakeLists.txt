@@ -37,13 +37,17 @@ if(UNIX AND NOT APPLE)
         "${CMAKE_SOURCE_DIR}/.deps/root/usr/include/x86_64-linux-gnu")
     target_link_directories(superday_core PUBLIC /usr/lib/x86_64-linux-gnu)
 endif()
-target_link_libraries(superday_core PUBLIC crypto)
 if(WIN32)
+    target_link_libraries(superday_core PUBLIC OpenSSL::Crypto)
+    if(MSVC)
+        target_compile_options(superday_core PUBLIC /utf-8)
+    endif()
     target_sources(superday_core PRIVATE
         platform/windows/InterviewKey.cpp
         platform/windows/WindowsCredentialStore.cpp)
     target_link_libraries(superday_core PRIVATE advapi32)
 else()
+    target_link_libraries(superday_core PUBLIC crypto)
     target_sources(superday_core PRIVATE platform/common/InterviewKey.cpp)
 endif()
 target_link_libraries(superday_core
@@ -57,7 +61,7 @@ target_link_libraries(superday_core
 )
 
 set(IC_STAGE "${CMAKE_SOURCE_DIR}/.deps/root/usr")
-if(EXISTS "${IC_STAGE}/include/libsecret-1/libsecret/secret.h")
+if(NOT WIN32 AND EXISTS "${IC_STAGE}/include/libsecret-1/libsecret/secret.h")
     target_compile_definitions(superday_core PUBLIC IC_HAVE_LIBSECRET=1)
     target_include_directories(superday_core PUBLIC
         "${IC_STAGE}/include/libsecret-1"
@@ -193,7 +197,7 @@ target_link_libraries(superday
         Qt6::Concurrent
 )
 
-if(EXISTS "${IC_STAGE}/include/pulse/pulseaudio.h")
+if(NOT WIN32 AND EXISTS "${IC_STAGE}/include/pulse/pulseaudio.h")
     target_compile_definitions(superday PRIVATE IC_HAVE_PULSE=1)
     target_include_directories(superday PRIVATE "${IC_STAGE}/include")
     target_link_directories(superday PRIVATE "${IC_STAGE}/lib/x86_64-linux-gnu" /usr/lib/x86_64-linux-gnu)

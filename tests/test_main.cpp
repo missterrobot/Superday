@@ -17,7 +17,9 @@
 #include "persistence/TrackerStore.h"
 #include "persistence/TranscriptStore.h"
 #include "platform/common/OverlayLayout.h"
+#include "platform/windows/ZoomCapture.h"
 #include "retrieval/Retriever.h"
+#include "security/CredentialStore.h"
 #include "security/Redaction.h"
 #include "transcription/TranscriptReconciler.h"
 #include "transcription/TranscriptWriter.h"
@@ -75,6 +77,8 @@ private slots:
     void recoversNewestUnansweredQuestion();
     void refinementConstraints();
     void audioBufferAndConvert();
+    void windowsZoomSelection();
+    void sessionOnlyKeyStatus();
     void secretsRedactedAndTranscriptDefault();
     void chatGptCallbackWaitsForMatchingBrowserRequest();
     void chatGptInferenceRequiresModel();
@@ -776,6 +780,38 @@ void CoreTests::refinementConstraints()
     QCOMPARE(ic::RefinementValidator::partialSpoken(QStringLiteral("{\"spokenAnswer\":\"Cash flow covers")),
              QStringLiteral("Cash flow covers"));
     QVERIFY(ic::RefinementValidator::partialSpoken(QStringLiteral("{\"talkingPoints\":[\"Debt\"]}")).isEmpty());
+}
+
+void CoreTests::sessionOnlyKeyStatus()
+{
+    ic::CredentialStore::setSessionKey("temporary test value");
+    QVERIFY(!ic::CredentialStore::sessionKeyStored());
+    QCOMPARE(ic::CredentialStore::load(nullptr), QStringLiteral("temporary test value"));
+    QVERIFY(!ic::CredentialStore::sessionKeyStored());
+    ic::CredentialStore::setSessionKey({});
+}
+
+void CoreTests::windowsZoomSelection()
+{
+    using Action = ic::ZoomCapture::Action;
+    ic::ZoomCapture scan;
+    QCOMPARE(scan.decide(false, 0), Action::Fail);
+    QCOMPARE(scan.decide(true, 0), Action::Wait);
+    QCOMPARE(scan.decide(true, 42), Action::Wait);
+    scan.observe(0);
+    QCOMPARE(scan.target(), 0u);
+    scan.observe(42);
+    scan.observe(42); // Same Zoom process on multiple output devices.
+    QCOMPARE(scan.target(), 42u);
+    QCOMPARE(scan.decide(false, 42), Action::Fail);
+    QCOMPARE(scan.decide(true, 0), Action::Activate);
+    QCOMPARE(scan.decide(true, 42), Action::Keep);
+    QCOMPARE(scan.decide(true, 7), Action::Activate);
+    scan.observe(7);
+    scan.observe(42);
+    QCOMPARE(scan.target(), 0u);
+    QCOMPARE(scan.decide(true, 42), Action::Wait);
+    QCOMPARE(scan.decide(true, 0), Action::Wait);
 }
 
 void CoreTests::audioBufferAndConvert()

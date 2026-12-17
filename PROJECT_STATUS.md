@@ -1,6 +1,6 @@
 # Project status
 
-Updated 2026-12-16.
+Updated 2026-12-17.
 
 ## Environment
 
@@ -22,7 +22,7 @@ Updated 2026-12-16.
 | 5 Practice pipeline | Implemented | Manual questions and deterministic transcript injection use the same retrieval path. The example interview loads without an AI call. Refinement validation is tested. Live model refinement is not. |
 | 6 Linux audio and transcription | Compiled | Pulse capture converts S16LE and float32le to 24 kHz mono PCM16. whisper.cpp 1.9.6 is linked CPU-only. No ggml model is on disk, so transcription has not run. Device enumeration and live capture are not manually verified. |
 | 7 Linux overlay | Implemented | Compact floating window: live transcript, projected question, match score, stable prepared answer, and a separate refined answer. Ordinary Qt window flags. KDE layer-shell is not attached. Not click-tested on Plasma in this pass. |
-| 8 Windows adapters | Implemented | WASAPI and Credential Manager sources are in the tree and have not been compiled or run. |
+| 8 Windows adapters | Cross-linked | MinGW x64 linked the app and tests on Linux. Native Windows verification remains open. See [build and checks](BUILD_WINDOWS.md). |
 | 9 Integration | Partial | Example retrieval is automatic. Live ChatGPT, Ollama generation, Whisper, and the example WAV have not been run. No latency measurements. |
 | 10 Distribution | Not started | No release artifacts. |
 
@@ -191,3 +191,11 @@ On the Plasma desktop, load the example interview and practice a paraphrase with
 - Saving a question copies the reviewed wording into ordinary local preparation storage. Practice questions require a written, approved answer before use in live retrieval. Questions for the interviewer append to **My questions**. Existing answers and variants are protected. Starting a live session closes the brief and cancels outstanding generation.
 - Both Linux builds passed 59/59 core tests, including application isolation, transcript corrections and expiry, partial capture, question coverage, duplicate protection and suggestion checks. All three Python QA checks passed.
 - Offscreen CUDA UI checks at 100% and 125% scaling used fictional interviews and local Ollama with qwen3.5:9b. Both runs opened the selected round and source transcript, generated both kinds of question, saved to both destinations, filtered gaps, preserved earlier preparation and canceled work on live-session setup. The ChatGPT preview and invalidation after a model change used a simulated account. Live ChatGPT generation, real interview performance and Windows remain unverified. Gmail authorization is deferred.
+
+### 2026-12-17 · Windows port review
+
+- Reviewed main at `257f443` against Phase 6 at `3a3770a`. The separate `cursor/windows-port-0d5d` branch diverged from the same merge and was not merged. Both Linux builds passed 59/59 core tests before the review changes.
+- On Windows the original **Zoom only** path could silently open a mixed playback device after a failed process activation. The corrected path waits for one active Zoom process and stops with an error if isolation fails. It checks activation completion without a blocking wait on the UI thread. Device notifications are consumed on the Qt thread. Audio read errors stop capture. A Windows reminder removes its icon after 15 seconds or on application exit.
+- The provider settings distinguish session-only keys from successful secure saves and flag unsaved ChatGPT sessions. No real credentials were used in these checks.
+- The unmodified Windows cross-build could not find OpenSSL headers outside the default search path. CMake now links the imported Crypto target on Windows and excludes Linux staging paths. MinGW x64 and Qt 6.10.2 cross-linked both executables on Linux, including whisper.cpp 1.9.6 with CPU inference in the application. The build emitted OpenSSL deprecation and third-party Whisper compiler warnings. No Windows executable was run here. Native Zoom capture, devices, notifications, credential persistence, overlay, MSVC and Windows CUDA still require [Windows verification](BUILD_WINDOWS.md).
+- After the changes, standard and CUDA Linux builds each passed 61/61 core tests and launched offscreen. All three Python QA tests passed. A nine-second excerpt of the example WAV produced identical text with small.en on CPU and RTX 5090. The Linux capture adapter on an isolated PipeWire server selected a simulated Zoom tone over a simultaneous Firefox tone and returned to waiting when Zoom ended. No real Zoom meeting, desktop audio or live provider was used.

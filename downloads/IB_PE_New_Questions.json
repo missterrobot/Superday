@@ -1,0 +1,701 @@
+[
+  {
+    "topic": "Accounting – Calculations",
+    "question": "A company writes down $100 of Inventory. Walk me through the three financial statements, assuming a 25% tax rate.",
+    "variants": [
+      "Walk me through a $100 inventory write-down on the three statements with a 25% tax rate.",
+      "How does a $100 inventory write-down flow through the statements at a 25% tax rate?",
+      "Inventory is written down by $100 and the tax rate is 25%. What happens on each statement?",
+      "What's the three-statement impact of a $100 inventory impairment, assuming 25% taxes?",
+      "If a company writes off $100 of obsolete inventory, how do the statements change at a 25% tax rate?"
+    ],
+    "spoken": "On the income statement, the $100 write-down hits COGS or a separate line, so pre-tax income falls by $100 and net income falls by $75, assuming it's deductible now. On the cash flow statement, net income is down $75, but I add back the $100 because it's non-cash, so cash is up $25. On the balance sheet, cash is up $25 and inventory is down $100, so assets fall $75, and retained earnings fall $75 to balance.",
+    "answer": "Income statement: the write-down is recorded in COGS or as a separate impairment line, so pre-tax income falls by $100. At a 25% tax rate, taxes fall by $25 and net income falls by $75.\n\nCash flow statement: net income is down $75. The write-down is a non-cash charge, so it's added back (either as a separate non-cash item or through the change in inventory), which adds $100. Cash from operations and the ending cash balance rise by $25 because of the tax savings.\n\nBalance sheet: cash is up $25 and inventory is down $100, so total assets fall by $75. On the other side, retained earnings fall by $75 with net income, so the balance sheet balances.\n\nKey assumption: the write-down is deductible for cash taxes in the same period. For tax purposes, inventory write-downs are often deductible only when the goods are actually sold or scrapped. In that case, book tax expense still falls by $25 but through a deferred tax asset, so cash doesn't change: cash flow from operations shows +$100 add-back and a $25 increase in the deferred tax asset, and the balance sheet shows inventory down $100, deferred tax asset up $25, and retained earnings down $75."
+  },
+  {
+    "topic": "Accounting – Calculations",
+    "question": "A company records a $100 Goodwill impairment. Walk me through the three financial statements.",
+    "variants": [
+      "Walk me through a $100 goodwill impairment on the three statements.",
+      "How does a $100 impairment of goodwill affect the income statement, balance sheet and cash flow statement?",
+      "Goodwill is written down by $100. What happens on each financial statement?",
+      "What's the three-statement impact of impairing $100 of goodwill?",
+      "If a company takes a $100 goodwill write-down, how do the statements change, and does cash change?",
+      "Does a goodwill impairment affect cash? Walk me through a $100 impairment."
+    ],
+    "spoken": "On the income statement, there's a $100 impairment charge, so pre-tax income falls by $100. In most stock deals goodwill isn't tax-deductible, so there's no tax benefit and net income falls the full $100. On the cash flow statement, I add back the $100 because it's non-cash, so cash doesn't change. On the balance sheet, goodwill falls by $100 and retained earnings fall by $100. It's a signal the company overpaid for an acquisition.",
+    "answer": "Income statement: a $100 impairment charge reduces operating income and pre-tax income by $100. Goodwill from a stock acquisition is usually not tax-deductible, so there's no tax shield and net income falls by the full $100.\n\nCash flow statement: net income is down $100, but the impairment is non-cash and is added back, so cash flow from operations and cash are unchanged.\n\nBalance sheet: goodwill falls by $100 on the asset side, and retained earnings fall by $100 in equity, so it balances.\n\nIf the goodwill came from an asset deal and is tax-deductible, cash taxes still don't change, because the tax deduction follows the 15-year tax amortization schedule rather than the book impairment. Book tax expense would fall by $25 at a 25% rate through deferred taxes, so net income falls by $75 and a deferred tax balance moves by $25, but cash is still unchanged.\n\nWhat it means: an impairment says the acquired business is worth less than the price paid. It doesn't change today's cash, but it's evidence the acquisition destroyed value or that its forecasts were too optimistic."
+  },
+  {
+    "topic": "Accounting – Calculations",
+    "question": "A company records $10 of Stock-Based Compensation expense. Walk me through the three financial statements, assuming a 25% tax rate.",
+    "variants": [
+      "Walk me through $10 of stock-based compensation on the three statements at a 25% tax rate.",
+      "How does $10 of SBC flow through the financial statements with a 25% tax rate?",
+      "A company issues $10 of stock comp to employees. What happens on each statement, assuming 25% taxes?",
+      "What's the three-statement impact of $10 of non-cash stock-based compensation, with a 25% tax rate?",
+      "If stock-based comp expense increases by $10, how do the statements change at a 25% tax rate?"
+    ],
+    "spoken": "Assuming the expense is tax-deductible in the same period, operating expenses rise by $10, so net income falls by $7.50. On the cash flow statement, I add back the $10 because it's non-cash, so cash is up $2.50 from the tax savings. On the balance sheet, cash is up $2.50, and equity is up $2.50 because common stock and APIC rise by $10 while retained earnings fall by $7.50.",
+    "answer": "Income statement: SBC is an operating expense, so it reduces pre-tax income by $10. At 25%, net income falls by $7.50.\n\nCash flow statement: net income is down $7.50, and the $10 of SBC is added back as a non-cash expense, so cash from operations rises by $2.50.\n\nBalance sheet: cash is up $2.50. In equity, common stock and additional paid-in capital rise by $10 because the company is paying employees in shares, and retained earnings fall by $7.50. Equity is up $2.50 net, matching assets.\n\nAssumption and nuance: the simple answer assumes the expense is deductible in the same period. In practice, under U.S. GAAP the tax deduction usually comes when the award vests or is exercised, so the $2.50 book tax benefit is recorded as a deferred tax asset and cash doesn't change yet. Either way, SBC is a real economic cost: it's paid in shares rather than cash, so it dilutes existing shareholders, which is why many investors don't add it back when valuing a company."
+  },
+  {
+    "topic": "Accounting – Calculations",
+    "question": "A company issues $100 of PIK Debt at a 10% interest rate. Walk me through the three financial statements after one year, assuming a 25% tax rate.",
+    "variants": [
+      "Walk me through the first year of a $100 PIK note at 10% interest and a 25% tax rate.",
+      "How does $100 of payment-in-kind debt at 10% affect the three statements after one year, with 25% taxes?",
+      "A company has $100 of 10% PIK debt. What happens on the statements in Year 1 at a 25% tax rate?",
+      "What's the three-statement impact of one year of PIK interest on $100 of debt at 10%, assuming 25% taxes?",
+      "How is PIK interest different from cash interest on the statements? Use $100 of 10% PIK debt and a 25% tax rate."
+    ],
+    "spoken": "Interest is 10% of $100, or $10, so pre-tax income falls by $10 and net income falls by $7.50, assuming it's deductible. On the cash flow statement, I add back the $10 because PIK interest isn't paid in cash, so cash rises by $2.50 from the tax savings. On the balance sheet, cash is up $2.50, debt is up $10 because the interest accrues to principal, and retained earnings are down $7.50, so it balances.",
+    "answer": "Issuance: cash and debt both rise by $100. Nothing hits the income statement.\n\nYear 1 income statement: PIK interest is 10% x $100 = $10. Pre-tax income falls by $10, and at a 25% tax rate net income falls by $7.50, assuming the interest is deductible.\n\nCash flow statement: net income is down $7.50, and the $10 of PIK interest is added back as a non-cash charge, so cash from operations rises by $2.50.\n\nBalance sheet: cash is up $2.50 versus the no-interest case. The $10 of interest is added to the principal, so debt rises from $100 to $110. Retained earnings fall by $7.50. Assets up $2.50 equals liabilities up $10 less equity down $7.50.\n\nWhy it matters: PIK preserves cash today, but the balance compounds, so it's $121 after two years and about $133 after three. It's useful for a business that needs cash for growth or can't support more cash interest, but the cost is higher rates and a larger claim ahead of equity at exit. In the U.S., deductibility of interest can also be limited (for example, by the business interest limitation and rules on high-yield discount obligations)."
+  },
+  {
+    "topic": "Accounting – Calculations",
+    "question": "A company raises a $500 Term Loan at 98% of par and pays $10 of financing fees. How do the OID and fees show up at issuance and over the first year, assuming a 5-year term and a 25% tax rate?",
+    "variants": [
+      "How do original issue discount and financing fees flow through the statements on a $500 term loan issued at 98 with $10 of fees?",
+      "Walk me through the accounting for a $500 term loan priced at 98 with $10 of fees and a 5-year maturity, at a 25% tax rate.",
+      "A $500 loan is issued at a 2% discount and the company pays $10 of fees. What happens at issuance and in Year 1?",
+      "How are OID and debt issuance costs treated on the financial statements? Use a $500 loan at 98, $10 of fees, a 5-year term and 25% taxes.",
+      "In an LBO, how do you handle financing fees and OID on a $500 term loan issued at 98 with $10 of fees?"
+    ],
+    "spoken": "At issuance, the company gets $490 from lenders because of the 2-point discount and pays $10 of fees, so cash rises $480. Under GAAP, both the $10 of OID and $10 of fees reduce the debt's carrying value, so it starts at $480. Over five years, I'd amortize the $20 as non-cash interest, about $4 a year straight-line. That cuts net income by $3, gets added back on the cash flow statement, and increases cash by $1 from the tax savings.",
+    "answer": "Issuance: lenders fund 98% of $500, or $490, so the $10 of OID is never received. The company also pays $10 of financing fees in cash. Net cash in is $480. The company still owes $500 at maturity, but under U.S. GAAP both the OID and the debt issuance costs are shown as a reduction to the debt's carrying value, so debt is recorded at $480 net. (Fees for a revolver are typically capitalized as an asset instead.)\n\nYear 1: the $20 is amortized into interest expense over the 5-year life. Using straight-line for simplicity, that's $4 a year (GAAP technically uses the effective interest method). Ignoring cash interest, pre-tax income falls by $4 and net income by $3 at 25%. On the cash flow statement, the $4 is added back as non-cash, so cash rises by $1 from the tax savings. On the balance sheet, cash is up $1, debt carrying value rises by $4 toward the $500 face amount, and retained earnings fall by $3.\n\nIn an LBO: OID reduces the proceeds from the debt, and fees appear as a use of funds in Sources & Uses, so both increase the equity check. If the loan is refinanced early, the unamortized balance is written off as a non-cash loss."
+  },
+  {
+    "topic": "Equity Value & Enterprise Value – Calculations",
+    "question": "A company has Net Income of $100, 100 shares outstanding at a $20.00 share price, and Cash earning 2% pre-tax. It uses $200 of Cash to repurchase shares at the current price. Assuming a 25% tax rate, what happens to EPS, Equity Value and Enterprise Value?",
+    "variants": [
+      "A company with $100 of net income, 100 shares at $20 and cash earning 2% pre-tax buys back $200 of stock. What happens to EPS, equity value and enterprise value at a 25% tax rate?",
+      "Is a $200 share buyback accretive for a company with $100 of net income, 100 shares at $20.00, a 2% pre-tax yield on cash and a 25% tax rate?",
+      "Walk me through the EPS impact of using $200 of cash, which earns 2% pre-tax, to repurchase shares at $20 when net income is $100 and there are 100 shares, with a 25% tax rate.",
+      "How does a $200 stock buyback at $20 per share affect EPS, equity value and TEV if the company has $100 of net income, 100 shares and cash yielding 2% before tax, taxed at 25%?",
+      "When is a share buyback accretive? Use $100 of net income, 100 shares at $20.00, $200 of cash earning 2% pre-tax and a 25% tax rate."
+    ],
+    "spoken": "$200 at $20 buys back 10 shares, leaving 90. The company loses 2% interest on $200, or $4 pre-tax and $3 after tax, so net income falls to $97. EPS goes from $1.00 to about $1.08, roughly 8% accretive, because the 1.5% after-tax yield on cash is below the 5% earnings yield. Equity value falls by $200 to $1,800, and enterprise value doesn't change because cash also falls by $200.",
+    "answer": "Shares repurchased: $200 / $20.00 = 10 shares, leaving 90 shares.\n\nNet income: the company gives up 2% x $200 = $4 of pre-tax interest income, or $3 after tax at 25%, so net income falls from $100 to $97.\n\nEPS: $97 / 90 = about $1.078, versus $1.00 before, so the buyback is about 7.8% accretive.\n\nShortcut: compare the after-tax cost of the cash used (2% x (1 - 25%) = 1.5%) with the earnings yield on the shares bought (EPS / price = $1.00 / $20.00 = 5%, the inverse of the 20x P/E). If the cost of funds is below the earnings yield, the buyback is accretive. The same logic applies if the buyback is funded with debt, using the after-tax cost of debt.\n\nEquity value: immediately after the transaction, equity value falls by the $200 paid out, from $2,000 to $1,800, with the share price unchanged at $20.00 in the simple case.\n\nEnterprise value: unchanged, because equity value falls by $200 and cash falls by $200, and the two offset in the bridge. The operating business is the same.\n\nCaveat: EPS accretion isn't value creation by itself. A buyback creates value only if the shares are bought below intrinsic value or if it returns cash the company can't reinvest at good returns."
+  },
+  {
+    "topic": "Equity Value & Enterprise Value – Calculations",
+    "question": "A company has Net Income of $50 and 20 basic shares. It also has $100 of Convertible Bonds with a 4% coupon and a $20.00 conversion price, and its share price is $25.00. With a 25% tax rate, what are basic and diluted EPS, and how do you treat the convertible in Enterprise Value?",
+    "variants": [
+      "How do you calculate diluted EPS with $100 of 4% convertible bonds convertible at $20 when the stock is at $25, net income is $50, there are 20 basic shares and the tax rate is 25%?",
+      "Walk me through the if-converted method for $100 of convertible bonds with a 4% coupon and a $20.00 conversion price, given $50 of net income, 20 shares, a $25.00 share price and 25% taxes.",
+      "A company has $50 of net income, 20 shares and $100 of in-the-money convertible notes at a $20 conversion price and 4% coupon. What's diluted EPS at a 25% tax rate?",
+      "How should you treat in-the-money convertible bonds in diluted EPS and in enterprise value? Use $100 of 4% converts with a $20 conversion price, a $25 stock, $50 of net income, 20 shares and a 25% tax rate.",
+      "Is a convertible bond debt or equity when you calculate enterprise value? Walk through $100 of 4% converts at a $20 conversion price when the shares trade at $25.",
+      "With $100 of 4% convertible bonds, a $20 conversion price, a $25 share price, $50 of net income, 20 basic shares and a 25% tax rate, what are basic and diluted EPS?"
+    ],
+    "spoken": "Basic EPS is $50 over 20 shares, or $2.50. The bonds are in the money, since $25 is above the $20 conversion price, so I'd use the if-converted method. $100 divided by $20 is 5 new shares, and I add back after-tax interest of $4 times 75%, or $3. Diluted EPS is $53 over 25 shares, or $2.12. For enterprise value, I'd count it as equity through the 5 shares, not also as debt.",
+    "answer": "Basic EPS: $50 / 20 = $2.50.\n\nIs the convertible in the money? The conversion price is $20.00 and the stock is at $25.00, so holders would convert. Conversion creates $100 / $20.00 = 5 new shares.\n\nIf-converted method: assume conversion at the start of the period. The company no longer pays the coupon, so add back after-tax interest: 4% x $100 = $4 pre-tax, or $3 after a 25% tax rate. Diluted net income is $53 and diluted shares are 25, so diluted EPS = $53 / 25 = $2.12. Since $2.12 is below $2.50, the convertible is dilutive and is included. If adding it back had increased EPS, it would be anti-dilutive and excluded.\n\nEnterprise value: count the convertible once. Because it's in the money, include the 5 shares in diluted shares outstanding (so diluted equity value is 25 x $25.00 = $625) and don't also add the $100 as debt. If the stock were below $20.00, the bonds would stay as debt in the bridge and no shares would be added.\n\nNuance: many converts today are net-share settled, where the company repays the $100 principal in cash and issues shares only for the value above the conversion price. In that case only (25 - 20) x 5 / 25 = 1 net share is added, and the $100 principal stays in the bridge as debt."
+  },
+  {
+    "topic": "Merger Models – Concepts",
+    "question": "What is the difference between a fixed exchange ratio and a fixed price in a stock deal, and which would each side prefer?",
+    "variants": [
+      "Fixed exchange ratio versus fixed value in a stock-for-stock deal: what's the difference and who prefers which?",
+      "In a stock deal, how does a fixed exchange ratio differ from a floating exchange ratio?",
+      "Who bears the price risk in a fixed versus floating exchange ratio?",
+      "Why would a seller ask for a fixed price, or a collar, in an all-stock merger?",
+      "What are collars in stock deals, and why do they exist?",
+      "If you're advising the target in a stock-for-stock deal, would you push for a fixed exchange ratio or a fixed price?"
+    ],
+    "spoken": "With a fixed exchange ratio, the target gets a set number of buyer shares, so the deal value moves with the buyer's stock and both sides share that risk. With a fixed price, the dollar value is locked and the share count floats, so the buyer bears the risk of its own stock falling. Targets usually prefer fixed price, and buyers prefer a fixed ratio. A collar is the common compromise, fixing value within a band.",
+    "answer": "Fixed exchange ratio: each target share receives a set number of acquirer shares, for example 0.52. The number of shares issued and the ownership split are locked, but the dollar value the seller receives moves with the acquirer's share price between signing and closing. Both sets of shareholders share the market risk, and the deal value is uncertain.\n\nFixed price (floating exchange ratio): the seller receives a set dollar value per share, for example $26.00 of acquirer stock, and the number of shares issued is set at closing based on the acquirer's average share price. The seller's value is protected, but if the acquirer's stock falls, it must issue more shares and its shareholders suffer more dilution.\n\nPreferences: the target generally prefers a fixed price because it removes value uncertainty. The acquirer generally prefers a fixed ratio because it caps dilution and ownership, and because a falling buyer stock price is borne partly by the seller. In practice, the larger party or the one with more leverage tends to get its way, and a fixed ratio is more common in mergers of equals.\n\nCollars: a compromise that fixes the price within a band of acquirer share prices (or fixes the ratio within a band), with walk-away rights or adjustments outside it. If I advised the target, I'd push for a fixed price or a collar, especially if the acquirer's stock is volatile."
+  },
+  {
+    "topic": "Merger Models – Concepts",
+    "question": "What is a contribution analysis in an M&A deal, and when is it most useful?",
+    "variants": [
+      "What's a contribution analysis and when would you use it?",
+      "In a merger, how does a contribution analysis work?",
+      "Why would you compare each company's share of revenue, EBITDA and net income to its pro forma ownership?",
+      "How do you use a contribution analysis to judge a stock-for-stock deal?",
+      "When does contribution analysis matter most in M&A?"
+    ],
+    "spoken": "A contribution analysis compares what each company brings to the combined business, its share of revenue, EBITDA, net income and so on, with the ownership each side gets. If the target contributes 30% of EBITDA but its shareholders get only 20% of the combined company, they look underpaid. It's most useful in stock-for-stock deals and mergers of equals, where the real negotiation is over the ownership split.",
+    "answer": "A contribution analysis lines up each company's share of key combined metrics, such as revenue, gross profit, EBITDA, net income and sometimes equity value or cash flow, usually for historical and projected years, against the pro forma ownership each set of shareholders would receive.\n\nHow to read it: if the target contributes 30% of combined EBITDA and 25% of net income but its shareholders would own 20% of the combined company, the target's holders are giving up more than they get, unless synergies or a growth or quality difference justifies it. It's often shown as a bar chart with an implied ownership range for each metric.\n\nWhen it's most useful: stock-for-stock deals and mergers of equals, where the exchange ratio determines ownership and both boards need to show the split is fair. It's less relevant in all-cash deals, where the seller doesn't keep any ownership.\n\nLimitations: it ignores differences in growth, margins, risk and balance sheets (metrics below EBITDA reflect capital structure differences), and it ignores synergies and who creates them. So it's a sanity check alongside the DCF, comps and accretion/dilution, not a valuation on its own."
+  },
+  {
+    "topic": "Merger Models – Concepts",
+    "question": "What is the difference between an asset purchase, a stock purchase and a Section 338(h)(10) election, and which does each side prefer?",
+    "variants": [
+      "Asset deal versus stock deal: what's the difference and who prefers which?",
+      "Why do buyers usually prefer asset purchases and sellers prefer stock sales?",
+      "What is a 338(h)(10) election and why would a buyer and seller use one?",
+      "How does the structure of an acquisition affect the tax step-up the buyer gets?",
+      "In M&A, how does deal structure affect taxes for the buyer and seller?",
+      "Explain asset purchases, stock purchases and 338(h)(10) elections."
+    ],
+    "spoken": "In a stock purchase, the buyer acquires the shares, so it inherits all liabilities and the target's old tax basis. In an asset purchase, it picks the assets and liabilities it wants and steps up the tax basis, creating deductible depreciation and amortization. Buyers prefer asset deals, and sellers usually prefer stock deals because of simpler, often lower taxes. A 338(h)(10) election treats a qualifying stock deal as an asset deal for taxes, so the buyer gets the step-up with stock-deal mechanics.",
+    "answer": "Stock purchase: the buyer acquires the target's shares. All assets and liabilities, including unknown and contingent ones, come with the company, and contracts usually transfer without re-papering. For tax purposes, the target keeps its existing tax basis, so there's no step-up, and any book write-ups create deferred tax liabilities. Sellers usually prefer this because they pay a single, often capital-gains, tax on the sale and walk away cleanly.\n\nAsset purchase: the buyer acquires specific assets and assumes only chosen liabilities. The tax basis is stepped up to the purchase price, and the write-up, including goodwill, is depreciated or amortized for tax (goodwill over 15 years in the U.S.), which saves cash taxes. Buyers prefer this for the step-up and liability protection. For a C-corp seller it can mean double taxation: tax at the corporate level on the asset gain and again when proceeds are distributed. Asset deals are also more cumbersome, since contracts and permits may need consents.\n\nSection 338(h)(10): a joint election available when the target is an S-corp or a subsidiary of a corporate group. Legally it's a stock purchase, but for tax it's treated as an asset purchase, so the buyer gets the step-up while keeping stock-deal mechanics. It works well when the seller's tax cost is similar either way; the buyer often pays more to compensate the seller for any extra tax. A Section 336(e) election and an F reorganization can achieve similar results.\n\nBottom line: structure is a negotiation over who captures the tax value of the step-up and who bears legacy liabilities."
+  },
+  {
+    "topic": "Merger Models – Concepts",
+    "question": "Why can a strategic acquirer usually pay more for a company than a private equity firm?",
+    "variants": [
+      "Why do strategic buyers typically outbid financial sponsors?",
+      "Strategic versus financial buyer: who can pay more and why?",
+      "Why might a corporate buyer pay a higher multiple than a PE firm for the same business?",
+      "When could a private equity firm outbid a strategic acquirer?",
+      "Why do sponsors often lose auctions to strategics?",
+      "Who can usually afford to pay more for a target, a strategic or a private equity buyer?"
+    ],
+    "spoken": "A strategic can usually pay more because of synergies. It can cut overlapping costs and sell more through its own channels, so the target is worth more inside its business. It also has a lower cost of capital and no fixed exit, while a sponsor has to hit a 20% plus IRR with a set holding period and an exit multiple. A sponsor can win when there are few strategic buyers, credit is cheap, or it already owns a platform that creates its own synergies.",
+    "answer": "Synergies: a strategic can capture cost savings (duplicate overhead, procurement, facilities) and revenue synergies (cross-selling, distribution), so the target is worth more to it than on a standalone basis. It can share part of that value with the seller.\n\nCost of capital and return hurdle: a strategic evaluates a deal against its WACC, often 7% to 10%, and can pay with stock. A sponsor needs roughly a 20% to 25% gross IRR on its equity, which caps what it can pay given the leverage available.\n\nHolding period and exit: a strategic owns the business indefinitely, so it doesn't need to assume an exit multiple. A sponsor's returns depend on selling in about 3 to 7 years, and it usually assumes an exit multiple at or below entry.\n\nWhen a sponsor can win: when credit markets are open and leverage is cheap; when the sponsor owns a platform in the space and can treat the target as an add-on with its own synergies; when strategics are constrained by antitrust, balance sheet, or shareholder pressure; when the asset is a carve-out or doesn't fit any strategic's core; or when speed, certainty and management equity matter to the seller.\n\nSo the LBO analysis usually sets a floor on value, while strategic buyers set the ceiling."
+  },
+  {
+    "topic": "Merger Models – Concepts",
+    "question": "When should a company buy a business instead of building the capability itself?",
+    "variants": [
+      "Buy versus build: how should a company decide?",
+      "Why would a company acquire another business rather than grow organically?",
+      "How do you think about the buy-versus-build decision in M&A?",
+      "When is it better to make an acquisition than to invest internally?",
+      "What factors favor acquiring over building a capability in-house?"
+    ],
+    "spoken": "I'd buy when speed matters, when the target has something hard to replicate like customers, technology, licenses or talent, and when the price is below the cost and risk of building it, adjusted for time. I'd build when the capability is close to the core business, the market isn't moving fast, and acquisition prices are high. The deciding factor is whether the value of getting there sooner, with less execution risk, exceeds the premium plus integration costs.",
+    "answer": "The decision compares the risk-adjusted present value of each path.\n\nFavoring buying: time to market matters because a competitor could lock up the market; the target owns hard-to-replicate assets such as customer relationships, brands, IP, regulatory licenses, distribution or scarce talent; the build would carry high execution risk or require skills the company doesn't have; or consolidation creates scale benefits and removes a competitor.\n\nFavoring building: the capability is adjacent to what the company already does well; there's time because the market is developing slowly; targets are expensive relative to the cost of building; or integration risk is high because of culture, systems or key-person dependence.\n\nHow I'd frame the numbers: estimate the cost and timeline to build, including the probability it fails, and the cash flows lost from arriving later. Compare that with the acquisition price, including the control premium, transaction and integration costs, and the risk synergies don't materialize. Buy if the acquisition creates more value net of the premium. Many companies do both: buy to get a foothold, then build around it."
+  },
+  {
+    "topic": "Merger Models – Concepts",
+    "question": "If you were advising the seller, would you rather receive cash or the acquirer's stock?",
+    "variants": [
+      "As sell-side advisor, would you recommend taking cash or stock as consideration?",
+      "Why might a target's shareholders prefer cash over stock in an acquisition?",
+      "From the seller's perspective, what are the pros and cons of cash versus stock consideration?",
+      "When would a seller accept stock rather than cash in a sale?",
+      "Cash or stock: which form of payment should a target want?",
+      "Why would a target accept the buyer's shares instead of cash?"
+    ],
+    "spoken": "I'd generally prefer cash. It gives certain value at closing and transfers all the risk of the combined company to the buyer. Stock makes sense if the seller wants to share in synergies and upside, believes the buyer's shares are undervalued, or wants to defer taxes in a tax-free reorganization. The deciding factors are the buyer's share price risk, how much of the combined company the seller would own, and the tax position of its shareholders.",
+    "answer": "Cash: certain, immediate value, and no exposure to integration risk or the acquirer's share price. The downside is that it's usually a taxable event for shareholders and gives no participation in synergies or future upside.\n\nStock: the seller's shareholders share in synergies and the combined company's upside, and a qualifying stock deal can be a tax-free reorganization, deferring the gain. The downside is exposure to the acquirer's share price and execution, especially between signing and closing unless there's a collar, and a stock offer can signal the buyer thinks its own shares are expensive.\n\nMy default position for a seller is cash, or mostly cash, because it removes risk and the premium is crystallized. I'd consider stock, or a mix, when the seller will own a meaningful share of the combined company, the buyer's shares look fairly or under-valued with a strong strategic rationale, the synergies are large and credible, or the shareholder base has a low tax basis and values deferral. If I took stock, I'd negotiate for a fixed price or collar, board representation if the stake is large, and a cash election option."
+  },
+  {
+    "topic": "Merger Models – Calculations",
+    "question": "Company A trades at $50.00 per share with 200 shares outstanding. It acquires Company B, which trades at $20.00 with 100 shares outstanding, at a 30% premium in an all-stock deal. What is the exchange ratio, how many shares does A issue, and what does B own of the combined company?",
+    "variants": [
+      "Acquirer at $50 with 200 shares buys a $20 target with 100 shares at a 30% premium, all stock. What's the exchange ratio and pro forma ownership?",
+      "Calculate the exchange ratio, shares issued and target ownership if a $50.00 acquirer with 200 shares pays a 30% premium for a $20.00 target with 100 shares using only stock.",
+      "In an all-stock deal, A is at $50 per share with 200 shares and B is at $20 with 100 shares. With a 30% premium, how many A shares go to B holders and what percentage do they own?",
+      "Walk me through the exchange ratio for an all-stock acquisition at a 30% premium where the buyer's stock is $50.00 (200 shares) and the target's is $20.00 (100 shares).",
+      "What ownership do target shareholders get if a buyer with 200 shares at $50 acquires a 100-share, $20 target for stock at a 30% premium?"
+    ],
+    "spoken": "The offer price is $20 times 1.3, or $26 per B share. Dividing by A's $50 share price gives an exchange ratio of 0.52. With 100 B shares, A issues 52 new shares, so the combined company has 252 shares. B's shareholders own 52 out of 252, or about 20.6%, and A's shareholders keep about 79.4%.",
+    "answer": "Offer price per target share: $20.00 x (1 + 30%) = $26.00.\n\nExchange ratio: $26.00 / $50.00 = 0.52 Company A shares per Company B share.\n\nShares issued: 0.52 x 100 = 52 new Company A shares. The purchase equity value is 52 x $50.00 = $2,600, which matches 100 x $26.00.\n\nPro forma shares: 200 + 52 = 252.\n\nOwnership: B's former shareholders own 52 / 252 = about 20.6%; A's shareholders own 200 / 252 = about 79.4%.\n\nThis assumes a fixed exchange ratio set at today's prices, no options or other dilutive securities at the target, and ignores fees. If A's stock moves before closing, the shares issued stay at 52 under a fixed ratio, but the dollar value received by B's holders changes."
+  },
+  {
+    "topic": "Merger Models – Calculations",
+    "question": "An acquirer buys a company in an asset deal and writes up its assets by $400 for tax purposes. If the step-up is amortized over 15 years, the tax rate is 25% and the discount rate is 8%, roughly how much is the step-up worth?",
+    "variants": [
+      "How much is a $400 tax basis step-up worth if it's amortized over 15 years at a 25% tax rate and an 8% discount rate?",
+      "Value a $400 tax step-up from an asset purchase, with 15-year amortization, 25% taxes and an 8% discount rate.",
+      "What is the present value of the tax savings from a $400 asset write-up amortized over 15 years, assuming 25% taxes and 8% discounting?",
+      "A buyer gets a $400 step-up in tax basis. With 15-year straight-line amortization, a 25% tax rate and an 8% discount rate, how much more could it pay?",
+      "How would you value the tax benefit of a 338(h)(10) election that creates a $400 step-up amortized over 15 years at a 25% tax rate and 8% discount rate?"
+    ],
+    "spoken": "The extra deduction is $400 over 15 years, or about $26.70 a year. At a 25% tax rate, that saves about $6.70 of cash taxes each year. Discounting a 15-year annuity of $6.70 at 8% gives a present value of about $57. So the step-up is worth roughly $57, assuming the company is profitable enough to use the deductions. That's the most a buyer should pay the seller for the election.",
+    "answer": "Annual tax deduction: $400 / 15 = $26.67.\n\nAnnual cash tax savings: $26.67 x 25% = $6.67.\n\nPresent value: the 15-year annuity factor at 8% is about 8.56, so $6.67 x 8.56 = about $57.\n\nSo the step-up is worth about $57 today, or roughly 14% of the write-up. Simply multiplying $400 by 25% ($100) overstates the value because the savings arrive over 15 years.\n\nAssumptions: the company has enough taxable income to use the deductions each year, the tax rate stays at 25%, straight-line amortization over 15 years (as for goodwill and most intangibles under Section 197 in the U.S.; tangible assets would be depreciated faster, which raises the value), and 8% reflects the risk of the tax savings. This value is the maximum extra amount a buyer should pay a seller to compensate for any incremental tax the seller incurs from the asset-deal or 338(h)(10) structure."
+  },
+  {
+    "topic": "Merger Models – Calculations",
+    "question": "An acquirer pays a Purchase Equity Value of $1,000 for a target with $400 of Shareholders' Equity and no existing Goodwill. It writes up the target's assets by $200, and the tax rate is 25%. How much Goodwill is created?",
+    "variants": [
+      "Calculate goodwill for a $1,000 purchase of a company with $400 of book equity, a $200 asset write-up and a 25% tax rate, in a stock deal.",
+      "A buyer pays $1,000 for a target with $400 of book value and writes up assets by $200. At a 25% tax rate, what's the goodwill?",
+      "How much goodwill results from paying $1,000 of equity value for a target with $400 of shareholders' equity, no existing goodwill, $200 of asset write-ups and a 25% tax rate?",
+      "Walk me through the purchase price allocation and goodwill if the purchase price is $1,000, book equity is $400, write-ups are $200 and taxes are 25%.",
+      "What's the goodwill created in a stock acquisition with a $1,000 equity purchase price, $400 of target book equity, a $200 write-up and a 25% tax rate?"
+    ],
+    "spoken": "I'd start with the $1,000 purchase price and subtract the target's $400 of book equity, which leaves $600 of excess. $200 of that goes to the asset write-up. In a stock deal there's no tax step-up, so the write-up creates a deferred tax liability of 25% times $200, or $50, which increases goodwill. Goodwill is $600 minus $200 plus $50, or $450.",
+    "answer": "Excess purchase price over book value: $1,000 - $400 = $600.\n\nAllocate to identifiable assets: $200 of write-ups (for example PP&E and intangibles).\n\nDeferred tax liability: in a stock deal, book basis rises but tax basis doesn't, so the company records a DTL of $200 x 25% = $50. That's a new liability assumed, so it increases goodwill.\n\nGoodwill = $1,000 - ($400 + $200 - $50) = $1,000 - $550 = $450.\n\nCheck: the buyer acquires net assets with a fair value of $400 + $200 - $50 = $550 and pays $1,000, so the remaining $450 is goodwill.\n\nIf this were an asset deal or had a 338(h)(10) election, tax basis would also be stepped up, so no DTL would be created and goodwill would be $400. If the target had existing goodwill, it would be written off first and the new goodwill calculated on the adjusted book value."
+  },
+  {
+    "topic": "Valuation Methodologies",
+    "question": "How would you value a minority stake differently from a controlling stake in the same company?",
+    "variants": [
+      "How do control premiums and minority discounts affect valuation?",
+      "Is a 10% stake worth 10% of the company's value? Why or why not?",
+      "What adjustments would you make when valuing a non-controlling interest in a private company?",
+      "Why might a minority position be worth less per share than a controlling position?",
+      "How do you think about lack of control and lack of marketability discounts?"
+    ],
+    "spoken": "A controlling stake lets the owner set strategy, change management, pick the capital structure and decide when to sell, so it's worth a premium. A minority stake gets none of that, so I'd apply a discount for lack of control, and for a private company also a discount for lack of marketability. The size depends on the governance rights. A minority stake with board seats, vetoes, tag-along rights and a defined exit path deserves a much smaller discount.",
+    "answer": "Methods like precedent transactions and LBO analysis already reflect control, because buyers in those deals got control and paid a premium. Public trading comps reflect minority, marketable shares. A DCF can be either, depending on whether the cash flows assume the changes a controlling owner would make.\n\nControlling stake: the owner can capture synergies or operating improvements, set the dividend and leverage policy, replace management and choose the timing of an exit. That's why control transactions typically carry a premium of roughly 20% to 40% over the unaffected trading price.\n\nMinority stake: the holder relies on the majority owner's decisions. In a private company, the shares are also illiquid. So I'd value it pro rata off a minority-basis value, and for a private company apply a discount for lack of control and a discount for lack of marketability. Combined discounts in valuation practice are often 20% to 40%, but they should be justified by the specific facts.\n\nWhat changes the answer: protective rights such as board seats, vetoes over major decisions, information rights, tag-along and drag-along rights, preferred returns or liquidation preferences, registration rights and a defined path to exit. A minority investor with strong rights and a clear exit deserves a much smaller discount, which is why growth equity and minority PE deals focus heavily on structuring those terms."
+  },
+  {
+    "topic": "Valuation Methodologies",
+    "question": "What is a football field chart, and how do you use it to present a valuation?",
+    "variants": [
+      "What's a football field in a valuation analysis?",
+      "How do you build and interpret a valuation football field?",
+      "Why do bankers summarize valuations on a football field chart?",
+      "How would you use a football field to recommend a price range to a client?",
+      "What goes into a valuation football field, and how do you read it?"
+    ],
+    "spoken": "A football field is a horizontal bar chart that shows the valuation range from each method side by side, like trading comps, precedents, a DCF, an LBO and 52-week trading range, usually in implied share price or enterprise value. I'd use it to see where the methods overlap, compare that with the current price or offer, and anchor a recommended range. I'd focus on the most relevant methods for the situation, not just average them.",
+    "answer": "A football field summarizes the outputs of a valuation. Each bar shows the low-to-high range from one methodology, typically: 52-week trading range, analyst price targets, trading comps (a range of multiples applied to the relevant metric), precedent transactions, DCF (sensitized on WACC and terminal assumptions), LBO analysis (purchase prices that produce a target IRR range) and sometimes M&A premiums or sum-of-the-parts. Values are usually shown as implied share price for a public company or enterprise value for a private one, with a vertical line for the current price or the proposed offer.\n\nHow to use it: look at where the ranges overlap, why certain methods are higher or lower (precedents usually include control premiums, an LBO often sets a floor) and whether an offer falls inside or outside the credible range. Then weight the most relevant methods for the context. In a sale to a strategic, precedents and DCF with synergies matter more; in a sponsor process, the LBO range is a key benchmark.\n\nCautions: the ranges are only as good as the assumptions, and a wide range on one method shouldn't dominate. The football field doesn't produce the answer by averaging; it supports a judgment about a defensible range and negotiating position, and is a standard exhibit for fairness opinions and board materials."
+  },
+  {
+    "topic": "Valuation Metrics and Multiples",
+    "question": "Two companies both trade at 10x EBITDA of $100, but one spends $5 a year on capex and the other spends $40. Are they equally valued?",
+    "variants": [
+      "Company A and Company B both trade at 10x $100 of EBITDA. A has $5 of capex and B has $40. Which is more expensive?",
+      "If two businesses have the same $100 of EBITDA and the same 10x multiple, but capex is $5 versus $40, which would you rather buy?",
+      "Why might EV/(EBITDA minus capex) tell a different story than EV/EBITDA? Use $100 of EBITDA at 10x with $5 versus $40 of capex.",
+      "Same EBITDA, same EV/EBITDA multiple of 10x, but capex of $5 versus $40: is one cheaper than the other?",
+      "How does capital intensity change your view of two companies that both trade at 10x $100 of EBITDA but spend $5 and $40 on capex?"
+    ],
+    "spoken": "No. Both have $1,000 of enterprise value, but cash flow before taxes and working capital is $95 for the first and $60 for the second. On EV to EBITDA minus capex, that's about 10.5x versus 16.7x, so the capital-intensive company is much more expensive. All else equal, I'd rather own the low-capex business. The answer changes if the $40 is mostly growth capex with high returns, because then it's buying future EBITDA.",
+    "answer": "Enterprise value is $100 x 10 = $1,000 for both.\n\nEBITDA minus capex: $100 - $5 = $95 for the first company, and $100 - $40 = $60 for the second.\n\nEV / (EBITDA - capex): $1,000 / $95 = about 10.5x versus $1,000 / $60 = about 16.7x. On a cash basis, the capital-intensive company is about 60% more expensive.\n\nWhy it matters: EBITDA ignores capex, so EV/EBITDA can make capital-intensive businesses look cheap. In an LBO, the low-capex business can service and repay much more debt, which also supports a higher multiple.\n\nWhat would change my view: if most of the $40 is growth capex that earns a high return, the second company's future EBITDA will grow faster, and the comparison should be on growth-adjusted cash flow, ideally with a DCF. I'd also check whether the $5 business is underinvesting, which would flatter its current cash flow. The cleanest comparison splits maintenance from growth capex and also considers taxes and working capital."
+  },
+  {
+    "topic": "Discounted Cash Flow (DCF) – Assumptions and Analysis",
+    "question": "In a DCF, you calculate Terminal Value using an 8x multiple of final-year EBITDA of $100. Final-year Unlevered FCF is $50 and WACC is 10%. What perpetual growth rate does that imply, and is it reasonable?",
+    "variants": [
+      "What's the implied perpetuity growth rate from an 8x exit multiple on $100 of terminal EBITDA, with $50 of final-year UFCF and a 10% WACC?",
+      "Cross-check an 8x EBITDA terminal multiple against the Gordon Growth method if final-year EBITDA is $100, UFCF is $50 and the discount rate is 10%.",
+      "If Terminal Value is 8x $100 of EBITDA, final-year free cash flow is $50 and WACC is 10%, what growth rate is baked in?",
+      "Calculate the implied terminal growth rate for a DCF with an 8x terminal EBITDA multiple, $100 of final-year EBITDA, $50 of final-year UFCF and a 10% WACC.",
+      "An 8x exit multiple on $100 of EBITDA, with $50 of UFCF in the final year and 10% WACC: what perpetual growth does that imply?"
+    ],
+    "spoken": "Terminal value is 8 times $100, or $800. Setting that equal to the Gordon Growth formula, $50 times one plus g, divided by 10% minus g, and solving gives g of about 3.5%. That's at the high end for a mature business, since long-run nominal growth is usually around 2% to 3%. So I'd view 8x as slightly aggressive and either trim the multiple or check that the business really has above-average long-term growth.",
+    "answer": "Terminal value: 8 x $100 = $800 at the end of the projection period.\n\nGordon Growth: TV = FCF x (1 + g) / (WACC - g). So $800 = $50 x (1 + g) / (10% - g).\n\nSolve: $800 x (0.10 - g) = $50 + $50g, so $80 - $800g = $50 + $50g, so $30 = $850g, and g = about 3.5%.\n\nInterpretation: a perpetual growth rate above long-run nominal GDP growth or inflation, roughly 2% to 3% for a developed market, is hard to justify forever, so 8x looks slightly rich unless the business has unusually strong long-run growth or returns. If I believed 2.5% was right, the implied TV would be $50 x 1.025 / 7.5% = about $683, or about 6.8x EBITDA.\n\nAssumptions: the final-year FCF is a normalized, steady-state figure; the TV is valued at the end of the final year with no mid-year adjustment; and both methods use the same WACC. If the final year still reflects heavy growth investment, normalized FCF would be higher and the implied growth lower. Running this cross-check in both directions is a standard sanity test."
+  },
+  {
+    "topic": "LBO Models – Concepts",
+    "question": "Why are cash taxes often different from book taxes in an LBO, and why does it matter?",
+    "variants": [
+      "In an LBO model, why might cash taxes differ from the tax expense on the income statement?",
+      "What causes book taxes and cash taxes to diverge after a leveraged buyout?",
+      "Why do PE firms care about cash taxes rather than GAAP tax expense?",
+      "How do tax step-ups, NOLs and interest deductibility affect cash taxes in an LBO?",
+      "What makes cash taxes lower or higher than book taxes in a leveraged buyout?"
+    ],
+    "spoken": "Returns depend on cash, so I'd model cash taxes separately. They can differ from book taxes for a few reasons. An asset deal or 338 election creates a tax step-up and deductible amortization. NOLs can shelter income. Accelerated tax depreciation shifts deductions earlier. And interest deductions can be capped, which raises cash taxes in a highly levered deal. Lower cash taxes mean more debt paydown and a higher IRR, so the tax structure can be worth real value.",
+    "answer": "Book tax expense is based on GAAP pre-tax income, while cash taxes are based on taxable income under tax rules. In an LBO, several items create big differences:\n\n1. Tax basis step-up: in an asset purchase or a 338(h)(10) election, the buyer can deduct amortization of the write-up and goodwill, often over 15 years in the U.S., reducing cash taxes. In a stock deal, book write-ups create a deferred tax liability but no extra tax deduction.\n2. NOLs: existing or newly created losses can shelter future taxable income, subject to change-of-ownership limits such as Section 382.\n3. Depreciation timing: accelerated or bonus depreciation for tax means lower cash taxes early and higher later.\n4. Interest deductibility: the U.S. business interest limitation caps net interest deductions at a percentage of adjusted taxable income, so a heavily levered company may pay more cash tax than its book income suggests. Financing fees and OID are also deductible over time rather than upfront.\n5. Transaction costs: some deal fees are deductible, some must be capitalized.\n\nWhy it matters: free cash flow drives debt paydown, so lower cash taxes raise equity value at exit and the IRR, and higher cash taxes can strain debt service. It also affects how much leverage the company can support and whether a structure like an asset deal is worth paying for."
+  },
+  {
+    "topic": "LBO Models – Concepts",
+    "question": "Would you do an LBO of a cyclical business? If so, how would you structure it?",
+    "variants": [
+      "How do you think about leveraged buyouts of cyclical companies?",
+      "What would you change in an LBO if the target is highly cyclical?",
+      "Can a cyclical business support LBO leverage, and how would you protect the downside?",
+      "Why are cyclical companies harder LBO candidates, and how do sponsors handle them?",
+      "If you were buying a cyclical industrial in an LBO, what would you do differently?"
+    ],
+    "spoken": "Yes, but only at the right point in the cycle and with conservative leverage. I'd underwrite to mid-cycle or trough EBITDA, not the peak, and make sure the company can service debt in a downturn. I'd use less leverage, covenant-lite or loose covenants, a big revolver and minimal near-term maturities. Ideally I'd buy near the bottom and avoid assuming multiple expansion. If the price only works on peak earnings, I'd pass.",
+    "answer": "Cyclical businesses are harder LBO candidates because EBITDA and cash flow can fall sharply in a downturn while debt service stays fixed, and because exit multiples tend to compress at the same time earnings fall.\n\nHow I'd approach it:\n1. Normalize earnings: base the purchase price and leverage on mid-cycle EBITDA, and stress test against a trough similar to past downturns.\n2. Lower leverage: for example 3x to 4x instead of 5x to 6x, sized so the company covers interest and essential capex at trough.\n3. Flexible debt terms: covenant-lite or wide covenant headroom, long-dated maturities, a revolver sized for working capital swings, and possibly some PIK capacity.\n4. Entry timing: buying at or near the bottom of the cycle means EBITDA recovery drives returns. Buying at the peak is the classic mistake.\n5. Exit assumptions: assume an exit multiple at or below entry, and model exiting in a weaker part of the cycle.\n6. Variable cost structure: favor businesses that can flex costs and working capital in a downturn, which releases cash.\n\nSo I'd do it with the right entry point and structure, and I'd walk away if returns only work on peak earnings or full leverage."
+  },
+  {
+    "topic": "LBO Models – Concepts",
+    "question": "What are NOLs worth to a buyer, and how does Section 382 limit them after an acquisition?",
+    "variants": [
+      "How do you value a target's net operating losses in an acquisition?",
+      "What is Section 382 and why does it matter in M&A?",
+      "Can an acquirer use the target's NOLs after a change of ownership?",
+      "How would you incorporate a target's NOLs into an LBO or merger model?",
+      "Why might a buyer pay less for NOLs than their face value times the tax rate?"
+    ],
+    "spoken": "NOLs are worth the present value of the cash taxes they save, not their face value times the tax rate. After an ownership change, Section 382 caps how much of the old NOLs can be used each year, roughly the target's equity value times the long-term tax-exempt rate. So if the limit is small or the business isn't profitable, the NOLs may be used slowly or never. I'd model the annual cap, discount the tax savings and give them only partial credit in price.",
+    "answer": "What they are: net operating losses carried forward that can offset future taxable income. Under current U.S. rules, NOLs from 2018 onward carry forward indefinitely but can offset only 80% of taxable income in a given year.\n\nSection 382: after an ownership change, generally a more-than-50-percentage-point shift in ownership by 5% shareholders over three years, which an acquisition usually triggers, the annual use of pre-change NOLs is capped. The cap is roughly the equity value of the loss company immediately before the change times the IRS long-term tax-exempt rate (a few percent). Unused limitation carries forward, and built-in gains or losses can adjust the cap.\n\nExample: equity value of $200mm and a 3.5% rate gives about $7mm a year of usable NOLs. At a 25% tax rate that's about $1.75mm of annual tax savings, so $100mm of NOLs would take about 14 years to use and are worth much less than $25mm in present value.\n\nHow I'd treat them: model the annual limit and the company's projected taxable income, calculate yearly cash tax savings, and discount them at a rate reflecting the risk the company isn't profitable enough to use them. Buyers usually give partial credit in the price. Sellers sometimes try to capture more value through tax receivable agreements or structures that avoid an ownership change."
+  },
+  {
+    "topic": "LBO Models – Concepts",
+    "question": "What is a management incentive plan in an LBO, and how does it affect the sponsor's returns?",
+    "variants": [
+      "How do management equity pools work in private equity deals?",
+      "What's a typical management option pool in an LBO and why does it exist?",
+      "How does a management incentive plan dilute the sponsor's returns?",
+      "Why do PE firms give management equity, and how is it usually structured?",
+      "Walk me through how management incentive equity is modeled in an LBO."
+    ],
+    "spoken": "A management incentive plan gives the leadership team equity upside, usually options or profits interests on about 5% to 15% of the common equity, vesting over time and often partly tied to hitting return targets. It aligns management with the sponsor's goal of a big exit. In the model, it dilutes the sponsor's share of exit equity value, so it lowers the sponsor's MOIC and IRR, but the bet is that better execution more than pays for it.",
+    "answer": "Purpose: align management with the sponsor by giving them meaningful upside tied to the equity value at exit. It's separate from any rollover equity, where management reinvests its own money alongside the sponsor.\n\nTypical structure: a pool of roughly 5% to 15% of fully diluted common equity, granted as options or, in partnerships, profits interests. Vesting is usually part time-based (for example over 4 to 5 years) and part performance-based, vesting only if the sponsor achieves certain MOIC or IRR hurdles. The strike or threshold is set at the entry equity value, so management only earns value created after the deal. There may also be sweet equity structures where management buys common while the sponsor holds mostly preferred or shareholder loans.\n\nModeling: at exit, calculate total equity value, subtract the value of the management pool (for options, the in-the-money value; for profits interests, their share of gains above the threshold), and allocate the rest to the sponsor and other investors. Because it only participates in appreciation, the dilution grows as the exit gets better.\n\nEffect: it reduces the sponsor's share of exit proceeds, so MOIC and IRR fall versus a no-pool case. For example, a 10% pool on $300mm of equity gain costs the sponsor about $30mm. Sponsors accept this because a motivated management team should drive more than enough extra value."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "You invest $100 of equity in an LBO. At the end of Year 2, the company pays you a $50 dividend recap, and at the end of Year 5 you receive $200 of exit proceeds. What are the MOIC and IRR, and how do they compare with no recap and $250 at exit?",
+    "variants": [
+      "With $100 invested, a $50 dividend at the end of Year 2 and $200 of exit proceeds at the end of Year 5, what are the multiple and IRR? Compare that with receiving $250 at exit and no dividend.",
+      "How does a $50 dividend recap in Year 2 change returns on a $100 equity investment that exits for $200 in Year 5, versus $250 at exit with no recap?",
+      "Calculate the MOIC and IRR on $100 of equity that receives $50 at the end of Year 2 and $200 at the end of Year 5, then compare it with a single $250 exit in Year 5.",
+      "Why does a dividend recap raise IRR but not MOIC? Use a $100 investment, a $50 dividend in Year 2 and $200 at exit in Year 5, versus $250 at exit.",
+      "A sponsor puts in $100, takes a $50 dividend after two years and exits for $200 after five. What's the IRR versus $250 at exit with no dividend?"
+    ],
+    "spoken": "MOIC is the same in both cases. $50 plus $200 is $250, and $250 over $100 is 2.5x. The IRR is different. Getting $250 at Year 5 is about 20%. With the recap, the $50 comes back three years earlier, which pushes the IRR to about 24%. That's why dividend recaps boost IRR. In reality the recap debt adds interest, so exit proceeds would be somewhat below $200 and the MOIC slightly lower.",
+    "answer": "MOIC: total cash returned divided by cash invested. With the recap, ($50 + $200) / $100 = 2.5x. Without it, $250 / $100 = 2.5x. Same multiple.\n\nIRR without the recap: 2.5x over 5 years, so (2.5)^(1/5) - 1 = about 20.1%.\n\nIRR with the recap: solve for the rate where $100 = $50 / (1 + r)^2 + $200 / (1 + r)^5. That gives about 24.2%.\n\nWhy: IRR rewards getting cash back sooner. Returning half the original investment after two years lowers the capital at risk and raises the annualized return, even though the total dollars are the same.\n\nAssumptions and caveats: this assumes the recap reduces exit proceeds by exactly $50. In practice the recap is funded with new debt, so interest over the remaining three years lowers free cash flow and exit equity, making the recap MOIC slightly below 2.5x. Recaps also raise leverage and risk, need lender appetite, and are a common way for sponsors to lock in returns and improve DPI before an exit."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "You buy a company with $100 of EBITDA at 10x. EBITDA grows to $150 in Year 5, you exit at 10x, and the company repays $200 of debt either way. How do the MOIC and IRR change if you use 6x leverage instead of 4x, and what happens once you account for the extra interest at 8%?",
+    "variants": [
+      "Compare returns at 4x versus 6x leverage on a $1,000 purchase of $100 EBITDA at 10x, exiting at 10x on $150 of EBITDA in Year 5 with $200 of debt paydown, then adjust for 8% interest on the extra debt.",
+      "How much does increasing leverage from 4x to 6x EBITDA boost IRR in a 10x-in, 10x-out LBO where EBITDA goes from $100 to $150 over 5 years and $200 of debt is repaid? What if the extra debt costs 8%?",
+      "An LBO buys $100 of EBITDA at 10x and exits at 10x on $150 after 5 years with $200 of debt paydown. What are the returns at 4x versus 6x leverage, and how does 8% interest on the additional debt change them?",
+      "Show the effect of more leverage on returns: purchase at 10x $100 EBITDA, exit at 10x $150 in Year 5, $200 of paydown, 4x versus 6x debt, and 8% interest on the incremental debt at a 25% tax rate.",
+      "If you raise leverage from 4x to 6x in a 10x purchase of $100 of EBITDA that exits at 10x $150 in five years, what happens to MOIC and IRR before and after the cost of the extra debt?"
+    ],
+    "spoken": "Entry is $1,000. At 4x, equity is $600, debt falls from $400 to $200, and exit equity is $1,500 minus $200, or $1,300. That's about 2.2x and 17%. At 6x, equity is $400, debt falls to $400, so exit equity is $1,100, or 2.75x and about 22%. But the extra $200 of debt at 8% costs about $12 a year after a 25% tax rate, or $60 of lost paydown. Exit equity drops to $1,040, so it's 2.6x and about 21%. More leverage still helps, but by less.",
+    "answer": "Entry: $100 x 10 = $1,000 of enterprise value. Exit: $150 x 10 = $1,500.\n\n4x leverage: debt $400, equity $600. After $200 of paydown, exit debt is $200, so exit equity is $1,300. MOIC = $1,300 / $600 = about 2.17x; IRR over 5 years = about 16.7%.\n\n6x leverage, ignoring the extra interest: debt $600, equity $400. After $200 of paydown, exit debt is $400, so exit equity is $1,100. MOIC = 2.75x; IRR = about 22.4%.\n\n6x leverage with the cost of the extra debt: the additional $200 at 8% costs $16 a year pre-tax, or $12 after a 25% tax rate. Over 5 years that's about $60 less cash for paydown (ignoring compounding), so exit debt is $460 and exit equity is $1,040. MOIC = $1,040 / $400 = 2.6x; IRR = about 21.1%.\n\nTakeaway: leverage boosts returns when the business's unlevered return exceeds the after-tax cost of debt, because a smaller equity check captures the same growth. Here it still adds about 4 to 5 points of IRR after interest. The trade-off is risk: at 6x, a downturn or lower exit multiple hits equity much harder, and the higher interest burden reduces flexibility. Assumptions: constant 8% rate, 25% tax rate with full interest deductibility, no fees, and the same $200 of base paydown in both cases."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "A company has $100 of EBITDA that grows to $150 by Year 5. You can borrow 5x entry EBITDA, expect $250 of debt paydown over 5 years, and plan to exit at 10x. What is the most you can pay to earn a 25% IRR?",
+    "variants": [
+      "What's the maximum purchase price for a 25% IRR if EBITDA grows from $100 to $150 over 5 years, leverage is 5x entry EBITDA, $250 of debt is repaid and the exit multiple is 10x?",
+      "Solve for the entry multiple that gives a 25% IRR: $100 of EBITDA growing to $150 in Year 5, $500 of debt, $250 of paydown and a 10x exit.",
+      "How much can a sponsor pay for a business with $100 of EBITDA, growing to $150 in five years, using 5x debt with $250 of paydown and a 10x exit, if it needs a 25% IRR?",
+      "Using an LBO to value a company: with 5x debt, $250 of paydown, EBITDA of $100 growing to $150 in Year 5 and a 10x exit multiple, what purchase price gets a 25% IRR?",
+      "If a PE firm targets a 25% IRR over 5 years, borrows $500 against $100 of EBITDA, repays $250 and exits at 10x on $150 of EBITDA, what's the highest entry price?"
+    ],
+    "spoken": "I'd work backward from exit. Exit enterprise value is 10 times $150, or $1,500. Debt starts at $500 and $250 is repaid, so $250 remains and exit equity is $1,250. A 25% IRR over 5 years is about a 3x multiple, so the equity check can be about $1,250 divided by 3, or roughly $410. Adding the $500 of debt gives a maximum price of about $910, or a little over 9x EBITDA.",
+    "answer": "Exit enterprise value: $150 x 10 = $1,500.\n\nExit debt: $500 of entry debt (5 x $100) less $250 of paydown = $250.\n\nExit equity: $1,500 - $250 = $1,250.\n\nRequired multiple: a 25% IRR over 5 years requires 1.25^5 = about 3.05x.\n\nMaximum equity check: $1,250 / 3.05 = about $410.\n\nMaximum purchase enterprise value: $410 + $500 = about $910, or about 9.1x entry EBITDA. Using the rounder 3.0x rule of thumb gives about $917, or 9.2x.\n\nAssumptions: debt is fixed at 5x entry EBITDA regardless of price, the $250 of paydown doesn't change with price, there are no fees or cash on the balance sheet, and there are no interim distributions. Fees would reduce the price the sponsor can pay. This is how an LBO sets a valuation: the target return defines the maximum price, which is why LBO analysis is often treated as a floor for what a financial buyer would pay."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "Two years into a deal, you can sell for a 2.0x MOIC. If you hold three more years, you expect a 3.0x MOIC. Would you sell now or hold?",
+    "variants": [
+      "Sell at 2.0x after two years or hold three more years for 3.0x: what would you do?",
+      "Your investment is worth 2.0x after two years and you think it can reach 3.0x by Year 5. Do you exit now?",
+      "How would you decide between a 2.0x exit in Year 2 and a 3.0x exit in Year 5?",
+      "Exit now at 2.0x MOIC in Year 2 or hold to Year 5 for 3.0x? Walk me through the IRR math and your decision.",
+      "If a portfolio company is at 2.0x after two years and could be 3.0x after five, what's the marginal return on holding?"
+    ],
+    "spoken": "Selling now is about a 41% IRR, and holding to 3.0x is about 25% overall. The real question is the marginal return on holding, which is going from 2.0x to 3.0x over three years, or about 14.5% a year. I'd lean toward selling, because that's below what a sponsor targets on new deals at similar risk. I'd hold if the extra return is low-risk, the fund has no better use for the capital, or LPs value the bigger multiple.",
+    "answer": "IRR if sold now: 2.0x over 2 years = 2^(1/2) - 1 = about 41.4%.\n\nIRR if held: 3.0x over 5 years = 3^(1/5) - 1 = about 24.6%.\n\nMarginal return from holding: the value goes from 2.0x to 3.0x over three years, or 1.5^(1/3) - 1 = about 14.5% a year. That's the return on the capital the sponsor effectively reinvests by not selling.\n\nMy position: I'd lean toward selling, or selling a large part, because 14.5% on a three-year hold with execution and exit-multiple risk is below the 20% plus that sponsors typically underwrite for new deals. Selling also returns cash to LPs, improves DPI and can be recycled or support fundraising.\n\nWhat would change it: if the remaining value creation is low-risk and close to certain (for example a contracted step-up in earnings), if the fund has no attractive alternative uses, if the fund is early in its life and LPs value larger MOIC, or if the 3.0x is conservative. Options in between include a partial sale, a dividend recap to return some capital while keeping upside, or a continuation vehicle that lets LPs choose to cash out or roll."
+  },
+  {
+    "topic": "Debt and Credit",
+    "question": "What is the difference between maintenance covenants and incurrence covenants?",
+    "variants": [
+      "Maintenance versus incurrence covenants: what's the difference?",
+      "What does covenant-lite mean, and why do borrowers prefer it?",
+      "Which types of debt typically have maintenance covenants, and which have incurrence covenants?",
+      "How do maintenance covenants protect lenders compared with incurrence tests?",
+      "Explain financial covenants in a leveraged loan versus a high-yield bond."
+    ],
+    "spoken": "A maintenance covenant has to be met every quarter, for example net leverage below 5.5x, and breaching it is a default even if the company does nothing. An incurrence covenant is only tested when the company takes an action, like raising more debt or paying a dividend. Bank loans and private credit usually have maintenance covenants, while high-yield bonds and covenant-lite term loans use incurrence tests, which give the sponsor much more flexibility in a downturn.",
+    "answer": "Maintenance covenants: financial tests the borrower must meet at regular intervals, usually quarterly, regardless of what it does. Common tests are maximum total or senior net leverage, minimum interest coverage and minimum fixed charge coverage. A breach is an event of default, which gives lenders leverage to reprice, tighten terms, take fees or demand equity, even if the company is paying interest on time. They're typical of revolvers, amortizing term loan A, and direct lending or unitranche loans.\n\nIncurrence covenants: tests applied only when the company wants to take a specific action, such as incurring additional debt, paying dividends, making acquisitions or investments, or selling assets. If leverage rises because EBITDA falls, there's no default; the company simply can't take those actions until it passes the test. They're typical of high-yield bonds and of covenant-lite institutional term loans (term loan B), which often keep only a springing maintenance test on the revolver when it's drawn above a threshold.\n\nWhy it matters: sponsors prefer covenant-lite structures because they reduce default risk in a downturn and buy time to fix the business. Lenders prefer maintenance covenants because they provide early warning and a seat at the table. Covenant headroom, typically set at 25% to 35% cushion to the base case, is a key negotiation point, along with EBITDA add-back definitions that can make covenants looser than they look."
+  },
+  {
+    "topic": "Debt and Credit",
+    "question": "A company has $500 of Debt, $100 of EBITDA, $30 of cash interest, $20 of capex, $10 of cash taxes and $10 of mandatory amortization. What are its leverage, interest coverage and fixed charge coverage ratios, and how would a lender view them?",
+    "variants": [
+      "Calculate leverage, interest coverage and FCCR for a company with $500 of debt, $100 of EBITDA, $30 of interest, $20 of capex, $10 of cash taxes and $10 of required principal.",
+      "With $100 of EBITDA, $500 of debt, $30 of interest expense, $20 of capex, $10 of taxes and $10 of scheduled amortization, what are the key credit ratios?",
+      "Walk me through leverage, EBITDA to interest and fixed charge coverage given $500 of debt, $100 of EBITDA, $30 of cash interest, $20 of capex, $10 of cash taxes and $10 of amortization.",
+      "What's the fixed charge coverage ratio if EBITDA is $100, capex is $20, cash taxes are $10, interest is $30 and mandatory debt repayment is $10? Also give leverage on $500 of debt and interest coverage.",
+      "Which credit metrics would a lender look at for a company with $500 of debt and $100 of EBITDA, and what are they if interest is $30, capex $20, taxes $10 and amortization $10?"
+    ],
+    "spoken": "Leverage is $500 over $100, or 5.0x. Interest coverage is $100 over $30, about 3.3x. For fixed charge coverage, I'd take EBITDA less capex and cash taxes, $70, and divide by interest plus mandatory amortization, $40, which gives 1.75x. A lender would see 5.0x as a typical sponsor-backed level. Coverage is adequate, but there's limited cushion if EBITDA falls, since a drop of about 30% would push fixed charge coverage down to 1.0x.",
+    "answer": "Total leverage: Debt / EBITDA = $500 / $100 = 5.0x.\n\nInterest coverage: EBITDA / cash interest = $100 / $30 = about 3.3x.\n\nFixed charge coverage ratio: (EBITDA - capex - cash taxes) / (cash interest + scheduled principal) = ($100 - $20 - $10) / ($30 + $10) = $70 / $40 = 1.75x.\n\nInterpretation: 5.0x is a common leverage level for a sponsor-backed loan. Interest coverage above about 2.0x to 2.5x is usually considered acceptable. An FCCR of 1.75x means the company generates enough cash to cover its fixed debt obligations with 75% to spare. It could absorb roughly a 30% EBITDA decline (to about $70, holding capex, taxes and fixed charges flat) before FCCR fell to 1.0x, and leverage would then be about 7.1x.\n\nCaveats: definitions vary by credit agreement. Some FCCR definitions also subtract dividends or include rent, use net debt, or use adjusted EBITDA with add-backs. Lenders would also look at liquidity, the amortization and maturity profile, senior versus total leverage and the trend in these ratios."
+  },
+  {
+    "topic": "Debt and Credit",
+    "question": "For an LBO, would you use a unitranche loan from a direct lender or broadly syndicated term loans and bonds?",
+    "variants": [
+      "Direct lending versus syndicated loans in an LBO: which would you choose?",
+      "What are the pros and cons of unitranche financing compared with a syndicated term loan B?",
+      "Why have private credit and direct lenders taken share in LBO financing?",
+      "When would a sponsor prefer private credit over the broadly syndicated loan market?",
+      "What is a unitranche loan, and how does it compare with traditional bank and bond financing?"
+    ],
+    "spoken": "For a mid-market deal, I'd lean toward unitranche. It's one loan from one or a few direct lenders, so it's faster, more certain, confidential and easier to amend if things go wrong. The trade-off is cost, typically a higher spread, and usually maintenance covenants. For a large deal with stable credit markets, I'd use syndicated loans and bonds because they're cheaper and covenant-lite. The deciding factors are deal size, market conditions and how much flexibility the business needs.",
+    "answer": "Unitranche from a direct lender: a single senior secured loan blending senior and junior risk at one rate, provided by one lender or a small club. Advantages: speed and certainty of execution (no syndication or market flex risk), confidentiality, a single counterparty for amendments and waivers, delayed-draw facilities for add-on acquisitions, and often higher leverage for businesses the syndicated market won't touch. Disadvantages: higher pricing (historically several hundred basis points over a syndicated loan, though the gap narrows in strong credit markets), call protection, and usually a maintenance covenant.\n\nBroadly syndicated loans and bonds: a term loan B, often paired with high-yield notes or a second lien, distributed to many institutional investors. Advantages: lower cost for larger credits, covenant-lite terms, deep liquidity and ratings. Disadvantages: rating and syndication process, flex risk if markets move, public disclosure for bonds, and harder amendments with a dispersed lender group.\n\nMy view: for mid-market deals, roughly under $100mm of EBITDA, or a complex or volatile credit, unitranche is usually the better choice. For large-cap, stable, ratable credits when markets are open, syndicated financing is cheaper and more flexible on covenants. Sponsors often run both in parallel and pick whichever offers the best mix of cost, terms and certainty, and refinance private credit in the syndicated market once the business is larger."
+  },
+  {
+    "topic": "Debt and Credit",
+    "question": "What is call protection, and why does it matter to a sponsor?",
+    "variants": [
+      "What is a non-call period or call premium on debt?",
+      "How do make-whole provisions and call premiums affect refinancing or an early exit?",
+      "Why would a PE firm care about the call protection on its high-yield bonds?",
+      "What's soft call protection on a term loan versus a non-call on a bond?",
+      "How does call protection affect the cost of exiting or refinancing an LBO?"
+    ],
+    "spoken": "Call protection limits how early a borrower can repay debt, or makes it pay a premium to do so. High-yield bonds are often non-callable for two or three years, with a make-whole payment if they're repaid early, then step-down call premiums. Term loans usually have only soft call, like 101 for six months on a repricing. It matters to a sponsor because an early sale or refinancing can trigger a big prepayment cost that directly reduces equity proceeds.",
+    "answer": "Call protection protects lenders' expected returns by restricting or penalizing early repayment.\n\nHigh-yield bonds: typically a non-call period (for example 3 years on an 8-year bond), during which the issuer can only repay by paying a make-whole premium, which approximates the present value of the remaining coupons through the first call date at a small spread over Treasuries. After that, call prices step down, for example 104, 102, then par. Bonds often allow redeeming up to 35% with equity offering proceeds at a premium, and a change of control usually triggers a put at 101.\n\nTerm loans: usually prepayable at par, with soft call protection of 101 for about 6 to 12 months that applies only to repricings. Private credit loans often have harder protection, such as 102 and 101 in the first two years.\n\nWhy it matters: if a sponsor sells or refinances early, call premiums are a real cost that comes out of equity proceeds, and change-of-control provisions may force repayment. When choosing financing, sponsors weigh the lower rate of a bond against its inflexibility if they expect an early exit, a dividend recap, or a chance to refinance at lower rates. Portability provisions, which let the debt stay in place on a sale, can also add value."
+  },
+  {
+    "topic": "Debt and Credit",
+    "question": "A company files for bankruptcy with an Enterprise Value of $600. It has a $100 drawn Revolver and a $400 Term Loan, both first-lien secured and equal in priority, plus $300 of Senior Unsecured Notes. What does each class recover?",
+    "variants": [
+      "In a restructuring with $600 of enterprise value, a $100 revolver and $400 term loan that are pari passu first lien, and $300 of unsecured notes, what are the recoveries?",
+      "Walk me through the recovery waterfall: $600 of EV, $500 of first-lien debt split between a $100 revolver and a $400 term loan, and $300 of senior unsecured notes.",
+      "How much do the first-lien lenders, unsecured noteholders and equity recover if the business is worth $600 and the capital structure is a $100 revolver, a $400 term loan and $300 of notes?",
+      "Using absolute priority, how is $600 of value split between a $100 revolver, a $400 term loan, $300 of unsecured notes and the equity?",
+      "What happens to the equity and the unsecured bonds if a company worth $600 has $500 of first-lien debt and $300 of unsecured notes?"
+    ],
+    "spoken": "Under absolute priority, the first-lien debt gets paid first. The revolver and term loan total $500, and $600 covers that in full, so both recover 100%. That leaves $100 for the $300 of unsecured notes, about a 33% recovery. The equity gets nothing. In practice the notes would likely receive most of the reorganized company's equity, and the real outcome would also reflect administrative claims and negotiation.",
+    "answer": "Absolute priority: each class must be paid in full before the next junior class receives anything.\n\nFirst lien (revolver $100 + term loan $400 = $500): $600 of value fully covers it, so both recover 100%. Because they're pari passu, any shortfall would have been shared pro rata.\n\nSenior unsecured notes ($300): the remaining $600 - $500 = $100 gives a recovery of $100 / $300 = about 33%.\n\nEquity: nothing is left, so recovery is zero.\n\nIf the value were $450 instead, first-lien lenders would recover 90% ($450 / $500) and the notes and equity nothing.\n\nAssumptions: no administrative, priority or DIP claims, which come ahead of these classes; no unsecured claims from the first lien's deficiency; and the notes rank equally with other unsecured claims like trade payables, which would share in the $100. In real cases, recoveries are often paid partly in new debt or equity of the reorganized company, the fulcrum security (here the unsecured notes) typically ends up owning the company, and negotiated outcomes can deviate from strict priority."
+  },
+  {
+    "topic": "Fund Economics and Secondaries",
+    "question": "How is a private equity fund structured, and how do capital commitments and capital calls work?",
+    "variants": [
+      "Walk me through the LP and GP structure of a private equity fund.",
+      "What's the difference between committed capital, called capital and invested capital in a PE fund?",
+      "How do LPs and GPs fit together in a private equity fund?",
+      "How does a PE fund raise and draw down money from its investors?",
+      "Explain the basic structure of a private equity fund, including commitments, capital calls and distributions.",
+      "What roles do limited partners and the general partner play in a PE fund?"
+    ],
+    "spoken": "A PE fund is usually a limited partnership. The LPs, like pensions, endowments and sovereign funds, commit capital, and the GP, the sponsor, manages the fund and typically commits 1% to 5% itself. LPs don't wire the money upfront. The GP calls capital as it finds deals and needs to pay fees, usually over a three-to-five-year investment period. When investments are sold, proceeds are distributed back through the waterfall, and the fund typically lasts about ten years plus extensions.",
+    "answer": "Structure: the fund is typically a limited partnership. Limited partners (pension funds, endowments, foundations, insurers, sovereign wealth funds, funds of funds, family offices and individuals) provide most of the capital and have limited liability and no control over investment decisions. The general partner, controlled by the PE firm, makes decisions, bears unlimited liability (usually through an LLC), and commits its own capital, often 1% to 5% of the fund, to align interests. A separate management company employs the team and receives the management fee. The terms sit in the limited partnership agreement.\n\nCommitments and capital calls: LPs commit a total amount at fundraising but fund it over time. The GP issues capital calls, usually on about 10 business days' notice, to fund investments, fees and expenses. Most capital is called during the investment period, typically the first 3 to 5 years, with smaller calls later for follow-ons and fees. LPs that fail to fund face severe penalties.\n\nFees and distributions: the GP earns a management fee, often around 1.5% to 2% on commitments during the investment period and then on invested capital, and carried interest, often 20% of profits above an 8% preferred return. When investments are sold, proceeds go back to LPs and the GP through the distribution waterfall. Funds typically have a 10-year life with one- or two-year extensions."
+  },
+  {
+    "topic": "Fund Economics and Secondaries",
+    "question": "What is the J-curve in private equity, and why does it happen?",
+    "variants": [
+      "Why do private equity funds show negative returns in their early years?",
+      "Explain the private equity J-curve.",
+      "What causes the J-curve in a PE fund's IRR?",
+      "How does the J-curve affect how LPs evaluate a young fund?",
+      "Why does a PE fund's net IRR typically start negative and then rise?"
+    ],
+    "spoken": "The J-curve is the pattern where a fund's net returns start negative and then turn positive. Early on, LPs pay fees and deal costs while investments are held near cost, and write-downs often come before the winners mature. As companies grow and get sold, marks rise and cash comes back, so the curve bends upward. That's why early IRRs say little about a fund's final performance.",
+    "answer": "Why returns start negative: in the first years, LPs fund management fees, organizational expenses and transaction costs, while new investments are usually held at or near cost. Underperforming investments are often written down before successful ones are marked up. Net of fees, early IRR and TVPI are therefore below zero and below 1.0x, and cumulative net cash flow to LPs is negative.\n\nWhy it turns up: as portfolio companies grow, they're marked up toward fair value, and exits generate distributions. Cumulative cash flow typically bottoms out around years 3 to 5 and breaks even several years later, while IRR stabilizes as the fund matures.\n\nImplications: early fund IRRs are not very meaningful, so LPs compare funds by vintage year and quartile and focus on DPI as funds mature. LPs also plan their commitment pacing around the J-curve. GPs can flatten the curve by using subscription lines (which delay capital calls), doing quick exits or dividend recaps, or buying secondaries at discounts that create immediate markups. Secondaries buyers can likewise mitigate the J-curve for their own investors by purchasing more mature fund interests."
+  },
+  {
+    "topic": "Fund Economics and Secondaries",
+    "question": "A fund has called $100mm from its LPs, distributed $60mm and has $90mm of remaining NAV. What are its DPI, RVPI and TVPI, and which matters most?",
+    "variants": [
+      "Calculate DPI, RVPI and TVPI for a fund with $100mm paid in, $60mm distributed and $90mm of NAV.",
+      "What are DPI, TVPI and RVPI if LPs have contributed $100mm, received $60mm back and the portfolio is marked at $90mm?",
+      "A PE fund has $100mm of paid-in capital, $60mm of distributions and a $90mm residual value. Walk me through its multiples.",
+      "Explain the difference between DPI and TVPI using a fund with $100mm called, $60mm returned and $90mm remaining value.",
+      "Why do LPs care so much about DPI? Use a fund with $100mm contributed, $60mm distributed and $90mm of NAV to explain."
+    ],
+    "spoken": "DPI is distributions over paid-in capital, so $60mm over $100mm, or 0.6x. RVPI is remaining value over paid-in, $90mm over $100mm, or 0.9x. TVPI is the sum, 1.5x. TVPI shows total performance, but 0.9x of it is still unrealized marks. I'd focus on DPI, because it's actual cash returned, and LPs have become much more focused on it as exits have slowed and NAV marks have been questioned.",
+    "answer": "DPI (distributions to paid-in): $60mm / $100mm = 0.6x. This is cash actually returned to LPs.\n\nRVPI (residual value to paid-in): $90mm / $100mm = 0.9x. This is the unrealized value still in the fund, based on the GP's marks.\n\nTVPI (total value to paid-in): ($60mm + $90mm) / $100mm = 1.5x, which equals DPI + RVPI. It's the fund's net multiple on invested capital to date.\n\nWhich matters most: TVPI is the best single measure of total performance, but it relies on unrealized marks. DPI is what LPs can actually redeploy and is the cleanest measure of realized success. For a mature fund, a low DPI relative to TVPI raises questions about whether the NAV can be realized at the marks. LPs look at all three alongside net IRR, compare against funds of the same vintage, and in recent years have pushed GPs hard on DPI. Paid-in capital here includes the fees LPs have funded, and these are net multiples after fees and carry."
+  },
+  {
+    "topic": "Fund Economics and Secondaries",
+    "question": "What is the difference between a European and an American distribution waterfall?",
+    "variants": [
+      "Whole-fund versus deal-by-deal carry: what's the difference?",
+      "Explain European versus American waterfalls in private equity.",
+      "Which waterfall structure do LPs prefer and why?",
+      "How does the timing of carried interest differ between whole-of-fund and deal-by-deal waterfalls?",
+      "What is a clawback, and why is it more important under an American waterfall?"
+    ],
+    "spoken": "In a European, or whole-fund, waterfall, LPs get back all contributed capital plus the preferred return across the whole fund before the GP takes any carry. In an American, or deal-by-deal, waterfall, the GP can take carry on each profitable exit, as long as that deal's capital and pref are returned. LPs prefer European because carry comes later and is based on total fund performance. American gets the GP paid sooner, so it relies on a clawback if later deals lose money.",
+    "answer": "European (whole-of-fund) waterfall: distributions go 100% to LPs until they have received all capital contributed to the fund, including capital for fees and written-off deals, plus the preferred return, usually 8%. Then the GP catch-up, then the 80/20 split. Carry is paid later, and only if the fund as a whole is profitable. This is standard in Europe and common for institutional funds.\n\nAmerican (deal-by-deal) waterfall: carry is calculated on each investment as it's realized. Once LPs get back the capital for that deal (often plus an allocation of fees and any realized losses to date) and the pref, the GP earns carry on that deal's profit. The GP gets paid earlier, which is better for the GP's economics and team retention.\n\nRisk and protections: under deal-by-deal, early winners can generate carry even if later deals lose money, so the GP could be overpaid relative to whole-fund performance. LPs protect themselves with a clawback (the GP returns excess carry at the end of the fund, usually net of taxes paid), escrow or holdbacks of carry, and guarantees. LPs prefer the European model; the American model is common among U.S. buyout funds, often in a hybrid form."
+  },
+  {
+    "topic": "Fund Economics and Secondaries",
+    "question": "A fund has $100 of contributed capital and returns $130 in total. It has an 8% preferred return, a 100% GP catch-up and 20% carried interest. Assuming the preferred return accrues over exactly one year, how is the $130 split between the LPs and the GP?",
+    "variants": [
+      "Walk me through the distribution waterfall for $130 returned on $100 of capital with an 8% pref, 100% catch-up and 20% carry, assuming one year.",
+      "How much carry does the GP earn if a fund returns $130 on $100 invested over one year, with an 8% hurdle, full catch-up and 20% carried interest?",
+      "Split $130 of distributions on $100 of contributed capital between LPs and the GP, with an 8% preferred return, 100% catch-up and 20% carry over one year.",
+      "What does a 100% GP catch-up do? Show it with $100 of capital, $130 returned, an 8% pref earned over one year and 20% carry.",
+      "With an 8% hurdle, a full catch-up and 20% carry, how are $30 of profits on $100 split over one year, and how would it differ without the catch-up?"
+    ],
+    "spoken": "First, LPs get their $100 of capital back. Next, they get the 8% preferred return, $8. Then the GP catch-up gives the GP 100% of distributions until it has 20% of the profit so far, which is $2. The remaining $20 is split 80/20, so $16 to LPs and $4 to the GP. In total, LPs get $124 and the GP gets $6, exactly 20% of the $30 profit. Without a catch-up, the GP would get only 20% of the $22 above the hurdle, or $4.40.",
+    "answer": "Step 1, return of capital: $100 to LPs. $30 remains.\n\nStep 2, preferred return: 8% x $100 = $8 to LPs. $22 remains.\n\nStep 3, GP catch-up at 100%: the GP receives all distributions until it has 20% of the total profit distributed so far. If the catch-up is C, then C = 20% x ($8 + C), so C = $2. Now the GP has $2 of $10 of profit, or 20%. $20 remains.\n\nStep 4, 80/20 split: LPs get $16 and the GP gets $4.\n\nTotals: LPs receive $100 + $8 + $16 = $124, a $24 profit. The GP receives $2 + $4 = $6, which is exactly 20% of the $30 total profit. The catch-up means that once the hurdle is cleared and the fund is profitable enough, the GP's carry equals the full 20% of profits, not just profits above the hurdle.\n\nWithout a catch-up (a hard hurdle), the GP would get 20% of the $22 above the hurdle, or $4.40, and LPs $125.60.\n\nAssumptions: a single one-year period with simple 8% accrual, a whole-fund waterfall, no fees, and the GP's own commitment is ignored."
+  },
+  {
+    "topic": "Fund Economics and Secondaries",
+    "question": "What are subscription lines of credit, and how do they affect a private equity fund's IRR and MOIC?",
+    "variants": [
+      "How do capital call facilities affect fund returns?",
+      "Why do PE funds use subscription credit facilities, and what do they do to reported IRR?",
+      "Do subscription lines improve a fund's MOIC or just its IRR?",
+      "What's the controversy around subscription line financing in private equity?",
+      "How does delaying capital calls with a credit line change fund performance metrics?"
+    ],
+    "spoken": "A subscription line is a short-term loan to the fund secured by LPs' unfunded commitments. The fund uses it to close deals and then calls capital months later. That shortens the time LP money is invested, so it raises the reported IRR, but it slightly lowers MOIC because the fund pays interest. It also makes operations smoother. The concern is that it can flatter IRR-based comparisons and carry hurdles, so LPs increasingly ask for returns with and without the line.",
+    "answer": "What it is: a revolving credit facility made to the fund, not the portfolio company, secured by the LPs' obligation to fund their uncalled commitments. Because the collateral is high-quality LP commitments, it's cheap and quick to draw.\n\nOperational uses: it lets the fund close deals quickly without waiting for a capital call, batches many small calls into fewer, larger ones, and bridges timing differences between investments and distributions.\n\nEffect on returns: if a fund borrows on the line to make an investment and calls LP capital, say, 6 to 12 months later, the LPs' money is out for a shorter period for the same exit proceeds. That raises the net IRR and makes the J-curve shallower. But the fund pays interest and fees on the line, which reduces total proceeds, so MOIC and TVPI are slightly lower. It can also help the GP clear the preferred return hurdle sooner, which affects carry.\n\nConcerns: IRR comparisons across funds can be distorted, LPs face larger and less predictable capital calls later, and there's some leverage risk if the line is used long-term. Industry guidance (for example from ILPA) encourages disclosing IRR both with and without the subscription line and limiting how long borrowings stay outstanding. LPs who care about money multiples or who manage their own cash efficiently may see little true benefit."
+  },
+  {
+    "topic": "Fund Economics and Secondaries",
+    "question": "What is a NAV loan, and why would a private equity fund use one?",
+    "variants": [
+      "What's NAV financing in private equity?",
+      "How is a NAV facility different from a subscription line?",
+      "Why have NAV loans become more common, and what are the risks?",
+      "Why would a GP borrow against the portfolio of a fund?",
+      "What are the pros and cons of using NAV-based lending at the fund level?"
+    ],
+    "spoken": "A NAV loan is fund-level borrowing secured by the value of the portfolio companies, unlike a subscription line, which is secured by LPs' unfunded commitments. Funds use it later in their life, when there's little capital left to call, to support portfolio companies, fund add-ons or return cash to LPs early. It provides liquidity without selling assets in a weak market. The risks are added leverage, interest cost and cross-collateralizing the whole portfolio.",
+    "answer": "What it is: a loan to the fund (or a vehicle that holds its investments) secured by the net asset value of the portfolio. Loan-to-value ratios are typically low, often 5% to 25%, with pricing above senior secured loans.\n\nHow it differs from a subscription line: a subscription line is secured by LPs' uncalled commitments and is used early in a fund's life; a NAV loan is secured by the investments themselves and is used later, once most capital is called.\n\nUses: providing capital to portfolio companies (follow-ons, add-on acquisitions, deleveraging or liquidity support) when the fund has little dry powder left; returning capital to LPs early to improve DPI when exits are hard; and bridging to exits without selling assets at depressed prices.\n\nRisks and concerns: it adds leverage on top of portfolio company debt, with interest costs that reduce MOIC; it cross-collateralizes the portfolio, so problems at one company can affect the whole fund; and using it to fund distributions can make DPI look better while essentially returning borrowed money. LPs often want consent rights or clear disclosure. My view: it's a reasonable tool for supporting portfolio value creation, but I'd be cautious when its main purpose is to accelerate distributions."
+  },
+  {
+    "topic": "Fund Economics and Secondaries",
+    "question": "What is the difference between LP-led and GP-led secondaries, and why do secondary buyers often purchase at a discount to NAV?",
+    "variants": [
+      "Explain LP-led versus GP-led secondary transactions.",
+      "Why do secondaries typically trade at a discount to net asset value?",
+      "What's the difference between selling an LP interest and a GP-led continuation vehicle deal?",
+      "How does the private equity secondaries market work?",
+      "Why would an LP sell its fund interest at a discount, and why would a buyer want it?",
+      "What drives the pricing of a secondary transaction relative to NAV?"
+    ],
+    "spoken": "In an LP-led secondary, an existing investor sells its stake in a fund to a secondary buyer, usually for liquidity or portfolio rebalancing. In a GP-led deal, the sponsor runs the process, often moving one or more assets into a continuation vehicle, and existing LPs choose to cash out or roll. Buyers often pay a discount to NAV because they're providing liquidity, taking on unfunded commitments, and relying on reported marks that may lag. Pricing depends on asset quality, fund age and market conditions.",
+    "answer": "LP-led secondaries: an LP sells its interests in one or more funds, often as a portfolio, to a secondary buyer. Motivations include liquidity needs, rebalancing (for example because public market declines made private allocations too large), reducing the number of GP relationships, or regulatory reasons. The buyer steps into the LP's position, including any unfunded commitments, and the GP must consent to the transfer.\n\nGP-led secondaries: the GP initiates the deal, most often by transferring one asset (single-asset) or several assets into a continuation vehicle backed by secondary investors. Existing LPs can sell at the agreed price or roll into the new vehicle. Other forms include tender offers and fund restructurings. GP-leds let sponsors hold their best assets longer and raise new capital for them, but they raise conflict-of-interest issues, so fairness opinions and LP advisory committee review are standard.\n\nWhy discounts to NAV: the buyer provides liquidity in an illiquid market; NAV marks are reported with a lag and may be stale or optimistic; buyers inherit unfunded commitments and the fees on them; buyers underwrite their own target returns, typically mid-teens, so they bid below expected value; and older, tail-end funds with fewer high-quality assets trade at larger discounts. High-quality buyout portfolios and single assets in GP-leds can trade close to or even above NAV when demand is strong, while venture and older funds typically trade at deeper discounts."
+  },
+  {
+    "topic": "Fund Economics and Secondaries",
+    "question": "You buy an LP interest with $100mm of NAV at 80% of NAV and take on $20mm of unfunded commitments. Assume the unfunded amount is called immediately and everything is realized at its reported value in 3 years. What are the MOIC and IRR?",
+    "variants": [
+      "A secondary buyer pays 80% of NAV for a $100mm LP stake with $20mm of unfunded commitments called right away, and the portfolio is realized at NAV in three years. What are the MOIC and IRR?",
+      "Calculate the return on a secondary purchase at an 80% price on $100mm of NAV, with $20mm of unfunded called immediately and all value realized at reported value in 3 years.",
+      "Does buying a fund interest at a 20% discount mean a 25% return? Use $100mm of NAV, $20mm of unfunded called at once and a 3-year realization at NAV.",
+      "What's the IRR on buying $100mm of fund NAV for $80mm plus funding $20mm of unfunded commitments immediately, if everything exits at reported value after three years?",
+      "How do unfunded commitments affect secondary returns? Buy $100mm of NAV at 80 cents, fund $20mm of unfunded upfront, realize at NAV in 3 years."
+    ],
+    "spoken": "I'd pay $80mm for the NAV and fund another $20mm of unfunded commitments, so $100mm goes in. If everything is realized at reported value, I get back $100mm from the existing NAV and $20mm from the new investments, $120mm in total. That's a 1.2x MOIC and about a 6% IRR over three years. Without the unfunded, it would be 1.25x and about 8%. So a 20% discount doesn't mean a 25% return, and returns really depend on NAV growth.",
+    "answer": "Cash out: $100mm x 80% = $80mm purchase price, plus $20mm of unfunded commitments called immediately, for $100mm total.\n\nCash in after 3 years: $100mm from realizing the existing NAV at par, plus $20mm from the new investments realized at cost, for $120mm total.\n\nMOIC: $120mm / $100mm = 1.2x. IRR: 1.2^(1/3) - 1 = about 6.3%.\n\nWithout the unfunded: $100mm / $80mm = 1.25x and about 7.7% IRR over 3 years.\n\nTakeaways: the discount is a one-time gain that gets spread over the holding period, so time to liquidity is critical; a quick realization makes the same discount produce a much higher IRR. Unfunded commitments dilute the benefit of the discount because that capital is invested at full value. So secondary buyers underwrite NAV growth and the timing of distributions, not just the discount. If the portfolio grows 8% a year, the existing NAV becomes about $126mm and the unfunded about $25mm, giving roughly $151mm, about 1.5x and 15% IRR. If the marks are too high, the discount may only offset the overstatement.\n\nAssumptions: all cash flows occur at time zero and year 3, the unfunded returns 1.0x in the base case, and fees and carry beyond the reported NAV are ignored."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "What are the key issues in buying a corporate carve-out, and how do you handle transition services?",
+    "variants": [
+      "What makes carve-out acquisitions different from buying a standalone company?",
+      "Why are corporate carve-outs attractive but risky for private equity?",
+      "What is a transition services agreement and why does it matter in a carve-out?",
+      "How would you diligence and value a business being carved out of a larger company?",
+      "What are standalone costs and stranded costs in a carve-out?",
+      "What would you focus on if you were buying a division of a large corporation?"
+    ],
+    "spoken": "Carve-outs can be attractive because the seller is often motivated and the business may have been under-managed, but it doesn't exist as a standalone company yet. I'd focus on standalone costs, since corporate functions like IT, HR, finance and procurement have to be rebuilt, often at a higher cost than the allocated charges. A transition services agreement lets the buyer keep using the parent's services for a period while it builds its own. I'd price in one-time separation costs and execution risk.",
+    "answer": "Why sponsors like them: corporate sellers are often motivated to exit non-core divisions, there may be fewer competing bidders, and a business that was a low priority for its parent can improve significantly with focused management and investment.\n\nKey issues:\n1. Carve-out financials: historical results are often allocations, so diligence needs to rebuild a credible standalone P&L and balance sheet, often audited carve-out financials.\n2. Standalone costs: the business needs its own IT, finance, HR, legal, treasury and insurance. These can cost more than the parent's allocated charges, so EBITDA should be adjusted for dis-synergies.\n3. One-time separation costs: IT systems, new hires, rebranding and consultants, which add to the effective purchase price.\n4. Shared assets and contracts: shared facilities, IP, customer and supplier contracts that need to be split or re-papered, and ongoing commercial agreements with the parent.\n5. People: identifying which employees transfer, and retaining key managers.\n\nTransition services agreement: the parent continues providing specified services, such as IT or payroll, for a fee, typically for 6 to 24 months, while the business builds its own capabilities. The buyer wants enough scope, duration and extension options at a reasonable cost; the seller wants it short. A reverse TSA can cover services the carved-out business provides back to the parent.\n\nValuation: I'd value it on standalone EBITDA after dis-synergies, treat one-time separation costs as part of the price, and include execution risk in the return target."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "What is a quality of earnings report, and what are the most important adjustments it looks at?",
+    "variants": [
+      "What does a QoE report do in private equity due diligence?",
+      "Why do buyers commission a quality of earnings analysis?",
+      "What are the typical adjustments in a quality of earnings report?",
+      "How is a QoE different from an audit?",
+      "Walk me through what a quality of earnings review covers.",
+      "What would you look for first in a quality of earnings report?"
+    ],
+    "spoken": "A quality of earnings report is a financial diligence report, usually from an accounting firm, that tests whether the target's EBITDA is real, recurring and cash-backed. Unlike an audit, it's focused on the run-rate earnings a buyer is paying for. The key adjustments are non-recurring items, management's add-backs, revenue recognition, pro forma changes like acquisitions or pricing, and owner-related costs. It also normalizes working capital and identifies debt-like items, which directly affect the price.",
+    "answer": "What it is: a diligence report, typically prepared by an accounting firm for the buyer (or a sell-side version for the seller), that analyzes whether reported and adjusted EBITDA reflects sustainable, recurring earnings. An audit tests whether financial statements comply with accounting standards; a QoE tests whether the earnings are a reliable basis for valuation.\n\nTypical areas and adjustments:\n1. Non-recurring items: one-time legal costs, restructuring, gains on asset sales, unusual bad debts. The question is whether they're truly non-recurring.\n2. Management add-backs: cost savings, synergies, new contract wins and run-rate adjustments, which are scrutinized and often reduced.\n3. Revenue quality: recognition policies, cut-off, customer concentration and churn, pricing versus volume, and one-time sales.\n4. Cost normalization: owner compensation, related-party transactions, under-staffing, deferred maintenance and capitalized costs that should be expensed.\n5. Pro forma adjustments: acquisitions, divestitures, and annualizing price changes.\n6. Cash proof: reconciling EBITDA to cash flow and bank statements.\n7. Net working capital: normalized levels and seasonality to set the peg.\n8. Net debt and debt-like items: deferred revenue, accrued bonuses, unpaid taxes, deferred capex.\n\nWhy it matters: every $1 of EBITDA adjustment changes the price by the purchase multiple, and lenders also rely on QoE-adjusted EBITDA to size the debt."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "A seller's adjusted EBITDA is $50mm, including $12mm of add-backs for one-time costs, synergies and pro forma cost savings. How would you decide what to underwrite?",
+    "variants": [
+      "How would you evaluate $12mm of add-backs in a $50mm adjusted EBITDA figure?",
+      "Management shows $50mm of adjusted EBITDA, of which $12mm is add-backs. What would you actually underwrite and why?",
+      "Which EBITDA add-backs would you accept and which would you push back on, given $12mm of add-backs on $50mm of adjusted EBITDA?",
+      "How skeptical should a buyer be of adjusted EBITDA? Use $50mm of adjusted EBITDA with $12mm of add-backs.",
+      "What's your approach to diligencing $12mm of one-time costs, synergies and run-rate savings in $50mm of adjusted EBITDA?"
+    ],
+    "spoken": "I'd go through each add-back and ask whether it's truly non-recurring, already realized and supported by evidence. Clear one-time items, like a lawsuit settlement or deal fees, I'd usually accept. Run-rate savings I'd credit only if they're already actioned and show up in recent months. Buyer synergies and future savings I wouldn't pay for. So I'd probably underwrite something like $40mm to $44mm, base the price and leverage on that, and treat any upside as a reason to win, not a reason to pay.",
+    "answer": "Start point: reported EBITDA is $50mm - $12mm = $38mm. The question is how much of the $12mm to credit.\n\nHow I'd test each add-back:\n1. Is it truly non-recurring? Legal settlements, deal costs and a one-off plant closure usually qualify. Restructuring that happens every year doesn't.\n2. Is it realized? Cost savings already implemented and visible in the latest monthly run-rate get more credit than planned actions.\n3. Is it documented? I'd want contracts, headcount records and invoices, ideally verified in the quality of earnings report.\n4. Whose value is it? Synergies the seller expects a buyer to achieve belong to the buyer. I wouldn't pay the seller for them.\n5. Do lenders accept it? Lenders will haircut aggressive add-backs, which limits leverage.\n\nWhat I'd underwrite: typically reported EBITDA plus well-supported one-time items and realized savings, perhaps $40mm to $44mm in this case depending on what the diligence shows. I'd base valuation and leverage on that figure and treat the rest as upside. If a seller insists on full credit, mechanisms like an earn-out or a price adjustment can bridge the gap. At, say, 10x, every $1mm of add-back I accept is $10mm of purchase price, which is why add-backs get so much scrutiny."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "A purchase agreement sets a Net Working Capital peg of $50mm on a $500mm enterprise value. At closing, the business delivers $42mm of working capital. What happens to the price, and how should the peg be set?",
+    "variants": [
+      "What is a working capital peg? If the peg is $50mm and $42mm is delivered at close on a $500mm deal, how does the price change?",
+      "How does a net working capital adjustment work when the target is $8mm below a $50mm peg on a $500mm enterprise value?",
+      "On a $500mm deal with a $50mm working capital target, the seller delivers $42mm at closing. What's the purchase price adjustment?",
+      "Why do purchase agreements include a working capital peg? Walk through a $50mm peg, $42mm delivered at closing and a $500mm enterprise value.",
+      "How should a buyer set the working capital target in an acquisition, and what happens if closing working capital is $42mm against a $50mm peg?"
+    ],
+    "spoken": "The peg is the normal level of working capital the buyer expects to get with the business. Here the seller delivers $8mm less, so the purchase price falls dollar for dollar by $8mm, and the seller's proceeds drop by that amount. I'd set the peg at a normalized average, usually the trailing twelve months adjusted for seasonality and one-offs. Otherwise, a seller could pull cash out before closing by collecting receivables early or stretching payables.",
+    "answer": "What the peg does: an enterprise value assumes the business comes with a normal level of working capital needed to run it. If the seller collected receivables early, cut inventory or delayed payables before closing, it would extract cash that the buyer would immediately have to replace.\n\nAdjustment: delivered working capital of $42mm is $8mm below the $50mm peg, so the price falls by $8mm. Equity proceeds to the seller are enterprise value of $500mm, less net debt and debt-like items, less the $8mm shortfall. If working capital came in above the peg, the seller would receive more. Agreements often include a small collar or de minimis threshold, an estimate at closing and a true-up 60 to 90 days later, with disputes going to an independent accountant.\n\nSetting the peg: use a normalized level, typically the average of the last 12 months of month-end balances, adjusted for seasonality, one-time items, growth and consistent definitions. The definition matters as much as the number: which accounts are included, and that items in working capital aren't also counted as debt. For a growing business, a trailing average may understate what's needed, so the buyer may push for a higher peg. Sellers want a low peg, buyers a high one, and it's a common negotiation point."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "What are debt-like items, and why do they matter when you move from enterprise value to the purchase price paid to the seller?",
+    "variants": [
+      "What items besides funded debt get deducted from enterprise value in an acquisition?",
+      "In a cash-free, debt-free deal, what counts as debt-like items?",
+      "Why would a buyer treat deferred revenue, unfunded pensions or accrued bonuses as debt?",
+      "What adjustments go into the enterprise value to equity value bridge in a purchase agreement?",
+      "Give examples of debt-like items a buyer would negotiate in a private company acquisition."
+    ],
+    "spoken": "Debt-like items are obligations that aren't formal borrowings but will take cash after closing for value the seller already received. Examples are unfunded pensions, unpaid taxes for pre-closing periods, accrued but unpaid bonuses, deferred compensation, deal-related bonuses, overdue payables, earn-outs from past acquisitions and sometimes deferred revenue or deferred capex. In a cash-free, debt-free deal, the buyer deducts them from enterprise value along with debt, so every dollar agreed lowers the seller's proceeds.",
+    "answer": "Why they matter: in a cash-free, debt-free deal, the seller receives the enterprise value plus cash, less debt and debt-like items, plus or minus the working capital adjustment. Anything classified as debt-like reduces the price dollar for dollar, so the definitions are heavily negotiated.\n\nCommon debt-like items:\n1. Unfunded pension and post-retirement obligations, usually after tax.\n2. Income taxes owed for pre-closing periods.\n3. Accrued and unpaid bonuses, deferred compensation and severance, including change-of-control payments.\n4. Transaction costs unpaid at closing.\n5. Deferred or contingent consideration from earlier acquisitions.\n6. Overdue payables and customer deposits beyond normal levels.\n7. Deferred revenue, especially when the cost to deliver the service is significant (sellers argue it belongs in working capital).\n8. Deferred maintenance capex, environmental liabilities and litigation settlements.\n9. Finance leases and sometimes operating leases, depending on how EBITDA is defined.\n\nKey principle: avoid double counting. An item should be in either working capital or net debt, not both, and the treatment should be consistent with how EBITDA and the multiple were defined. The QoE report typically identifies these items, and the buyer's job is to make sure obligations created before closing are paid for by the seller."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "What is the difference between a locked box and a completion accounts mechanism in an acquisition?",
+    "variants": [
+      "Locked box versus completion accounts: which would you prefer as a buyer?",
+      "How does a locked box structure work in a private company sale?",
+      "Why do sellers often prefer locked box deals?",
+      "What is leakage in a locked box transaction?",
+      "When would a buyer insist on completion accounts instead of a locked box?"
+    ],
+    "spoken": "With completion accounts, the price is set based on the balance sheet at closing, so cash, debt and working capital are measured after closing and the price is trued up. With a locked box, the price is fixed off a historical balance sheet date, and the seller promises no value leaks out to itself after that date. Sellers prefer a locked box for price certainty. As a buyer, I'd accept it only with good diligence on the locked box accounts and strong leakage protections.",
+    "answer": "Completion accounts: the headline enterprise value is agreed, and the final equity price is adjusted after closing based on actual cash, debt and working capital at the closing date compared with agreed targets. It protects the buyer against changes between signing and closing, but it creates price uncertainty, takes months to finalize and can lead to disputes. It's common in the U.S.\n\nLocked box: the equity price is fixed based on a balance sheet at a historical date, the locked box date. From that date, economic risk and reward pass to the buyer, and the seller agrees there will be no leakage, meaning no dividends, management fees, bonuses, asset transfers or other value going to the seller or its affiliates except specifically permitted items. The seller often receives a daily ticking fee reflecting the cash the business generates between the locked box date and closing. It's common in Europe and in competitive auctions.\n\nWhich to choose: sellers, and especially PE sellers who want to distribute proceeds quickly, prefer a locked box for certainty and simplicity. Buyers prefer completion accounts when the business is volatile, the balance sheet is less reliable, or there's a long gap between the locked box date and closing. If I accepted a locked box as a buyer, I'd want the locked box accounts audited or thoroughly reviewed, a recent locked box date, tight leakage definitions with a dollar-for-dollar indemnity, and a fair ticking fee."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "If you only had a week of diligence on a potential LBO, what would you focus on?",
+    "variants": [
+      "What are the most important diligence items before making an LBO bid?",
+      "You have limited time to diligence a buyout target. What do you prioritize?",
+      "What are the top three or four things you'd diligence on a private equity deal?",
+      "Where would you spend your diligence time on a leveraged buyout?",
+      "What could kill a deal in diligence, and how would you find it quickly?"
+    ],
+    "spoken": "I'd focus on what drives the investment case and what could break the capital structure. First, the quality of earnings, meaning is the EBITDA real, recurring and cash-generating. Second, customers and revenue durability, so concentration, churn, pricing power and contract terms. Third, the key assumptions in the plan, especially growth drivers and margin improvements. Fourth, downside risks to cash flow, like cyclicality, capex needs or regulatory exposure. I'd leave lower-impact items like minor contracts for later confirmatory diligence.",
+    "answer": "The principle: spend time where it changes the price, the leverage or the decision to invest.\n\n1. Earnings quality and cash conversion: validate adjusted EBITDA, test the add-backs, and reconcile EBITDA to free cash flow, including capex and working capital needs.\n2. Revenue durability: customer concentration, retention and churn, contract length and renewal terms, pricing history and the mix of recurring versus one-time revenue. Customer calls are often the most valuable work.\n3. The value creation thesis: what has to be true for the plan, for example market growth, pricing, margin expansion, or add-on acquisitions, and how realistic each lever is.\n4. Downside protection: performance in past downturns, operating leverage, fixed costs, and the ability to service debt in a stress case.\n5. Management: whether the team can execute the plan and will stay.\n6. Red flags: legal, regulatory, environmental or technology risks that could impair value, such as pending litigation, regulatory changes or a key license.\n\nI'd build a short list of the questions that could kill the deal or change the price materially, answer those first, and leave confirmatory work like detailed contract review, insurance and IT to advisors later in the process."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "A target's largest customer is 35% of revenue. Would you still invest, and how would you protect yourself?",
+    "variants": [
+      "Would you buy a company where one customer is 35% of sales?",
+      "How do you think about customer concentration risk in a private equity deal?",
+      "The top customer accounts for 35% of revenue. How does that affect valuation and structure?",
+      "What diligence would you do on a business with a customer that represents 35% of revenue?",
+      "Is high customer concentration a deal-breaker for an LBO?"
+    ],
+    "spoken": "Not automatically, but I'd need to get comfortable with the relationship and adjust the price and structure. I'd look at the contract length and terms, renewal history, how embedded the product is, switching costs, and the customer's own health, and I'd talk to the customer directly. If it's a long-term, sticky relationship, I'd invest with lower leverage, a lower multiple and a downside case where the customer leaves. If the contract is up soon or the customer could easily switch, I'd pass or require protections.",
+    "answer": "Why it matters: losing a 35% customer could cut EBITDA by even more than 35% because of operating leverage, which could breach covenants and wipe out equity. The customer also has pricing power.\n\nDiligence: contract term, termination and change-of-control provisions; renewal history and length of the relationship; how mission-critical and embedded the product is and the customer's cost of switching; profitability of the account; whether the business is a sole source; the customer's financial health and strategy (including insourcing); and direct customer interviews.\n\nHow I'd protect myself:\n1. Price: a lower multiple to reflect the risk.\n2. Leverage: less debt, sized so the company could survive losing or repricing the customer.\n3. Structure: an earn-out or deferred consideration tied to renewal, or a condition that the contract is extended before closing.\n4. Value creation plan: diversification of the customer base as an explicit priority, which also supports a higher exit multiple.\n\nMy position: I'd invest if the relationship is long-standing, contracted and hard to replace, and if the returns still work in a downside case where the customer reprices or leaves. If the contract is short-term or the customer has an easy alternative, I'd pass."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "What is different about a take-private compared with buying a private company?",
+    "variants": [
+      "How does a public-to-private LBO differ from buying a privately held company?",
+      "What are the main considerations in a take-private transaction?",
+      "Why is a take-private harder to execute than a private company buyout?",
+      "What premium do sponsors typically pay in a take-private, and why?",
+      "Walk me through the key issues a sponsor faces in taking a public company private."
+    ],
+    "spoken": "In a take-private, the price is anchored to the public share price, so the sponsor has to pay a control premium, often around 25% to 40%. The process is public and regulated, diligence is more limited, and the board has fiduciary duties to get the best price, often with a go-shop. Financing must be fully committed at signing, and there's shareholder approval and deal-leak risk. The upside is that sponsors can sometimes buy good businesses the market undervalues.",
+    "answer": "Pricing: a public company has an observable share price, so the offer is framed as a premium to the unaffected price, often around 25% to 40%. The buyer needs the business to be worth more than that under private ownership, usually through operational improvement, leverage and a longer-term focus.\n\nProcess and governance: the target board has fiduciary duties to maximize value, so it may run a market check or negotiate a go-shop period, and a special committee is required if insiders roll equity. Shareholder approval is needed, through a merger vote or a tender offer, and activists or large holders can block it. Disclosure rules apply and leaks can move the stock.\n\nDiligence: often limited to public filings plus management access under a confidentiality agreement, and representations generally don't survive closing, so there's little post-closing recourse.\n\nFinancing and certainty: the sponsor needs committed debt financing at signing, an equity commitment letter, and often a reverse termination fee. There is usually no financing condition.\n\nOther items: refinancing existing public bonds (change-of-control puts, consent solicitations), management equity arrangements, and the cost of being public removed. In exchange, sponsors can access larger, high-quality businesses and sometimes buy them at attractive valuations when public markets undervalue them."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "How does a growth equity investment differ from a leveraged buyout?",
+    "variants": [
+      "What's the difference between growth equity and buyout investing?",
+      "Growth equity versus LBO: how do the returns and risks differ?",
+      "How do growth equity firms protect themselves without control?",
+      "Why would a company take growth equity instead of selling to a buyout firm?",
+      "What do growth equity investors look for compared with buyout investors?"
+    ],
+    "spoken": "In a buyout, the sponsor takes control, uses significant debt and drives returns through cash flow, debt paydown and operational changes. In growth equity, the investor usually takes a minority stake with little or no debt, in a fast-growing company that's often near profitability, and the money often goes to the company to fund growth. Returns come mainly from revenue growth. Since there's no control, the protection comes from structure, like preferred stock with a liquidation preference, board seats, vetoes and exit rights.",
+    "answer": "Ownership: buyouts typically take majority or full control; growth equity is usually a significant minority stake, though some deals are majority.\n\nLeverage: buyouts use substantial debt; growth equity uses little or none, because the companies often lack the stable cash flow to support it.\n\nTarget companies: buyouts favor mature, cash-generative businesses; growth equity targets companies with proven products and rapid revenue growth, often 20% or more, that are profitable or close to it, and often founder-owned.\n\nUse of proceeds: in a buyout, money mostly goes to selling shareholders. In growth equity, a large share is primary capital to fund expansion, hiring, acquisitions or product development, often with some secondary for founders.\n\nReturn drivers: buyouts rely on a mix of EBITDA growth, debt paydown and multiple; growth equity relies mostly on revenue and earnings growth, with less downside from leverage but more execution risk.\n\nProtections without control: convertible preferred stock with a liquidation preference, board seats and information rights, protective provisions (vetoes over new debt, senior securities, acquisitions, sales below a threshold), anti-dilution provisions, and exit rights such as redemption, registration rights, tag-along and drag-along rights."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "With interest rates higher than they were in the 2010s, how do private equity firms generate returns?",
+    "variants": [
+      "How has a higher interest rate environment changed the private equity playbook?",
+      "If leverage is more expensive, where do LBO returns come from now?",
+      "How do higher rates affect buyout returns, and how should sponsors respond?",
+      "In a world without falling rates and multiple expansion, how does private equity make money?",
+      "What value creation levers matter most for PE when debt is expensive?"
+    ],
+    "spoken": "Higher rates make debt more expensive, so sponsors can't rely on cheap leverage and rising multiples like they did in the 2010s. I think returns now have to come mainly from EBITDA growth, through pricing, operational improvement and add-on acquisitions, plus discipline on entry price. Deals use less leverage and more equity, so expected returns are lower unless the business grows. Firms also lean on buy-and-build, carve-outs and structured solutions, and take longer holds when exit markets are slow.",
+    "answer": "What changed: in the 2010s, low rates allowed high leverage at low cost, and falling discount rates pushed valuation multiples higher, so a meaningful share of returns came from leverage and multiple expansion. With higher base rates, interest consumes more cash flow, lenders accept less leverage, interest coverage is tighter, and assuming exit multiples above entry is harder to justify.\n\nHow sponsors respond:\n1. Operational value creation: pricing, procurement, sales effectiveness, digital and technology improvements, and working capital and capex efficiency. Many firms have built operating partner teams for this.\n2. Buy-and-build: buying smaller add-ons at lower multiples than the platform, integrating them, and exiting at a platform multiple.\n3. Entry discipline: paying less, finding proprietary or complex situations such as carve-outs and take-privates of undervalued companies.\n4. Capital structure: lower leverage, more equity, use of private credit, PIK or preferred instruments, and hedging floating-rate exposure.\n5. Exits and liquidity: longer holds, partial sales, continuation vehicles, dividend recaps when markets allow, and minority stake sales.\n\nMy view: returns are increasingly driven by EBITDA growth rather than financial engineering, which favors firms with sector expertise and operational capabilities. If rates fall meaningfully, leverage and multiples would again contribute more."
+  }
+]

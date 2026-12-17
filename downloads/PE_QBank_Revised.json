@@ -1,0 +1,1365 @@
+[
+  {
+    "topic": "Investing and Private Equity",
+    "question": "What are the characteristics of a great business to invest in?",
+    "variants": [
+      "What makes a business a great private equity investment?",
+      "What qualities do you look for in a company you want to buy?",
+      "From an investor's perspective, what does a great business look like?",
+      "What do you look for in a business before you'd invest in it?",
+      "Describe the ideal company for a private equity investor.",
+      "What characteristics make a company a high-quality investment?",
+      "What separates a great business from an average one as an investment?"
+    ],
+    "spoken": "A great business generates large, low-risk cash flows and can keep reinvesting capital at high returns. In private equity terms that means four things. First, strong cash flow generation from high margins and low capex, because the cash has to service and pay down debt. Second, recurring revenue or sticky customers, which make cash flows less risky. Third, a defensible market position, like network effects or patents, which keeps competitors out. Fourth, a strong management team with a proven track record and ideally experience with private equity ownership.",
+    "answer": "An asset is worth the present value of the cash flows it can generate, so a great business generates large risk-adjusted cash flows and can keep investing capital at high returns. In private equity this shows up as: (1) strong cash flow generation: high margins, low capex, good unit economics, needed to pay interest and pay down debt (e.g., insurance, mature SaaS); (2) recurring revenue or a sticky customer base: long-term contracts or must-have products lower cash flow risk (e.g., infrastructure, compliance products, sticky software); (3) a defensible market position: networks or patents raise the cost of entry for competitors; (4) a strong management team: proven track record, relevant experience, history of working together, ideally familiar with private equity ownership."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "Would you prefer an investment that yields a 20% IRR or one that yields a 30% IRR?",
+    "variants": [
+      "Would you prefer to make an investment that yielded a 20% IRR or a 30% IRR?",
+      "Is a 30% IRR deal always better than a 20% IRR deal?",
+      "Given the choice between a 20% IRR investment and a 30% IRR investment, which would you take?",
+      "Which would you choose: an investment returning a 20% IRR or one returning a 30% IRR?",
+      "20% IRR or 30% IRR, which deal do you want?",
+      "Does a higher IRR always mean a better investment?"
+    ],
+    "spoken": "All else equal, I'd take the 30% IRR, but a higher IRR isn't automatically better. IRR is a rate, not a dollar amount, so I'd look at the hold period and the risk. For example, 20% for three years is about 1.73x, while 30% for two years is about 1.69x. So if I can't redeploy the cash quickly at a similar return, the 20% deal can make more money. I'd also ask which deal has the wider range of outcomes. If the 30% deal is much riskier, I'd prefer the 20%.",
+    "answer": "All else equal, a 30% IRR is better than a 20% IRR. The question is whether all else really is equal, and two factors usually decide it.\n\n1) Hold period and dollars returned. IRR measures the annualized rate, not the absolute gain. 20% for three years compounds to 1.2^3 = 1.73x MoM, while 30% for two years compounds to 1.3^2 = 1.69x. The shorter, higher-IRR deal returns less money and forces the firm to find and close another deal to redeploy the capital, which adds deal risk and fee drag. The counterpoint is liquidity: a longer hold keeps capital locked up. If the 30% deal also runs three or more years, it wins on both IRR and MoM.\n\n2) Risk. Compare the range of outcomes and the margin of safety. A 30% base case that relies on aggressive multiple expansion or high leverage can be worse on a risk-adjusted basis than a 20% case driven by contracted cash flows and debt paydown.\n\nPosition: with similar risk and duration, take the 30%. Prefer the 20% if it compounds capital for longer with materially lower downside, or if the 30% only comes from a quick flip that can't be redeployed at a similar rate."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "Why would a private equity firm contribute less equity to an investment than it is able to?",
+    "variants": [
+      "Why might a sponsor write a smaller equity check than it can afford?",
+      "What reasons would a private equity firm have for not investing as much equity as it could?",
+      "Why would a buyout firm choose to put in less money than it has available for a deal?",
+      "Why wouldn't a PE firm put in as much equity as it can?",
+      "Why might a fund deliberately undercapitalize its equity contribution in a deal?",
+      "If a sponsor has more dry powder available, why not use it all on one deal?"
+    ],
+    "spoken": "There are three main reasons. First, to use more debt and hit a return threshold, since a smaller equity check with more leverage raises IRR. Second, the company may not need that much capital, and overcapitalizing a business can lead management to spend cash in sub-optimal ways. Third, the firm may want to leave room for co-investors, such as a strategic partner or another private equity firm, whose skin in the game can improve how the business is managed.",
+    "answer": "1) More leverage: more debt improves returns, and too large an equity contribution can push IRR below the target. 2) Avoid overcapitalizing: the company may not need the capital, and businesses with excess cash can deploy it poorly. 3) Co-investment: leaving room for a strategic partner or another firm brings in helpful partners with skin in the game."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "What is a dividend recap, and what are the benefits and considerations of doing one in a portfolio company?",
+    "variants": [
+      "What are the pros and cons of a dividend recapitalization?",
+      "How does a dividend recap affect IRR and MoM?",
+      "Why would a sponsor do a dividend recap, and what are the risks?",
+      "What is a dividend recapitalization?",
+      "Why do sponsors do dividend recaps and what are the trade-offs?",
+      "What happens to IRR and MoM when you do a dividend recap?",
+      "Walk me through the benefits and risks of a dividend recap for a portfolio company."
+    ],
+    "spoken": "A dividend recap raises new debt at a portfolio company to pay cash out to shareholders, so the company runs at higher leverage afterward. The benefits are liquidity without giving up ownership, a higher IRR because cash comes back earlier, and the chance to use spare debt capacity or low rates. The costs are a heavier debt burden, more bankruptcy risk, and a lower MoM, because the added interest and fees reduce total cash returned. So IRR typically goes up and MoM goes down.",
+    "answer": "Definition: the company raises new debt and distributes the proceeds to shareholders, then operates at higher financial leverage. Benefits: liquidity for the sponsor without selling, useful when an exit is hard; higher IRR because cash is received earlier; can exploit low rates or surplus debt capacity. Considerations: larger debt burden and bankruptcy risk; lower MoM because total interest expense and fees are higher than without the new debt. Net effect: IRR up, MoM down."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "All else equal, would you prefer to buy a company with no debt or a company with 3.0x LTM EBITDA of debt on its balance sheet?",
+    "variants": [
+      "Does it matter whether a target has zero debt or 3.0x LTM EBITDA of debt when you buy it?",
+      "Would you rather acquire a debt-free company or one carrying 3.0x LTM EBITDA of debt?",
+      "In a buyout, is a company with 3.0x LTM EBITDA of existing debt worse than one with no debt?",
+      "Does a target's existing debt matter in a leveraged buyout?",
+      "Would you rather buy an unlevered company or one with 3x leverage, all else equal?",
+      "In an LBO, does it matter if the company already has 3.0x of debt?",
+      "Is it better to acquire a company with zero debt or 3.0x LTM EBITDA of debt?"
+    ],
+    "spoken": "In a full buyout, the return is the same. The sponsor controls the post-transaction capital structure and refinances to whatever leverage it wants, so existing debt, whether zero or 3.0x LTM EBITDA, doesn't drive returns. There are caveats. Prepayment penalties or make-whole premiums on existing debt make the levered company more expensive to buy. In a minority deal you can't change the capital structure, so the existing debt matters. And existing debt can show the business can support leverage and already has lender relationships.",
+    "answer": "In a full buyout the sponsor sets the post-transaction balance sheet, so pre-deal debt does not directly affect returns; what matters is the new capital structure. Caveats: (1) prepayment penalties or make-whole premiums add cost to retiring existing debt; (2) in a minority investment you cannot change the capital structure, so you must be comfortable with it; (3) existing debt is evidence the company can support leverage and has credit market relationships."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "What factors lead an industry to have heavy M&A and consolidation?",
+    "variants": [
+      "Why do some industries see much more M&A than others?",
+      "What industry characteristics drive consolidation?",
+      "What makes an industry ripe for lots of acquisitions?",
+      "Which industries tend to consolidate, and why?",
+      "What drives heavy M&A activity in a sector?",
+      "What makes an industry ripe for a roll-up strategy?"
+    ],
+    "spoken": "Three industry traits drive heavy M&A. First, high R&D or capex in product development, as in technology and biotech, where incumbents buy proven technology instead of building it themselves. Second, a stagnant or saturated total addressable market, where companies run out of organic growth, buy smaller competitors, and then cut costs. Third, large potential synergies, either cross-selling revenue synergies or redundant cost synergies.",
+    "answer": "1) High R&D or capex: incumbents in technology and biotech acquire proven technologies rather than fund nascent ones. 2) Saturated or stagnant TAM: with limited organic growth, larger players buy smaller competitors and focus on cost cutting, common in legacy industrials. 3) Prevalent synergies: industries with cross-selling opportunities or significant redundant costs."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "What factors could lead small-cap private equity funds to earn higher returns than large-cap funds?",
+    "variants": [
+      "Why might small-cap buyout funds outperform large-cap funds?",
+      "What advantages can lower middle market funds have over mega funds on returns?",
+      "Why could smaller private equity funds generate better returns than larger ones?",
+      "Can smaller PE funds outperform mega funds, and why?",
+      "Why might lower middle market private equity generate better returns than large-cap buyouts?",
+      "What edge do small-cap sponsors have over large-cap sponsors?"
+    ],
+    "spoken": "Two factors can let small-cap funds outperform, though it isn't guaranteed. First, less efficient markets. Smaller businesses get less analyst and banker coverage, so funds can source proprietary deals, while large-cap funds often have to win competitive auctions for prized assets. Second, more operational value creation. Small companies often lack sophisticated management, streamlined operations, or a strong sales motion, so a fund can add value through add-ons, new management, and professionalization.",
+    "answer": "Not a truism; depends on market conditions and assets. 1) Less efficient markets: less analyst coverage and banker involvement create sourcing alpha; large-cap funds often must buy prized assets in auctions. 2) Operational value creation: small companies often lack a quality C-suite, streamlined operations, or an effective sales motion, giving the sponsor more room to create value through add-ons, new management, and professionalization."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "Name three macroeconomic factors that can affect a private equity investment and explain the impact of each.",
+    "variants": [
+      "What macro factors matter most for private equity returns?",
+      "How do interest rates, inflation, and FX affect a private equity deal?",
+      "Walk me through three macroeconomic risks to a private equity investment.",
+      "Which macro factors would you watch for a buyout?",
+      "How do rising rates and inflation affect a private equity investment?",
+      "Give me three macro variables that drive PE returns and how each one matters.",
+      "How can currency moves hurt a private equity return?"
+    ],
+    "spoken": "Interest rates, inflation, and FX. Higher interest rates make debt more expensive, so sponsors borrow less, need more cash flow to service debt, and buyers pay less at exit, which compresses returns. Inflation raises costs, squeezes EBITDA margins, and can make capex more expensive. Businesses with pricing power, like mission-critical or infrastructure assets, hold up better than consumer-facing companies. FX matters because returns are earned in local currency, but many LPs invest in dollars or euros, so a weak local currency can turn a strong local exit into a mediocre dollar return.",
+    "answer": "Interest rates: private equity relies on leverage; higher rates raise the cost of debt, reduce borrowing capacity, and lower exit valuations, making returns harder to earn. Inflation: raises costs and squeezes EBITDA margins; capex becomes more expensive; mission-critical and infrastructure businesses with pricing power fare better than consumer-facing companies. FX: returns are earned in the local currency but LPs often invest in USD or EUR, so currency depreciation can erase strong company performance (e.g., investing in Japan while the yen was falling)."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "Assume you buy and sell a company's common equity at the same entry and exit multiple, EBITDA grows 10% annually, and the company never generates any net cash flow. Is this likely to be profitable, and when would it be unprofitable?",
+    "variants": [
+      "If EBITDA grows 10% annually, the multiple is unchanged, and there's no net cash flow, do you make money on the common equity?",
+      "A company's EBITDA compounds at 10% annually with the same entry and exit multiple but zero net cash flow. Is the equity investment profitable, and what could make it lose money?",
+      "With flat multiples, no cash generation, and 10% annual EBITDA growth, would owning the common be a good investment?",
+      "Same entry and exit multiple, 10% annual EBITDA growth, and no net cash flow ever. Do you make money on the equity, and when would you lose money?",
+      "If a company never generates net cash and the multiple stays flat while EBITDA grows 10% a year, is buying the common profitable?",
+      "With no debt paydown, no multiple expansion, and 10% annual EBITDA growth, could the common equity still lose money?"
+    ],
+    "spoken": "It's likely profitable. There's no debt paydown and no multiple expansion, but EBITDA growing 10% annually compounds to about 60% over 5 years, which raises enterprise value. It could still lose money in three cases. Heavy debt could mean interest dwarfs the EBITDA growth, which may explain the lack of cash flow. A senior security, like preferred stock with a high PIK rate, could accrue faster than total equity value grows. Or the company could issue lots of new common equity and dilute our ownership.",
+    "answer": "Return levers: debt paydown is zero (no net cash flow) and multiple expansion is zero (same multiple), but EBITDA growth of 10% annually compounds to roughly 60% over 5 years, so the investment is likely profitable. It can still be unprofitable if: (1) heavy debt means interest expense consumes the equity value gain (and explains the absence of cash flow); (2) a senior security, such as PIK preferred stock, accretes faster than total equity value; (3) the company issues substantial new common equity with the same rights, diluting our share of the exit."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "You make a $250mm investment and receive $50mm of cash flow at the end of each year for 5 years. What discount rate makes the NPV of the investment zero?",
+    "variants": [
+      "If $250mm invested returns $50mm a year for 5 years, at what discount rate is NPV zero?",
+      "What discount rate sets NPV to zero on a $250mm investment that pays $50mm annually for 5 years?",
+      "A $250mm outlay produces $50mm at each year end for 5 years. What rate gives an NPV of zero?",
+      "What's the IRR of investing $250mm and getting $50mm back at the end of each year for 5 years?",
+      "At what discount rate does a $250mm investment returning $50mm a year for 5 years break even on an NPV basis?",
+      "Find the rate that makes NPV zero: pay $250mm today, receive $50mm at the end of each of the next 5 years."
+    ],
+    "spoken": "0%. The $250mm goes out at time zero, and $50mm a year for 5 years returns exactly $250mm undiscounted. At any positive discount rate, the present value of those inflows falls below $250mm and NPV is negative. At a negative rate, NPV would be positive. So the only rate where NPV equals zero is 0%.",
+    "answer": "NPV = 0 when the present value of inflows equals the $250mm paid at time zero. Undiscounted inflows are 5 x $50mm = $250mm. Any positive rate makes PV < $250mm (negative NPV); a negative rate makes PV > $250mm. Therefore the discount rate is 0%."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "At close, a $100mm revolver is undrawn. It charges 10% interest and a 2% commitment fee on the average unused balance. By the end of Year 1 it is fully drawn at $100mm, and nothing is repaid in Year 2. What is total revolver interest expense over the two years?",
+    "variants": [
+      "A $100mm revolver at 10% interest with a 2% fee on average unused balance goes from undrawn to fully drawn in Year 1 and stays drawn in Year 2. What is the total interest expense?",
+      "Compute two years of revolver expense: $100mm capacity, 10% rate, 2% commitment fee on average unused, undrawn at close, fully drawn by end of Year 1, no paydown in Year 2.",
+      "How much does a $100mm revolver cost over two years if it carries 10% interest and a 2% unused fee, is drawn from zero to $100mm in Year 1, and isn't repaid in Year 2?",
+      "What's the total two-year cost of a $100mm revolver that's undrawn at close, fully drawn by the end of Year 1, and not repaid in Year 2, at 10% interest plus a 2% fee on the average unused balance?",
+      "Calculate revolver interest plus commitment fees over two years: $100mm facility, 10% interest, 2% fee on average unused balance, undrawn at close, $100mm drawn by end of Year 1, no Year 2 paydown.",
+      "A $100mm revolver goes from $0 at close to $100mm by end of Year 1 and stays there through Year 2. With 10% interest and a 2% fee on average unused capacity, what's total interest expense?"
+    ],
+    "spoken": "$16mm. In Year 1 the balance goes from zero to $100mm, so the average drawn balance is $50mm and the average unused balance is $50mm. Interest is 10% of $50mm, or $5mm, and the fee is 2% of $50mm, or $1mm, for $6mm. In Year 2 the average balance is the full $100mm, so interest is $10mm and the commitment fee is zero because nothing is unused. $6mm plus $10mm is $16mm.",
+    "answer": "Two components: cash interest on the average drawn balance and the commitment fee on the average unused balance. Year 1: average drawn = ($0 + $100mm)/2 = $50mm; interest = 10% x $50mm = $5mm; average unused = $50mm; fee = 2% x $50mm = $1mm; total $6mm. Year 2: average drawn = $100mm; interest = $10mm; unused = $0; fee = $0; total $10mm. Two-year total = $16mm."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "What is a continuation fund, and what are the implications of a private equity firm using one?",
+    "variants": [
+      "Explain continuation vehicles and the issues they raise.",
+      "Why would a GP sell a portfolio company into a continuation fund, and what are the concerns?",
+      "What is a GP-led continuation fund and what does it signal?",
+      "What is a GP-led secondary?",
+      "Why would a sponsor move an asset into a continuation vehicle?",
+      "What are the conflicts of interest in a continuation fund?",
+      "Explain how a continuation vehicle works and why LPs might be skeptical."
+    ],
+    "spoken": "A continuation fund is a new vehicle, usually backed by secondary investors, that buys one or more assets out of an older fund the same GP manages. It lets the GP keep owning a company it still likes after the original fund's life runs out. Existing LPs can usually choose to cash out or roll into the new vehicle. The big issue is conflict of interest, since the GP is on both sides of the price, so a competitive process and a fairness opinion matter. It can also signal weak exit markets.",
+    "answer": "Definition: the GP transfers one or more assets from an older fund (e.g., Fund I) into a newly formed vehicle it also manages, typically funded by secondary buyers who set or validate the price. Existing LPs usually elect to sell for cash or roll their interest into the new vehicle. Rationale: avoids a forced sale at the end of the fund's life, keeps exposure to remaining upside, gives liquidity to LPs who want it, and often resets the GP's carry and management fee economics on the new vehicle. Implications: (1) conflict of interest, since the GP is effectively buyer and seller and owes existing LPs the best price, so a competitive secondary process, LP advisory committee approval and a third-party fairness opinion are common; (2) signals the GP sees meaningful remaining upside, often backed by the GP rolling its own carry; (3) may signal weak exit conditions, as these vehicles grow when M&A and IPO markets are slow."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "For a technology company valued at $1B, would you rather own 20% of its common equity or $200mm of preferred stock that PIKs at 15% per year?",
+    "variants": [
+      "At a $1B valuation, would you take a 20% common stake or $200mm of preferred with a 15% PIK?",
+      "Compare owning 20% of the common in a $1B tech company with owning $200mm of 15% PIK preferred.",
+      "Which would you choose in a $1B technology company: 20% of the common equity or a $200mm preferred PIKing at 15% annually?",
+      "At a $1B valuation, would you rather hold $200mm of common or $200mm of 15% PIK preferred?",
+      "Common versus PIK preferred: which do you want in a $1B tech company, 20% of the common or $200mm of preferred accruing 15% a year?",
+      "Would you buy 20% of the common in a $1B tech business or a $200mm preferred that compounds at a 15% PIK rate?"
+    ],
+    "spoken": "Both are worth $200mm today, since 20% of $1B is $200mm. With just this information, I'd take the preferred. It's senior to the common, it can't be diluted, and it compounds at 15% to roughly $400mm in five years without needing the business to perform. The common only beats it if the equity value compounds faster than about 15% a year. The trade-off is no vote and capped upside, so if I believed the company could double well within five years, or I needed governance rights, I'd take the common.",
+    "answer": "Value today: 20% x $1B = $200mm, equal to the preferred's face value. Preferred: senior to the common, better recovery in a downturn, protected from dilution, and a 15% PIK compounds to $200mm x 1.15^5 = about $402mm after 5 years (about 2.0x) regardless of upside, but it has no voting rights, limited ability to drive change, and capped upside. Common: unlimited upside, likely a board seat and a path to a larger position, but it only beats the preferred if equity value compounds faster than roughly 15% a year, and it sits behind the preferred if things go badly. With only this information the preferred offers the better risk-adjusted return. The answer flips if conviction in high growth is strong (equity value more than doubling within 5 years) or if governance rights are essential to the strategy."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "As a private equity firm, would you rather own 10% of a $1B company or 50% and control of a $200mm company?",
+    "variants": [
+      "Would a PE firm be better off with a 10% stake in a $1B company or a 50% controlling stake in a $200mm company?",
+      "Which would you prefer as a PE firm: a 10% minority position in a $1B company or 50% with control of a $200mm company?",
+      "Would you take a 10% stake in a $1B company or a 50% controlling stake in a $200mm company?",
+      "Compare a 10% minority position in a $1B business with 50% and control of a $200mm business.",
+      "Both are $100mm checks: 10% of a $1B company or 50% plus control of a $200mm company. Which one do you want?",
+      "Minority 10% of a $1B business or a controlling 50% of a $200mm business, which would you pick?"
+    ],
+    "spoken": "Both stakes are worth $100mm, so the real choice is minority versus control. As a buyout firm, I'd take the 50% with control. Control lets me set the strategy, change management, put the right amount of leverage on the business, pay dividends and decide when and how to exit. With 10%, I'm relying on someone else to create value and give me liquidity. I'd switch to the minority stake if I were a growth investor, if the larger company were clearly better, or if I got strong protections like a board seat, vetoes and exit rights.",
+    "answer": "The economics are identical at entry: 10% x $1B = $100mm and 50% x $200mm = $100mm. So the question is about governance and investing style rather than price. Note that 50% alone isn't a majority, so the premise assumes control comes through board and governance rights.\n\nControl stake (50% with control): this is the classic buyout model. Control lets the sponsor set strategy, hire or replace the CEO, choose the capital structure and use leverage, pay dividends or do a recap, pursue add-ons and decide the timing and form of the exit. Value creation and liquidity are in the sponsor's hands. The trade-off is that a $200mm company is smaller, usually lower middle market, with more key-person, customer concentration and execution risk, though it may also be cheaper with more room for operational improvement.\n\nMinority stake (10%): limited board representation, little influence over management or liquidity events like an IPO or sale, and returns depend on the majority owner or founders. It is how growth equity and many founder-led businesses raise capital, and the larger company may be more established and diversified.\n\nPosition: for a buyout firm, take the control stake, because control is what makes the value-creation plan and exit executable. The answer changes for a growth or minority-focused strategy, if the $1B company is a materially better business at a fair price, or if the minority stake comes with strong protections such as a board seat, veto rights over major decisions, tag-along and drag-along rights, and a path to liquidity like registration or put rights."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "Over a 5-year horizon, would you rather own a company with $200mm of revenue growing at a 15% CAGR or a company with $400mm of revenue growing at a 5% CAGR, assuming the same operating margins?",
+    "variants": [
+      "Compare a $200mm revenue company growing 15% a year with a $400mm revenue company growing 5% a year over 5 years, at equal margins.",
+      "Which is the better 5-year investment: $200mm of revenue at a 15% CAGR or $400mm of revenue at a 5% CAGR with identical margins?",
+      "With the same operating margins, would you buy the $200mm company compounding at 15% or the $400mm company compounding at 5% over 5 years?",
+      "Would you rather buy a smaller company growing fast or a bigger company growing slowly? $200mm at 15% versus $400mm at 5%, same margins, 5-year hold.",
+      "Fast grower or slow grower: $200mm of revenue at a 15% CAGR or $400mm at a 5% CAGR over 5 years, with identical margins?",
+      "Over five years, is $200mm of revenue compounding at 15% or $400mm compounding at 5% the better investment if margins are the same?"
+    ],
+    "spoken": "I'd lean toward the $200mm company growing 15%, as long as I'm not overpaying for the growth. Revenue size doesn't matter much on its own, because returns come from the change in value relative to the price I pay. At 15% that business roughly doubles to about $400mm, while the 5% grower only reaches about $510mm, up 28%. At the same multiple, the first company's value grows twice as much. What would change my mind is a steep entry premium, or growth that's capital-intensive or unproven.",
+    "answer": "Company A: $200mm x 1.15^5 = about $402mm in year 5 (2.0x). Company B: $400mm x 1.05^5 = about $511mm (1.28x). Size alone does not drive returns; the change in value relative to the price paid does. At equal margins and the same entry and exit multiple, A's EBITDA and enterprise value roughly double while B's grow 28%, so A produces the larger return (before leverage and cash flow). The catch is price: faster growth usually commands a higher entry multiple. Ignoring cash flow, if B is bought and sold at 8x, A could be bought at up to about 12.6x and exited at 8x and still match B's value growth (2.01 x 8 / 1.28). B does generate more cumulative revenue (about $2.3B vs. $1.55B over years 1-5) and is likely more stable, which matters for debt capacity and risk-averse investors. Preference: A, unless its entry premium is extreme or its growth requires heavy capex or is uncertain; B suits investors who prioritize certainty and current cash flow."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "Would you rather roll up a chain of HVAC companies or healthcare clinics?",
+    "variants": [
+      "HVAC roll-up or healthcare clinic roll-up: which would you pursue?",
+      "Compare rolling up HVAC services businesses with rolling up healthcare clinics.",
+      "Which is the better private equity roll-up strategy, HVAC or healthcare clinics?",
+      "Which roll-up would you rather do: HVAC services or healthcare clinics?",
+      "If you had to pick one roll-up thesis, HVAC contractors or medical clinics?",
+      "Compare the economics and risks of an HVAC roll-up versus a healthcare clinic roll-up."
+    ],
+    "spoken": "Healthcare clinics, slightly. Both are classic roll-ups: fragmented, defensive, and full of consolidation synergies. HVAC offers recurring maintenance contracts, steady essential demand, and a moat from skilled labor, but lower margins and costly customer acquisition. Clinics often carry higher margins, especially in elective procedures, and have common functions like billing, IT, and administration that can be standardized. The main risk is compliance and regulation. Higher margins make free cash flow more predictable, and specialization can create a bigger moat, with many successful roll-ups in dentistry, vet clinics, and skincare.",
+    "answer": "Both are fragmented, defensive, and yield consolidation synergies. HVAC: essential service to businesses and consumers, recurring maintenance contracts, consistent demand, moat from skilled labor; cons are lower margins and costly customer acquisition. Healthcare clinics: high margins (especially elective procedures), defensive demand, standardizable back office (billing, IT, administration); cons are higher compliance and regulatory risk that varies by locale. Slight preference for clinics: higher margins make free cash flow more predictable, specialization creates a larger moat, and there are many successful roll-ups across niches such as dentistry, vet clinics, and skincare."
+  },
+  {
+    "topic": "Investing and Private Equity",
+    "question": "Which business is likely to have greater working capital needs, a clothing retailer or a consulting firm?",
+    "variants": [
+      "Does a clothing retailer or a consulting firm need more working capital?",
+      "Compare the working capital requirements of a clothing retailer and a consulting firm.",
+      "Between an apparel retailer and a consultancy, which ties up more cash in working capital?",
+      "Which needs more working capital, a clothing store chain or a consulting business?",
+      "Would an apparel retailer or a professional services firm tie up more cash in inventory, receivables and payables?",
+      "Retailer or consultancy: which has the bigger working capital investment?"
+    ],
+    "spoken": "The clothing retailer. Working capital is mainly receivables, payables, and inventory. A clothing retailer carries lots of inventory across many SKUs, buys from many suppliers on credit, and takes credit cards, so all three accounts are large. A consulting firm sells staff time, so it has no inventory, little COGS or payables, and only modest receivables if clients pay late.",
+    "answer": "Main working capital accounts: accounts receivable, accounts payable, inventory. Clothing retailer: large, diverse inventory (many SKUs), many suppliers paid on credit (payables), credit card sales (receivables). Consulting firm: no inventory, little or no COGS and payables, minor receivables if clients defer payment. Conclusion: the retailer has much higher working capital needs."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "Walk me through an LBO.",
+    "variants": [
+      "Walk me through a leveraged buyout.",
+      "Walk me through an LBO model.",
+      "Explain how an LBO model works.",
+      "Explain a leveraged buyout model from start to finish.",
+      "Give me an overview of a leveraged buyout analysis.",
+      "How does an LBO work, step by step, from entry to exit?"
+    ],
+    "spoken": "I'd start with the purchase price, usually a multiple of EBITDA, plus fees, and lay out the sources and uses. Then I'd size the debt based on what the cash flow can support, and the sponsor's equity fills the gap. Next, I'd project the business for about five years, using free cash flow to pay interest and pay down debt. At exit, I'd apply a multiple to EBITDA and subtract net debt to get equity proceeds. From those proceeds and any interim distributions, I'd calculate the IRR and multiple of money, then test what happens if growth slows or the exit multiple falls.",
+    "answer": "An LBO model estimates the returns a private equity firm earns by buying a company with a large amount of debt and selling it a few years later.\n\n1) Entry and sources and uses. Set the purchase enterprise value, usually as a multiple of LTM EBITDA, and add transaction and financing fees. Any existing debt is typically refinanced. Uses (purchase equity, debt refinanced, fees) must equal sources (new debt tranches, rollover equity, sponsor equity).\n\n2) Financing. Size the debt on what the cash flows can support, often expressed as a multiple of EBITDA and tested with interest coverage and fixed charge coverage. Sponsor equity is the plug.\n\n3) Projections. Forecast revenue, EBITDA, D&A, capex and working capital for roughly five years, ideally in a three-statement model, and compute free cash flow after interest and taxes. Interest depends on the debt balance, so the model often uses average balances, which creates a circular reference.\n\n4) Debt schedule. Apply free cash flow to mandatory amortization, then optional prepayments or cash sweeps, drawing on the revolver if cash falls short.\n\n5) Exit. Apply an exit multiple to exit-year EBITDA to get enterprise value, subtract net debt and any other claims such as management options, and arrive at sponsor equity proceeds.\n\n6) Returns. Compute MoM as total proceeds divided by equity invested, and IRR using the timing of the equity check, any dividends and the exit proceeds.\n\n7) Sensitivities. Test entry and exit multiples, leverage, growth, margins and hold period to see what drives returns and what breaks the deal. Returns ultimately come from EBITDA growth, debt paydown and any multiple expansion."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "What is the Sources and Uses section of an LBO?",
+    "variants": [
+      "What is the purpose of Sources and Uses in an LBO model?",
+      "Explain the Sources and Uses table in a leveraged buyout.",
+      "What does the Sources and Uses section tell you about a deal?",
+      "What goes into Sources and Uses?",
+      "Walk me through a Sources and Uses table.",
+      "What are the typical sources and uses of funds in a buyout?",
+      "Why must Sources equal Uses in an LBO?"
+    ],
+    "spoken": "Sources and Uses shows how the acquisition is financed. Uses is the total cost of the deal: buying the equity, refinancing debt, paying fees, and funding any cash left on the balance sheet. Sources is how that's paid for: the debt, cash, and equity the sponsor puts in. The two must balance, since every dollar used has to come from a source.",
+    "answer": "Uses: total cost of acquiring the company, including purchase equity, refinanced debt, transaction and financing fees, and required cash. Sources: debt tranches, existing cash, rollover, and sponsor equity. Sources must equal Uses; it is the check that every dollar spent is funded and every dollar raised is applied."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "How much debt is right to put on a business, and how much leverage does a typical private equity deal use?",
+    "variants": [
+      "What is a typical leverage level in an LBO?",
+      "How do you decide how much debt a buyout can support?",
+      "What are the rules of thumb for sizing debt in a leveraged buyout?",
+      "How many turns of leverage does a typical buyout use?",
+      "How do you size the debt in an LBO?",
+      "What debt-to-EBITDA multiple is typical for a leveraged buyout?",
+      "How much equity does a sponsor usually contribute in an LBO?"
+    ],
+    "spoken": "Total debt is often 4.0x to 6.0x LTM EBITDA, with equity typically 20% to 40% of sources and sometimes up to 50%. The goal is to maximize debt without endangering the business, since a smaller equity check raises returns. Two checks matter: first-year interest coverage, EBITDA over interest, should be above 2.0x and definitely above 1.0x, and senior first lien debt should be repayable within 5 years. In practice, the final number is market-tested with lenders.",
+    "answer": "Rules of thumb: equity of 20-40% of sources (up to about 50%); total debt of 4.0x-6.0x LTM EBITDA; first-year EBITDA / interest above 2.0x and never below 1.0x; senior / first lien debt repayable within 5 years. Maximize debt without endangering the business, because a smaller equity investment raises returns all else equal. In practice the structure is market-tested with lenders."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "How is rollover equity treated in the Sources and Uses of an LBO?",
+    "variants": [
+      "Where does management rollover show up in Sources and Uses?",
+      "How do you account for rolled equity in the Sources and Uses table?",
+      "What happens to rollover equity in the Sources and Uses section?",
+      "How does rollover equity show up in an LBO?",
+      "If management rolls part of its stake, how is that reflected in Sources and Uses?",
+      "Does rollover equity involve any cash in Sources and Uses?",
+      "How do you calculate management's ownership after a rollover?"
+    ],
+    "spoken": "Rollover equity appears as a source and is embedded in the purchase equity use, but no cash changes hands. For example, if management keeps part of its existing shares instead of selling, that rolled value becomes equity in the new company without any new cash. Management's ownership is rollover equity divided by rollover equity plus new equity.",
+    "answer": "Rollover is carried over from before the transaction. It is shown as a Source and implicitly included in the purchase equity Use; no cash moves. Example: management keeps some existing shares and receives equity in the new company without investing new cash. Management ownership = Rollover Equity / (Rollover Equity + New Equity)."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "What is a revolver commitment fee?",
+    "variants": [
+      "How does the commitment fee on a revolver work?",
+      "Why do banks charge a commitment fee on a revolving credit facility?",
+      "Explain the unused fee on a revolver.",
+      "What is an unused fee on a revolving credit facility?",
+      "How is a revolver commitment fee calculated?",
+      "Why does a company pay a fee on a revolver it hasn't drawn?",
+      "What's the undrawn fee on a revolver?"
+    ],
+    "spoken": "It's an annual fee paid to the lending bank on the undrawn portion of a revolver, calculated as the fee rate times the total commitment minus the amount drawn. It compensates the bank for keeping capital available even when the company isn't borrowing. A fully undrawn revolver pays the full fee, and a fully drawn one pays none, a bit like an annual credit card fee.",
+    "answer": "Commitment fee = Fee % x (Total Revolver - Revolver Drawn), paid annually to the lending bank. It guarantees the bank earns something for extending capacity. Fully undrawn: full fee; fully drawn: no fee."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "What is IRR, and what information do you need to calculate it in an LBO?",
+    "variants": [
+      "Define internal rate of return and what you need to compute it.",
+      "What metric is IRR equivalent to when evaluating an investment?",
+      "How do you calculate IRR for a buyout?",
+      "What is the internal rate of return in an LBO?",
+      "What inputs do you need to calculate IRR on a buyout?",
+      "Define IRR and tell me what you need to compute it for an LBO.",
+      "How would you explain IRR in a leveraged buyout?"
+    ],
+    "spoken": "IRR is the discount rate that makes the net present value of all of an investment's cash flows equal zero. When there's one cash outflow and one inflow, it's the same as the compound annual growth rate. To calculate it in an LBO, I need the size and timing of every cash flow: the equity check at close, any dividends or recaps during the hold, and the exit proceeds.",
+    "answer": "IRR: the discount rate at which the NPV of all cash flows equals zero. With a single outflow and a single inflow it equals the CAGR of the investment: (Exit Proceeds / Investment)^(1/years) - 1. Inputs: (1) the magnitude and (2) the timing of every cash flow. In an LBO, the sponsor's equity investment (including its share of fees) is the outflow at T = 0; inflows are dividends or recap proceeds during the hold and equity proceeds at exit (exit enterprise value less net debt)."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "What is the multiple of money, or multiple of invested capital?",
+    "variants": [
+      "Define MoM and its limitations.",
+      "How is multiple of invested capital calculated?",
+      "What does the multiple of money measure in private equity?",
+      "What does MOIC measure?",
+      "How do you calculate MoM in an LBO?",
+      "What is the multiple of invested capital and what's its main weakness?",
+      "What does a 2.5x MOIC mean?"
+    ],
+    "spoken": "Multiple of money is total cash received divided by total cash invested. It measures the absolute magnitude of the return. Its weakness is that it ignores the time value of money, treating a dollar received in month one the same as a dollar at exit. That's why it's paired with IRR, and both are sensitized.",
+    "answer": "MoM = Total Cash Inflows / Total Cash Outflows. Shows how many dollars come back per dollar invested. It ignores timing, so it is always reported alongside IRR, with sensitivities for both."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "What are the two main metrics used to measure private equity returns?",
+    "variants": [
+      "Which two return metrics do private equity firms use?",
+      "How do private equity investors measure the returns on a deal?",
+      "What return metrics matter most in a buyout?",
+      "How do PE firms measure returns?",
+      "What are IRR and MoM, and why do sponsors look at both?",
+      "Name the two return metrics a private equity firm cares about most.",
+      "What return measures would a PE investment committee focus on?"
+    ],
+    "spoken": "IRR and multiple of money. IRR is the compound annual rate at which the investment grows, and the discount rate that sets NPV to zero. MoM is total cash returned divided by total cash invested. Using both captures the speed and the size of the return.",
+    "answer": "IRR: compound annual growth rate of the investment; the discount rate at which NPV = 0. MoM: total cash received / total cash invested. Other metrics such as Debt/EBITDA or debt paydown % inform the analysis but are not return measures."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "What is the point of return sensitivities in an LBO, and which variables would you sensitize?",
+    "variants": [
+      "Which variables do you usually sensitize in an LBO?",
+      "Why run sensitivity tables on a buyout model?",
+      "What are the key inputs to flex in an LBO sensitivity analysis?",
+      "Why do sensitivity tables matter in an LBO?",
+      "What would you sensitize in a buyout model and why?",
+      "Which assumptions do you flex when stress-testing LBO returns?",
+      "What's the purpose of running sensitivities on IRR?"
+    ],
+    "spoken": "Sensitivities build a margin of safety by showing returns across a wide range of assumptions for the variables that drive the biggest swings. Common ones are the entry multiple, exit multiple, leverage or debt to EBITDA, EBITDA CAGR, EBITDA margin, and revenue growth. For public targets, the premium to the current share price is also common, since it sets entry equity value.",
+    "answer": "Purpose: incorporate a margin of safety by testing returns across a range of values for the most important drivers. Common variables: entry multiple (drives entry cost), exit multiple (drives exit proceeds), leverage / Debt-to-EBITDA (shows how much of the return comes from leverage), EBITDA CAGR, EBITDA margin, revenue growth, and for public companies the premium to current share price."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "What are the key drivers of returns in an LBO?",
+    "variants": [
+      "What are the main levers of return in a leveraged buyout?",
+      "How do private equity firms generate returns in an LBO?",
+      "Break down where LBO returns come from.",
+      "What are the three levers of LBO returns?",
+      "Where does value creation come from in a buyout?",
+      "What drives IRR in a leveraged buyout?",
+      "How do you make money in an LBO?"
+    ],
+    "spoken": "There are three levers: multiple expansion, EBITDA growth, and debt paydown. Multiple expansion is selling at a higher multiple than you bought at. EBITDA growth raises enterprise value even at the same multiple. Debt paydown increases equity value even if nothing else changes, and it's really a measure of cash flow generated during the hold. Dividends belong in the same cash flow bucket, since cash paid out can't also pay down debt.",
+    "answer": "1) Multiple expansion: exit multiple above entry multiple, from better markets, a different buyer type (e.g., strategic), or a higher-quality business. 2) EBITDA growth: higher exit EBITDA at the same multiple, from revenue growth or cost reduction. 3) Debt paydown: reduction in net debt from cash flow generation, which increases equity value even with flat EBITDA and multiple. Dividends and distributions are also cash flow generation; cash used for one cannot be used for the other."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "If there is no multiple expansion, no EBITDA growth, and no debt paydown, is the IRR on an acquisition positive, neutral, or negative?",
+    "variants": [
+      "With flat multiples, flat EBITDA, and no debt paydown, what is the IRR?",
+      "Would a deal with no multiple expansion, no EBITDA growth, and no debt paydown make money?",
+      "What IRR do you get if none of the three return levers move?",
+      "If EBITDA, the multiple and the debt balance all stay flat, does the sponsor make money?",
+      "No growth, no multiple expansion, no paydown: what happens to returns?",
+      "Is the IRR zero if nothing changes between entry and exit in an LBO?"
+    ],
+    "spoken": "Negative. With no multiple expansion, EBITDA growth, or debt paydown, enterprise and equity value end where they started, but the investor still bears transaction fees on the purchase and the sale and interest expense on the debt. Those costs reduce the cash returned, so the IRR is slightly negative.",
+    "answer": "With all three levers flat, value is unchanged, but interest expense on the debt and transaction expenses on entry and exit are deducted from returns, so the investor loses money: IRR is negative."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "In an LBO, is the true cost of buying a company the enterprise value or the equity value?",
+    "variants": [
+      "What is the real cost of an acquisition in an LBO model?",
+      "Does the total cost of a buyout equal enterprise value or equity value?",
+      "In a buyout, what represents the true purchase cost?",
+      "Is the real price of an LBO the equity purchase price or enterprise value?",
+      "What does it actually cost to buy a company in an LBO?",
+      "How do you think about the all-in cost of a leveraged buyout?"
+    ],
+    "spoken": "Neither exactly. The true cost is total uses, all the cash needed to close: buying out the equity, refinancing debt, paying advisors, and funding fees. That's much closer to enterprise value, but it differs because of minimum cash left on the balance sheet, underwriting fees, and transaction expenses.",
+    "answer": "True cost = total Uses: cash to buy all the shares, refinance debt, and pay advisors and financing fees. Uses is close to enterprise value but differs because of required balance sheet cash, underwriting fees, and transaction expenses."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "In an LBO model, do you wipe out the entire book value of equity?",
+    "variants": [
+      "What happens to the target's shareholders' equity in an LBO?",
+      "Is all existing equity eliminated in a leveraged buyout?",
+      "Do you reset the equity account in an LBO?",
+      "Does the target's existing shareholders' equity survive an LBO?",
+      "What happens to book equity when a sponsor buys 100% of a company?",
+      "In a buyout, do you eliminate the target's equity on the balance sheet?"
+    ],
+    "spoken": "Yes, in a standard 100% buyout. The target's existing shareholders' equity is eliminated and replaced with the new equity the sponsor and any rollover investors put in. The exceptions are securities that stay outstanding, like a preferred tranche that isn't taken out, or a minority or structured deal where the old shareholders keep a stake. In those cases, that equity stays on the balance sheet.",
+    "answer": "In a 100% acquisition, the target's existing shareholders' equity (common stock, APIC, retained earnings, treasury stock) is eliminated in purchase accounting and replaced by the new equity contributed by the sponsor and any rollover holders; the excess of purchase price over the fair value of net assets becomes goodwill and other intangibles. Exceptions: securities that remain outstanding (e.g., a preferred tranche not refinanced) stay on the balance sheet, and in minority or structured investments the existing holders keep their equity, so it is not fully wiped out."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "What is a management rollover, and what can a large management rollover signal in a deal?",
+    "variants": [
+      "What does it mean when management rolls a big stake into a deal?",
+      "Explain management rollover and how to read a large one.",
+      "What signals does a large management rollover send?",
+      "Why would management roll equity into a buyout?",
+      "Is a large management rollover a good or bad sign?",
+      "What does a big management rollover tell you about a deal?",
+      "What is management rollover in an LBO?"
+    ],
+    "spoken": "A management rollover is when the existing team reinvests part of its sale proceeds into the new company instead of cashing out fully. It shows up as a source and reduces the equity the sponsor must contribute. A large rollover usually signals management confidence, an attractive entry price, and aligned incentives. But too large a rollover can be a negative signal, suggesting the buyer wouldn't pay full cash value and management had to bridge financing to get the deal done.",
+    "answer": "Definition: management reinvests a portion of sale proceeds in the pro forma company; it appears in Sources and lowers the sponsor's required equity. Positive signals: confidence in the business, attractive entry price, remaining value creation, aligned incentives. Negative signals if too large: buyer unwilling to pay full cash value, management bridging financing, reliance on creative structuring."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "How does the size of a management rollover affect the IRR and MoM of an LBO?",
+    "variants": [
+      "Does a larger management rollover change the sponsor's IRR or MoM?",
+      "What is the impact of management rollover on returns?",
+      "If management rolls more equity, what happens to IRR and multiple of money?",
+      "Does rollover equity affect sponsor returns?",
+      "How does more management rollover change the sponsor's IRR?",
+      "If management rolls 20% instead of 10%, does the sponsor's MoM change?"
+    ],
+    "spoken": "It doesn't change either, assuming everything is common equity. A bigger rollover means the sponsor invests fewer dollars and owns a smaller percentage, but it's paid in proportion to what it put in. All common equity earns the same IRR and MoM, so only the absolute dollar return changes.",
+    "answer": "For common equity only: no impact on IRR or MoM. A larger rollover reduces the sponsor's check and ownership %, but proceeds are proportional to investment, so all common holders earn identical IRR and MoM. Total dollars received may fall."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "What is an earn-out?",
+    "variants": [
+      "Explain how an earn-out works in an acquisition.",
+      "Why would a deal include an earn-out?",
+      "What is the purpose of an earn-out for management?",
+      "How does an earn-out work?",
+      "Why would a buyer and seller agree to an earn-out?",
+      "What is contingent consideration in an acquisition?",
+      "What are the pros and cons of an earn-out?"
+    ],
+    "spoken": "An earn-out is contingent purchase price. The buyer pays part of the consideration later, only if the business hits agreed targets after closing, like revenue or EBITDA milestones. It bridges a valuation gap: the seller gets paid for the growth it believes in, and the buyer only pays if that growth shows up. It also keeps founder-sellers motivated. The downside is that it's easy to dispute, since the buyer now controls the results that determine the payout.",
+    "answer": "An earn-out is contingent consideration: part of the purchase price is paid after closing only if the acquired business meets agreed targets (e.g., revenue, EBITDA, product or regulatory milestones) over a defined period. Purpose: bridges a valuation gap between a seller confident in future growth and a buyer unwilling to pay for it upfront; shifts performance risk to the seller; retains and motivates founder or management sellers. Considerations: disputes over how metrics are calculated and whether the buyer ran the business in good faith; integration can be constrained to keep the metric measurable; accounting usually records the fair value of the earn-out as a liability at closing and remeasures it through the income statement. It differs from a management incentive plan, which grants equity to continuing managers rather than deferring purchase price to sellers."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "We invest in a $1B private equity fund with a 2% annual management fee, and the fund is fully deployed after 5 years. To earn a 2.0x MoM, how much capital must be returned?",
+    "variants": [
+      "A $1B fund charges a 2% management fee and is fully deployed over 5 years. How much must it return for a 2.0x MoM?",
+      "For a 2.0x MoM on a $1B fund with a 2% fee over 5 years, what total distributions are required?",
+      "How much capital does a $1B fund with a 2% management fee need to return after 5 years to hit 2.0x MoM?",
+      "An LP commits to a $1B fund with a 2% annual fee and full deployment over 5 years. What gross proceeds give a 2.0x MoM?",
+      "Including management fees, how much does a $1B fund need to distribute to deliver 2.0x to investors over 5 years at a 2% fee?",
+      "If fees are 2% a year on $1B for 5 years, what total distributions produce a 2.0x net multiple?"
+    ],
+    "spoken": "$2.2B, assuming the fees are paid on top of the $1B that's deployed. Management fees count as invested capital. 2% of $1B is $20mm a year, or $100mm over 5 years, so total outflows are $1.1B. A 2.0x multiple needs twice that, or $2.2B. If the fees came out of the $1B commitment instead, total contributions would be $1B and the fund would need to return $2B.",
+    "answer": "MoM = inflows / outflows. Assuming fees are paid in addition to the $1B deployed: outflows = invested capital + management fees = $1B + (2% x $1B x 5) = $1B + $100mm = $1.1B. Required inflows = 2.0x x $1.1B = $2.2B. Key point: management fees are part of the LP's invested capital, so a gross 2.0x on deployed capital is not a 2.0x to investors. Alternative structure: if the $100mm of fees is funded out of the $1B commitment (so only $900mm is invested), total contributions are $1B and the fund must return $2B, which is about 2.2x on the $900mm actually invested."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "At a $500mm fund with 2 and 20 fees, a 2% management fee and a 20% incentive fee, approximately what fund return is needed for the GP to earn $20mm?",
+    "variants": [
+      "What return must a $500mm fund with a 2% management fee and 20% carry earn for the GP to make $20mm?",
+      "A $500mm fund charges 2% and 20%. Roughly what return gets the GP to $20mm of total fees?",
+      "How much does a $500mm 2 and 20 fund need to return for the managers to earn $20mm?",
+      "How much profit does a $500mm 2 and 20 fund need for the GP's total fees to reach $20mm?",
+      "At what fund return does a GP with $500mm and 2 and 20 terms earn $20mm in fees and carry?",
+      "For a $500mm fund with a 2% fee and 20% carry, what return gets total GP economics to $20mm?"
+    ],
+    "spoken": "About 10%. The management fee is 2% of $500mm, or $10mm. To reach $20mm total, the GP needs another $10mm from the 20% incentive fee, which requires a $50mm profit pool. $50mm divided by $500mm is a 10% fund return. It's approximate because the fee comes out of committed capital, leaving about $490mm to invest, so the true required return is slightly higher.",
+    "answer": "Management fee = 2% x $500mm = $10mm. Required incentive fee = $20mm - $10mm = $10mm. Profit pool = $10mm / 20% = $50mm. Required return = $50mm / $500mm = 10%. Below 10%, the management fee exceeds the incentive fee, which is one reason hurdle rates exist. Because fees reduce investable capital to about $490mm, the precise required return is slightly above 10%."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "A $2B private equity fund has a 4% hurdle rate and a 20% incentive fee earned only on returns above the hurdle. If the fund returns 12% in a year, how much carry do the managers earn?",
+    "variants": [
+      "With a $2B fund, a 4% hurdle, 20% carry above the hurdle, and a 12% return, what is the GP's carry?",
+      "How much carry does a GP earn on a $2B fund that returns 12% if there's a 4% hurdle and 20% incentive fee on the excess?",
+      "Calculate carry for a $2B fund earning 12% with a 4% hurdle and a 20% incentive fee above it.",
+      "How do you calculate carried interest with a hurdle? Use a $2B fund, a 4% hurdle, 20% carry and a 12% return.",
+      "A $2B fund earns 12% with a 4% preferred return and 20% carry on the excess. What is the GP's carry?",
+      "What carry does a GP earn on a 12% year for a $2B fund with a 4% hurdle and 20% incentive fee above the hurdle?"
+    ],
+    "spoken": "$32mm, assuming no GP catch-up. Total profit is 12% of $2B, or $240mm. The LPs get the 4% hurdle first, which is $80mm, leaving $160mm above the hurdle. The GP earns 20% of that, or $32mm. If the fund had a full catch-up, the GP would end up with 20% of all $240mm of profit, or $48mm.",
+    "answer": "A hurdle (preferred return) means LPs receive a minimum return before the GP earns carry. Profit = 12% x $2B = $240mm. Hurdle = 4% x $2B = $80mm. Excess profit = $240mm - $80mm = $160mm. Carry = 20% x $160mm = $32mm, assuming no catch-up (a soft hurdle where carry applies only to returns above the hurdle). With a 100% GP catch-up, the GP would receive profits after the hurdle until it holds 20% of total profit, so carry = 20% x $240mm = $48mm. This ignores management fees and treats the return as a single annual period."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "You acquire a company with $100mm of EBITDA at 10.0x, levered at 6.0x. EBITDA grows to $150mm by Year 5, the exit multiple falls to 9.0x, and $250mm of debt is paid down over the hold. What is the MoM?",
+    "variants": [
+      "Buy at 10.0x on $100mm of EBITDA with 6.0x leverage, exit at 9.0x on $150mm in Year 5, and pay down $250mm of debt. What's the multiple of money?",
+      "What MoM do you get if you buy $100mm of EBITDA at 10.0x with 6.0x debt, repay $250mm, and sell $150mm of EBITDA at 9.0x?",
+      "A company with $100mm of EBITDA is bought at 10.0x using 6.0x of debt. By Year 5 EBITDA is $150mm, it sells at 9.0x, and $250mm of debt has been repaid. Calculate the MoM.",
+      "Entry at 10.0x on $100mm EBITDA with 6.0x debt, exit at 9.0x on $150mm EBITDA after paying down $250mm of debt. What's the MOIC?",
+      "Despite multiple contraction from 10.0x to 9.0x, what MoM do you earn if EBITDA grows from $100mm to $150mm and $250mm of the 6.0x entry debt is repaid?",
+      "Quick LBO math: $1B purchase at 10.0x, $600mm of debt, $250mm repaid, $150mm Year 5 EBITDA sold at 9.0x. What's the multiple of money?"
+    ],
+    "spoken": "2.5x. Entry enterprise value is 10.0x times $100mm, or $1B, with $600mm of debt at 6.0x, so equity is $400mm. Exit enterprise value is $150mm times 9.0x, or $1.35B. Debt falls from $600mm by $250mm to $350mm, so exit equity is $1B. $1B divided by $400mm is 2.5x.",
+    "answer": "Entry: TEV = 10.0x x $100mm = $1B; debt = 6.0x x $100mm = $600mm; equity = $400mm. Exit: TEV = 9.0x x $150mm = $1.35B; debt = $600mm - $250mm = $350mm; equity = $1.35B - $350mm = $1B. MoM = $1B / $400mm = 2.5x."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "A company with $100mm of EBITDA was acquired at 6.0x EBITDA and levered at 3.0x EBITDA at a 10% interest rate. It will pay $25mm of taxes and spend $10mm on capex. How much debt can it pay down this year?",
+    "variants": [
+      "With $100mm of EBITDA, 3.0x leverage at 10%, $25mm of taxes, and $10mm of capex, how much debt can be repaid this year?",
+      "A business bought at 6.0x with 3.0x of debt at 10% has $100mm of EBITDA, $25mm of taxes, and $10mm of capex. What's this year's debt paydown?",
+      "Calculate one year of debt paydown: $100mm EBITDA, 3.0x debt at a 10% rate, $25mm taxes, $10mm capex.",
+      "How much free cash flow is available for debt paydown with $100mm EBITDA, $300mm of debt at 10%, $25mm of taxes and $10mm of capex?",
+      "A company bought at 6.0x has $100mm of EBITDA and 3.0x leverage at 10%. After $25mm of taxes and $10mm of capex, how much debt can it repay this year?",
+      "Calculate first-year debt paydown: $100mm EBITDA, 3.0x debt at a 10% rate, $25mm taxes, $10mm capex, 6.0x purchase multiple."
+    ],
+    "spoken": "$35mm. Debt is 3.0x times $100mm, or $300mm, so interest at 10% is $30mm. Free cash flow is $100mm of EBITDA, less $30mm of interest, less $25mm of taxes, less $10mm of capex, which is $35mm. That all goes to debt paydown, and interest falls next year as the balance shrinks.",
+    "answer": "Debt = 3.0x x $100mm = $300mm. Interest = 10% x $300mm = $30mm. FCF = $100mm - $30mm - $25mm taxes - $10mm capex = $35mm, available for debt paydown (assuming no working capital change and the $25mm tax figure already reflects interest deductibility). The 6.0x purchase multiple doesn't affect this year's cash flow. Next year's interest is lower because the balance declines."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "A private company has $200mm of EBITDA and is approved to raise 5.0x debt. If the firm's mandate caps debt-to-invested-capital at 2:3, what is the maximum enterprise value it can pay?",
+    "variants": [
+      "With $200mm of EBITDA, 5.0x of available debt, and a 2:3 maximum debt-to-invested-capital ratio, what's the most the firm can pay?",
+      "What's the maximum enterprise value if debt is 5.0x on $200mm of EBITDA and debt can be at most 2:3 of invested capital?",
+      "A sponsor can borrow 5.0x on $200mm of EBITDA but must keep debt to invested capital at or below 2:3. What's the highest enterprise value it can afford?",
+      "If debt can be at most two-thirds of total capital and lenders will provide 5.0x on $200mm of EBITDA, what's the maximum purchase price?",
+      "Debt is capped at 2:3 of invested capital and lenders approve 5.0x on $200mm EBITDA. What's the highest enterprise value and purchase multiple the sponsor can pay?",
+      "How much can a sponsor pay for a $200mm EBITDA company with 5.0x of debt if debt can't exceed two-thirds of invested capital?"
+    ],
+    "spoken": "$1.5B, or 7.5x EBITDA. Invested capital is debt plus equity. Debt is 5.0x times $200mm, or $1B. With a 2:3 cap, total capital is $1B divided by 2, times 3, or $1.5B, which implies $500mm of equity. Equivalently, 5.0x divided by 2, times 3, is 7.5x on $200mm.",
+    "answer": "Invested capital = debt + equity. Debt = 5.0x x $200mm = $1B. Debt / invested capital = 2:3, so invested capital = $1B / 2 x 3 = $1.5B; equity = $500mm. Max enterprise value = $1.5B. Shortcut: (5.0x / 2) x 3 = 7.5x; 7.5x x $200mm = $1.5B."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "A company has $200mm of revenue, $110mm of COGS, and $10mm of other operating expenses. If revenue grows 10% next year with costs flat, what is the EBITDA margin this year and next year?",
+    "variants": [
+      "With $200mm of revenue, $110mm of COGS, and $10mm of opex, what's the EBITDA margin now and after 10% revenue growth with flat costs?",
+      "Revenue is $200mm, COGS $110mm, other opex $10mm. Revenue rises 10% and costs don't change. What are this year's and next year's EBITDA margins?",
+      "Calculate EBITDA margin for a company with $200mm revenue, $110mm COGS, and $10mm opex, and again after revenue grows 10% with costs flat.",
+      "Revenue goes from $200mm to $220mm while COGS stays at $110mm and opex at $10mm. What happens to EBITDA margin?",
+      "Show the operating leverage: $200mm revenue, $110mm COGS, $10mm opex, then 10% revenue growth with flat costs. EBITDA margin in each year?",
+      "What's the EBITDA margin on $200mm of revenue with $120mm of total costs, and what is it if revenue grows 10% and costs don't move?"
+    ],
+    "spoken": "40% this year and about 45% next year. This year, $200mm less $110mm of COGS less $10mm of opex is $80mm of EBITDA, a 40% margin. Next year revenue grows 10% to $220mm with costs flat, so EBITDA is $100mm, about 45% of revenue.",
+    "answer": "This year: EBITDA = $200mm - $110mm - $10mm = $80mm; margin = $80mm / $200mm = 40%. Next year: revenue = $220mm; EBITDA = $220mm - $110mm - $10mm = $100mm; margin = $100mm / $220mm = about 45%."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "A company has $1B of revenue and $250mm of EBITDA. If we refinance from 2.0x to 3.0x leverage and cut the rate on all debt by 100bps, what is pro forma EBITDA?",
+    "variants": [
+      "What happens to EBITDA if a company with $1B of revenue and $250mm of EBITDA refinances from 2.0x to 3.0x and lowers its rate by 100bps?",
+      "After refinancing from 2.0x to 3.0x leverage with a 100bps lower rate, what is EBITDA for a company with $250mm of EBITDA and $1B of revenue?",
+      "Pro forma for moving from 2.0x to 3.0x leverage and a 100bps rate cut, what's EBITDA on $1B of revenue and $250mm of EBITDA?",
+      "Does refinancing from 2.0x to 3.0x and lowering the interest rate by 100bps change EBITDA for a company with $250mm of EBITDA?",
+      "If a company with $1B of revenue and $250mm of EBITDA increases leverage to 3.0x and gets a 100bps lower rate, what's pro forma EBITDA?",
+      "How does a leveraged refinancing that cuts rates by 100bps affect EBITDA of $250mm?"
+    ],
+    "spoken": "$250mm, unchanged. EBITDA is before interest and is capital structure neutral. Moving from 2.0x to 3.0x leverage and cutting the rate by 100bps changes interest expense, but not EBITDA.",
+    "answer": "EBITDA is earnings before interest and is unaffected by capital structure. The refinancing changes debt and interest expense only, so pro forma EBITDA remains $250mm."
+  },
+  {
+    "topic": "LBO Mechanics",
+    "question": "We refinance a company with $250mm of EBITDA from 2.0x to 3.0x leverage, cut the rate on existing debt by 100bps, and price the incremental debt at 500bps. What is the net change in interest expense?",
+    "variants": [
+      "With $250mm of EBITDA, moving from 2.0x to 3.0x leverage, saving 100bps on existing debt, and paying 500bps on new debt, how does interest change?",
+      "What's the net interest impact of levering $250mm of EBITDA from 2.0x to 3.0x with a 100bps cut on existing debt and 500bps on the new debt?",
+      "Refinancing takes leverage from 2.0x to 3.0x on $250mm of EBITDA, lowers existing debt cost by 100bps, and new debt costs 500bps. Net change in interest expense?",
+      "How does interest expense change if $250mm of EBITDA is levered from 2.0x to 3.0x, existing debt reprices 100bps lower, and the new debt costs 500bps?",
+      "Net interest impact: $500mm of existing debt saves 100bps, and $250mm of new debt is added at 500bps. What's the change?",
+      "If we add 1.0x of leverage at 500bps on $250mm of EBITDA and cut the rate on the existing 2.0x by 100bps, does interest go up or down and by how much?"
+    ],
+    "spoken": "An increase of $7.5mm. Existing debt is 2.0x times $250mm, or $500mm, and a 100bps cut saves $5mm. Moving to 3.0x adds 1.0x, or $250mm, of new debt at 500bps, which costs $12.5mm. $12.5mm less $5mm is a net increase of $7.5mm.",
+    "answer": "Existing debt = 2.0x x $250mm = $500mm; savings = 100bps x $500mm = $5mm. Incremental debt = (3.0x - 2.0x) x $250mm = $250mm; new interest = 500bps x $250mm = $12.5mm. Net change = +$12.5mm - $5mm = +$7.5mm."
+  },
+  {
+    "topic": "Paper LBOs",
+    "question": "You buy Company ABC, which has $10mm of EBITDA with no growth, at 5.0x EBITDA with 3.0x net leverage. Net debt is 50% paid down by exit, and management receives options worth 20% of the equity. What exit multiple gets you a 3.0x MoM?",
+    "variants": [
+      "Company ABC has flat $10mm EBITDA, is bought at 5.0x with 3.0x net debt, pays down 50% of net debt, and management gets 20% of equity through options. What exit multiple gives a 3.0x MoM?",
+      "What exit multiple is needed for 3.0x MoM if you buy $10mm of flat EBITDA at 5.0x with 3.0x leverage, repay 50% of net debt, and grant management 20% of the equity?",
+      "Paper LBO: $10mm EBITDA, no growth, 5.0x entry, 3.0x net leverage, 50% of net debt repaid, management options for 20% of equity. Solve for the exit multiple that yields 3.0x MoM.",
+      "ABC paper LBO: flat $10mm EBITDA, 5.0x entry, 3.0x net debt, half of net debt repaid, 20% of equity to management options. What exit multiple yields 3.0x?",
+      "What exit multiple do you need for a 3.0x return on a 5.0x purchase of a $10mm EBITDA business with 3.0x net leverage, 50% net debt paydown and a 20% management option pool?",
+      "If EBITDA stays at $10mm, net debt falls from 3.0x to 1.5x, and management options take 20% of equity, what exit multiple gives the sponsor 3.0x on a 5.0x entry?"
+    ],
+    "spoken": "9.0x. Entry enterprise value is 5.0x times $10mm, or $50mm, with $30mm of net debt at 3.0x, so our equity is $20mm. A 3.0x MoM means we need $60mm. Since management's options take 20%, total equity must be $60mm divided by 80%, or $75mm. Net debt is 50% paid down to $15mm, so exit enterprise value is $90mm. On flat $10mm EBITDA, that's 9.0x.",
+    "answer": "Entry: TEV = 5.0x x $10mm = $50mm; net debt = 3.0x x $10mm = $30mm; sponsor equity = $20mm (management options require no investment). Required sponsor proceeds = 3.0x x $20mm = $60mm. Total equity = $60mm / (1 - 20%) = $75mm. Ending net debt = 50% x $30mm = $15mm. Exit TEV = $75mm + $15mm = $90mm. Exit multiple = $90mm / $10mm = 9.0x. Assumes the options take 20% of exit equity value with no strike proceeds, and ignores fees."
+  },
+  {
+    "topic": "Paper LBOs",
+    "question": "You buy Company DEF at the end of 2019. Revenue is $200mm in 2020 and grows by $25mm a year. EBITDA margin is 20%, D&A is 10% of revenue, capex is $10mm a year, there is no change in net working capital, and the tax rate is 50%. Initial leverage is 5.0x forward EBITDA at 5% interest, and cash pays down debt only at exit. Entry and exit are at 10.0x forward EBITDA, and you sell at the end of 3 years. What are the MoM and IRR?",
+    "variants": [
+      "Paper LBO on Company DEF: $200mm of 2020 revenue growing $25mm a year, 20% EBITDA margin, D&A at 10% of revenue, $10mm capex, 50% tax, 5.0x forward leverage at 5%, debt repaid only at exit, 10.0x forward entry and exit, 3-year hold. What are MoM and IRR?",
+      "Company DEF has 2020 revenue of $200mm rising by $25mm annually at a 20% margin, D&A of 10% of revenue, $10mm of capex, a 50% tax rate, 5.0x forward debt at 5%, and cash applied to debt only at exit. Buying and selling at 10.0x forward EBITDA after 3 years, what's the MoM and IRR?",
+      "Walk through DEF: $200mm revenue in 2020 plus $25mm a year, 20% EBITDA margin, 10% D&A, $10mm capex, no working capital change, 50% taxes, 5.0x forward leverage at 5%, debt paid only at exit, 10.0x forward multiples, exit after 3 years. Returns?",
+      "Company DEF paper LBO: 2020 revenue $200mm growing by $25mm a year, 20% EBITDA margin, D&A 10% of revenue, $10mm capex, 50% tax, 5.0x forward leverage at 5% with cash held until exit, 10.0x forward in and out, 3-year hold. Solve for MoM and IRR.",
+      "Buy DEF at end of 2019 at 10.0x forward EBITDA with 5.0x forward debt at 5%, revenue $200mm in 2020 plus $25mm a year, 20% margin, 10% D&A, $10mm capex, no working capital change, 50% taxes, sell after 3 years at 10.0x forward. What are the returns?"
+    ],
+    "spoken": "About 2.0x and roughly a 27% IRR. Entry EBITDA is 20% of $200mm, or $40mm, so the price at 10.0x is $400mm, funded with $200mm of debt and $200mm of equity. Interest stays at $10mm a year since debt is only repaid at exit. After D&A, 50% taxes and $10mm of capex, cash flow is $15mm, about $19mm and $22.5mm, or about $56mm in total, so net debt ends near $144mm. I'd exit at 10.0x on 2023 EBITDA of $55mm, or $550mm, leaving about $406mm of equity. That's 2.0x over 3 years, about 27%.",
+    "answer": "Entry: 2020E EBITDA = 20% x $200mm = $40mm; TEV = 10.0x x $40mm = $400mm; debt = 5.0x x $40mm = $200mm; equity = $200mm. Interest is fixed at 5% x $200mm = $10mm because debt is repaid only at exit (cash accumulates; no interest income assumed). 2020: EBITDA $40mm - D&A $20mm - interest $10mm = EBT $10mm; taxes $5mm; NI $5mm; cash flow = NI + D&A - capex = $5mm + $20mm - $10mm = $15mm. 2021: EBITDA $45mm, D&A $22.5mm, EBT $12.5mm, NI $6.25mm, cash flow $18.75mm. 2022: EBITDA $50mm, D&A $25mm, EBT $15mm, NI $7.5mm, cash flow $22.5mm. Cumulative = $56.25mm; ending net debt = $200mm - $56.25mm = $143.75mm. Exit at end of 2022 on forward 2023E EBITDA = 20% x $275mm = $55mm; TEV = $550mm; equity = $550mm - $143.75mm = $406.25mm. MoM = $406.25mm / $200mm = about 2.03x; IRR = 2.03^(1/3) - 1 = about 26.6% (a 2.0x over 3 years is roughly 26%). Ignores transaction fees."
+  },
+  {
+    "topic": "Paper LBOs",
+    "question": "You buy Company GHI at the end of 2019. Revenue is $100mm in 2020 and grows 10% a year. EBITDA margin is 20% in 2020 and 2021 and rises by 500 basis points every 2 years. D&A is 10% of revenue, capex is 5% of revenue, net working capital uses $5mm a year, and the tax rate is 50%. Initial leverage is 5.0x forward EBITDA at 10% interest. All cash flow repays debt at each year end, with interest charged on the beginning balance. Entry and exit are at 10.0x forward EBITDA, and you sell after 5 years. What are the MoM and IRR?",
+    "variants": [
+      "Paper LBO on Company GHI: $100mm of 2020 revenue growing 10% a year, margin starting at 20% and rising 500 basis points every 2 years, D&A 10% and capex 5% of revenue, $5mm working capital use, 50% tax, 5.0x forward leverage at 10% with an annual cash sweep, 10.0x forward entry and exit, 5-year hold. What are MoM and IRR?",
+      "Company GHI has $100mm of revenue in 2020 growing 10% annually, a 20% EBITDA margin that steps up 500 basis points every 2 years, D&A at 10% and capex at 5% of revenue, a $5mm annual working capital outflow, 50% taxes, and 5.0x forward debt at 10% swept annually on the beginning balance. At 10.0x forward EBITDA in and out after 5 years, what's the MoM and IRR?",
+      "Solve GHI: $100mm revenue in 2020, 10% growth, 20% margin plus 500 basis points every 2 years, 10% D&A, 5% capex, $5mm NWC use, 50% tax, 5.0x leverage at 10%, debt paid down each year end, 10.0x forward multiples, sell after 5 years.",
+      "GHI paper LBO with an annual cash sweep: $100mm 2020 revenue growing 10%, 20% margin rising 500 basis points every 2 years, D&A 10% and capex 5% of revenue, $5mm NWC use, 50% taxes, 5.0x forward debt at 10% on the beginning balance, 10.0x forward entry and exit after 5 years. MoM and IRR?",
+      "Buy GHI at end of 2019 at 10.0x forward EBITDA with 5.0x forward debt at 10%, sweep all cash to debt each year end, revenue $100mm in 2020 up 10% a year, margin 20% stepping up 500 basis points every two years, 10% D&A, 5% capex, $5mm NWC, 50% tax. Sell after 5 years. Returns?"
+    ],
+    "spoken": "About 4.1x and roughly a 33% IRR. Entry EBITDA is $20mm, so the price at 10.0x is $200mm, half debt and half equity. Margins step from 20% to 25% to 30%. After D&A, interest on the beginning balance, 50% taxes, capex and the $5mm working capital use, the sweep repays about $26mm over 5 years, taking debt to about $74mm. I'd exit at 10.0x on 2025 EBITDA of about $48mm, a 30% margin on $161mm of revenue, for about $483mm. That leaves about $409mm of equity, about 4.1x over five years, or roughly 33%.",
+    "answer": "Entry: 2020E EBITDA = 20% x $100mm = $20mm; TEV = $200mm; debt = 5.0x x $20mm = $100mm; equity = $100mm. Revenue: $100.0mm, $110.0mm, $121.0mm, $133.1mm, $146.4mm, $161.1mm for 2020-2025. Margins: 20%, 20%, 25%, 25%, 30%, 30%. Annual cash flow = (EBITDA - D&A - 10% x beginning debt) x 50% + D&A - capex - $5mm. 2020: EBT $0, cash flow $0. 2021: EBT $1.0mm, cash flow $1.0mm. 2022: EBT $8.25mm, cash flow about $5.2mm. 2023: EBT about $10.6mm, cash flow about $6.9mm. 2024: EBT about $20.6mm, cash flow about $12.6mm. Cumulative about $25.7mm; debt path $100mm, $100mm, $99mm, $93.8mm, $86.9mm, ending about $74.3mm. Exit at end of 2024 on forward 2025E EBITDA = 30% x $161.1mm = about $48.3mm; TEV = about $483mm; equity = $483mm - $74mm = about $409mm. MoM = about 4.1x; IRR = 4.09^(1/5) - 1 = about 32.5%."
+  },
+  {
+    "topic": "Paper LBOs",
+    "question": "You buy Company JKL at the end of 2019. Revenue is $100mm in 2020 and grows by $20mm a year at a 20% EBITDA margin. D&A is 10% of revenue, there is no change in net working capital, and the tax rate is 50%. You buy and sell at 10.0x forward EBITDA with 5.0x forward EBITDA of leverage at 10% interest, and debt is paid down only at exit. If you sell at the end of 4 years, how much can you spend cumulatively on capex and still earn a 3.0x MoM?",
+    "variants": [
+      "Company JKL: $100mm of 2020 revenue growing $20mm a year, 20% EBITDA margin, D&A 10% of revenue, 50% tax, 10.0x forward entry and exit, 5.0x leverage at 10%, debt repaid only at exit, 4-year hold. What's the maximum cumulative capex for a 3.0x MoM?",
+      "How much total capex can JKL spend over 4 years and still return 3.0x, given $100mm of revenue in 2020 rising $20mm a year, a 20% margin, 10% D&A, 50% taxes, 10.0x forward multiples, and 5.0x debt at 10% paid down only at exit?",
+      "Back-solve the capex cushion for a 3.0x MoM: JKL revenue of $100mm in 2020 plus $20mm a year, 20% EBITDA margin, D&A at 10% of revenue, 50% tax rate, 5.0x leverage at 10%, 10.0x in and out, exit after 4 years.",
+      "JKL paper LBO: what's the maximum cumulative 4-year capex that still delivers a 3.0x MoM, with $100mm 2020 revenue growing $20mm a year, a 20% EBITDA margin, D&A at 10% of revenue, 50% taxes, no NWC change, 10.0x forward entry and exit, and 5.0x forward debt at 10% repaid only at exit?",
+      "Buy JKL at end of 2019 at 10.0x forward EBITDA with 5.0x forward debt at 10% repaid only at exit. Revenue is $100mm in 2020 plus $20mm a year at a 20% margin, D&A is 10% of revenue, no NWC change, 50% tax. Selling after 4 years at 10.0x forward, how much total capex can you afford and still make 3.0x?"
+    ],
+    "spoken": "$18mm. Entry EBITDA is 20% of $100mm, or $20mm, so enterprise value at 10.0x is $200mm, with $100mm of debt at 5.0x and $100mm of equity. A 3.0x MoM needs $300mm of exit equity. Exit is 10.0x on 2024 EBITDA of $36mm, or $360mm, so net debt can be at most $60mm. Before capex, after 50% taxes and flat $10mm interest at 10%, cumulative cash flow is about $58mm, which takes net debt to $42mm. The $18mm gap between $42mm and $60mm is the capex cushion.",
+    "answer": "Entry: 2020E EBITDA = 20% x $100mm = $20mm; TEV = $200mm; debt = $100mm; equity = $100mm. Required exit equity = 3.0x x $100mm = $300mm. Exit: 2024E revenue $180mm, EBITDA $36mm, TEV = $360mm, so maximum ending net debt = $360mm - $300mm = $60mm. Pre-capex cash flow (interest fixed at $10mm): about $10mm, $13mm, $16mm, $19mm, cumulative about $58mm; ending net debt before capex = $100mm - $58mm = $42mm. Capex cushion = $60mm - $42mm = $18mm."
+  },
+  {
+    "topic": "Paper LBOs",
+    "question": "Your firm and a second firm split the common equity of Company MNO 50% each at the end of 2019, and management then receives options worth 10% of common equity value. A third firm invests $100mm of preferred stock with a 10% annual PIK that is tax deductible. EBITDA is $200mm in 2020 and grows by $20mm a year. D&A is $20mm, capex is $10mm, and the change in net working capital is $10mm each year. Bank debt is 5.0x EBITDA at 10% interest, the tax rate is 50%, cash repays debt only at exit, and the company is bought and sold at 10.0x EBITDA. If you sell after 5 years, what are your MoM and IRR?",
+    "variants": [
+      "Company MNO: two firms split common 50% each, management gets 10% of common through options, a third firm holds $100mm of 10% PIK preferred, EBITDA of $200mm growing $20mm a year, $20mm D&A, $10mm capex, $10mm NWC, 5.0x bank debt at 10%, 50% tax, 10.0x in and out, 5-year hold. What are your MoM and IRR?",
+      "Solve MNO returns for a 50% common holder: $200mm of 2020 EBITDA plus $20mm a year, $100mm preferred PIKing at 10%, 10% management options, 5.0x debt at 10% repaid only at exit, $20mm D&A, $10mm capex, $10mm working capital, 50% taxes, 10.0x entry and exit, sale after 5 years.",
+      "With 5.0x bank debt at 10%, $100mm of 10% PIK preferred, 10% management options, and a 50% split of the common, what MoM and IRR does your firm earn on MNO if EBITDA goes from $200mm up $20mm a year and you buy and sell at 10.0x after 5 years?",
+      "MNO paper LBO: you own 50% of the common alongside another firm, management gets options worth 10% of common, a third firm holds $100mm of 10% tax-deductible PIK preferred, 2020 EBITDA is $200mm growing $20mm a year, D&A $20mm, capex $10mm, NWC $10mm, 5.0x bank debt at 10% repaid only at exit, 50% tax, 10.0x in and out, 5-year hold. What's your MoM and IRR?",
+      "What are a 50% common holder's returns on MNO if the company is bought and sold at 10.0x EBITDA with 5.0x bank debt at 10%, $100mm of 10% PIK preferred that's tax deductible, 10% management options, EBITDA of $200mm growing $20mm a year, $20mm D&A, $10mm capex, $10mm NWC, 50% tax, debt repaid only at exit, and a sale after 5 years?"
+    ],
+    "spoken": "About 2.2x and roughly a 17% IRR. The price is 10.0x $200mm, or $2.0B, funded with $1.0B of bank debt, $100mm of preferred and $900mm of common, so our half is $450mm. After interest, the deductible PIK, 50% taxes, capex and working capital, cash flow is about $331mm over five years, so debt ends near $669mm. The preferred compounds to about $161mm. Exit at 10.0x $300mm is $3.0B, leaving about $2.17B of common. After management's 10%, our half is about $976mm, roughly 2.2x.",
+    "answer": "Entry: TEV = 10.0x x $200mm = $2,000mm; bank debt = 5.0x x $200mm = $1,000mm; equity = $1,000mm = $100mm preferred + $900mm common; our 50% = $450mm. Preferred accrues at 10% compounding: $110mm, $121mm, $133.1mm, $146.4mm, $161.1mm. Annual cash flow = (EBITDA - D&A $20mm - bank interest $100mm - PIK) x 50% + PIK + D&A - capex $10mm - NWC $10mm, where interest stays at $100mm because debt is repaid only at exit and the PIK is a noncash, tax-deductible charge: $45.0mm, $55.5mm, $66.1mm, $76.7mm, $87.3mm; cumulative about $330.5mm. Ending net debt = $1,000mm - $330.5mm = about $669.5mm. Exit: forward EBITDA $300mm x 10.0x = $3,000mm; total equity = about $2,330.5mm; less preferred $161.1mm = about $2,169.5mm of common; less management's 10% (about $217mm) = about $1,952.5mm; our 50% = about $976mm. MoM = $976mm / $450mm = about 2.17x; IRR = 2.17^(1/5) - 1 = about 16.8%. Assumes management's options are worth 10% of exit common value with no strike proceeds and ignores fees."
+  },
+  {
+    "topic": "Valuation and Enterprise Value",
+    "question": "What are the main factors that lead to higher valuation multiples?",
+    "variants": [
+      "What drives a company's valuation multiple?",
+      "Why do some companies trade at higher multiples than others?",
+      "Which business characteristics earn premium multiples?",
+      "What makes one company trade at a premium multiple to another?",
+      "Why do high-growth companies trade at higher EV/EBITDA multiples?",
+      "What fundamentally drives valuation multiples?",
+      "What justifies a higher multiple?"
+    ],
+    "spoken": "Growth, returns on capital, and risk. A company that can grow and reinvest at high returns will produce more cash flow in the future, so buyers pay more per dollar of today's earnings. Lower risk, like recurring revenue or a strong market position, lowers the discount rate and pushes the multiple up too. Since multiples look forward, expectations matter, which is why some unprofitable tech or biotech companies trade at very high revenue multiples.",
+    "answer": "Core drivers: (1) growth: faster expected growth means more future cash flow per dollar of current earnings; (2) return on capital: companies that reinvest at high returns create more value from each dollar of growth (growth without returns above the cost of capital does not justify a premium); (3) risk: recurring revenue, a defensible position, low cyclicality and a strong balance sheet lower the discount rate and raise the multiple. Because multiples are forward-looking, expectations drive them, so unprofitable early-stage tech or biotech companies can trade at very high revenue multiples. Market factors such as interest rates, scarcity value and control premiums in M&A also matter."
+  },
+  {
+    "topic": "Valuation and Enterprise Value",
+    "question": "Why might two companies with the same business model and the same EV/EBITDA multiple have different P/E multiples?",
+    "variants": [
+      "If two companies have identical EV/EBITDA multiples and business models, why could their P/E multiples differ?",
+      "How can two similar businesses trade at the same EV/EBITDA but different P/E?",
+      "What explains different P/E ratios for companies with matching EV/EBITDA multiples?",
+      "Same EV/EBITDA, different P/E: why?",
+      "Why can P/E multiples differ between companies with identical enterprise value multiples?",
+      "If two peers trade at the same EV/EBITDA, what could make one's P/E much higher?"
+    ],
+    "spoken": "Because the two multiples use different numerators and denominators. Enterprise value is market cap plus debt and minority interest less cash, so different net debt positions change the bridge to market cap. Net income is after interest, taxes, and D&A, so differences there change P/E. Interest can differ from debt levels or credit quality. Taxes can differ from geography, NOLs, or deferred tax items. D&A can differ from accounting policy or the asset base.",
+    "answer": "EV/EBITDA = enterprise value / EBITDA; P/E = market cap / net income. Differences arise from: (1) balance sheet: different net debt, minority interest, or investments change EV vs. market cap; (2) interest: different debt amounts, rates, or credit ratings; (3) taxes: different countries, NOLs, one-time items, DTAs / DTLs; (4) D&A: different depreciation schedules, accounting policies, or asset bases."
+  },
+  {
+    "topic": "Valuation and Enterprise Value",
+    "question": "Which increases a company's enterprise value more: a $1 increase in equity value or a $1 increase in EBITDA?",
+    "variants": [
+      "Does $1 more EBITDA or $1 more equity value add more to enterprise value?",
+      "Compare the enterprise value impact of a $1 rise in EBITDA versus a $1 rise in equity value.",
+      "What moves enterprise value more, $1 of EBITDA or $1 of equity value?",
+      "Is enterprise value more sensitive to a $1 change in EBITDA or a $1 change in equity value?",
+      "Why does $1 of EBITDA matter more to enterprise value than $1 of equity value?",
+      "If EBITDA rises $1 at a 12x multiple, how much does enterprise value change versus a $1 rise in equity value?"
+    ],
+    "spoken": "The $1 increase in EBITDA. Enterprise value is typically valued as a multiple of EBITDA, so $1 more EBITDA adds $1 times the multiple, while $1 more equity value adds only $1. That's why sponsors focus so heavily on growing EBITDA.",
+    "answer": "A $1 increase in equity value raises EV by $1. A $1 increase in EBITDA raises EV by $1 x the EV/EBITDA multiple (e.g., $15 at 15x). Related point: reclassifying items such as capital leases as debt can change both EV and EBITDA and therefore alter the implied multiple."
+  },
+  {
+    "topic": "Valuation and Enterprise Value",
+    "question": "In a DCF, which increases enterprise value most in isolation: a $10 decrease in capex, a $10 decrease in expenses, or a $10 increase in revenue?",
+    "variants": [
+      "Rank a $10 capex cut, a $10 expense cut, and $10 of extra revenue by their DCF value impact.",
+      "Which adds the most DCF value: $10 less capex, $10 less operating expense, or $10 more revenue?",
+      "In a discounted cash flow, what helps valuation more: a $10 capex reduction, a $10 cost reduction, or a $10 revenue increase?",
+      "Holding everything else constant, which has the biggest effect on DCF enterprise value: cutting capex by $10, cutting expenses by $10, or adding $10 of revenue?",
+      "Why is a $10 capex cut worth more in a DCF than a $10 opex cut or $10 of new revenue?"
+    ],
+    "spoken": "The $10 capex cut, then the $10 expense cut, then the $10 revenue increase. Capex is a direct cash outflow with no immediate tax effect, so cutting it adds the full $10 to free cash flow. An expense cut is taxed, so it adds $10 times one minus the tax rate. Extra revenue usually brings variable costs too, so it adds only $10 times the margin times one minus the tax rate. The caveat is that cutting capex too far hurts future growth.",
+    "answer": "Ranking: capex cut > expense cut > revenue increase.\n- Capex cut: capex is a direct cash outflow that doesn't run through the income statement, so free cash flow rises by the full $10 in that year.\n- Expense cut: pretax income rises $10, taxes rise $10 x t, so free cash flow rises $10 x (1 - t). At a 25% tax rate that's $7.50.\n- Revenue increase: unless it's a pure price increase, it brings variable costs, so free cash flow rises roughly $10 x margin x (1 - t). At a 30% margin and 25% tax that's about $2.25, and growing revenue may also tie up some working capital.\nCaveats: lower capex eventually means lower depreciation and a smaller future tax shield, so the long-run benefit is a bit less than $10, though still above the after-tax expense cut. And underinvesting in capex can impair future revenue and cash flow, which a DCF should reflect."
+  },
+  {
+    "topic": "Valuation and Enterprise Value",
+    "question": "In a DCF, when would a $10 increase in revenue be worth the same as a $10 decrease in expenses?",
+    "variants": [
+      "Under what scenario does $10 of new revenue equal a $10 cost cut in DCF value?",
+      "When is a $10 revenue gain as valuable as a $10 expense reduction?",
+      "What kind of $10 revenue increase flows through like a $10 cost saving?",
+      "In a DCF, what has to be true for $10 of extra revenue to add as much value as $10 of cost savings?",
+      "Why would a price increase be worth the same as a cost cut in a DCF?"
+    ],
+    "spoken": "When the extra revenue has no incremental cost, which in practice means a pure price increase with no lost volume. Then both the price increase and the cost cut add $10 times one minus the tax rate to free cash flow. Volume-driven revenue brings variable costs and often working capital, so it's worth less. That's why sponsors lean on pricing and cost savings more than revenue synergies like cross-selling.",
+    "answer": "A $10 expense cut raises free cash flow by $10 x (1 - t). A $10 revenue increase only matches that if it carries no incremental costs, which means a 100% incremental margin. The usual example is a pure price increase that doesn't lose any volume: no extra materials, labor, or commissions, so pretax income rises the full $10 and free cash flow rises $10 x (1 - t). Strictly, it also needs to have no working capital effect, since higher receivables on new revenue would absorb some cash.\nVolume-driven revenue brings variable costs, so it adds only $10 x incremental margin x (1 - t). That's why sponsors treat pricing, cost synergies, and capex reductions as more reliable value levers than revenue synergies such as cross-selling, which require added costs and are less certain."
+  },
+  {
+    "topic": "Valuation and Enterprise Value",
+    "question": "How would raising debt in year 3 affect a company's DCF valuation?",
+    "variants": [
+      "Does new debt in year 3 change a DCF?",
+      "What is the DCF impact of a company raising debt in the third year?",
+      "If a company borrows in year 3, how does its DCF value change?",
+      "Would a future debt raise show up in an unlevered DCF?",
+      "How does a planned year 3 borrowing affect enterprise value in a DCF?"
+    ],
+    "spoken": "Not directly. An unlevered DCF discounts free cash flow before debt payments, so borrowing doesn't change the cash flows, and the bridge to equity value uses today's net debt. The effect comes through WACC. A higher debt weighting can lower WACC because debt is cheaper and tax deductible. But if the new debt is large, the cost of debt and the levered beta both rise, which can push WACC up and value down. If the proceeds fund investment, those cash flows change too.",
+    "answer": "Unlevered free cash flow is available to all capital providers, so raising debt in year 3 doesn't change projected UFCF, and the enterprise-to-equity bridge uses current net debt, not future balances.\nThe effects are indirect, through the discount rate:\n- A higher debt weighting in the capital structure can lower WACC, since after-tax debt is cheaper than equity.\n- More leverage raises the cost of debt as credit risk increases.\n- More leverage raises levered beta and therefore the cost of equity under CAPM.\nModerate leverage usually lowers WACC slightly; heavy leverage can raise it. In practice most DCFs use a single target capital structure, so a one-off year 3 raise is reflected only if you change that target or use year-by-year WACCs.\nIf the proceeds fund capex or an acquisition, the investment and its returns do change projected cash flows, and that effect usually matters more than the financing itself."
+  },
+  {
+    "topic": "Valuation and Enterprise Value",
+    "question": "Why might a private equity firm lever a business at only 4.0x LTM EBITDA when it could secure 5.0x?",
+    "variants": [
+      "If 5.0x of debt financing is available, why use only 4.0x?",
+      "Why would a sponsor take 4.0x leverage instead of the 5.0x lenders offered?",
+      "Give reasons to lever a buyout at 4.0x LTM EBITDA rather than the available 5.0x.",
+      "Why wouldn't a PE firm max out the leverage lenders are willing to provide?",
+      "What are the reasons to under-lever an LBO relative to the debt that's available?"
+    ],
+    "spoken": "Sponsors usually want maximum leverage, but four reasons can justify 4.0x. First, the company may not support 5.0x, and lenders' incentives can push debt too high. Second, the firm may expect rates or debt markets to improve and save capacity for a later dividend recap. Third, the firm may want a larger equity check to fit its fund mandate, accepting a lower IRR for more absolute dollars. Fourth, lower leverage can help with rating agencies and investors with leverage limits.",
+    "answer": "Default is maximum supportable leverage because debt is cheaper and shrinks the equity check. Reasons to use less: (1) the company cannot safely support the debt, and banks may push higher leverage for fees or to get a deal done; (2) expectation of better rates or debt markets, preserving capacity for a future dividend recap; (3) target equity check size under the fund mandate, trading lower IRR for higher absolute dollars; (4) credit ratings and investor leverage restrictions, since better ratings lower rates."
+  },
+  {
+    "topic": "Valuation and Enterprise Value",
+    "question": "A company has $100mm of EBITDA in Year 1, growing to $120mm in Year 5, and pays down $25mm of debt each year. It was bought at 5.0x Year 1 EBITDA and sold after 5 years at 6.0x Year 5 EBITDA. How much equity value was created?",
+    "variants": [
+      "Buy $100mm of EBITDA at 5.0x, grow it to $120mm, pay down $25mm of debt a year for 5 years, and sell at 6.0x. How much equity value is created?",
+      "How much equity value comes from buying at 5.0x on $100mm of EBITDA, exiting at 6.0x on $120mm after 5 years, with $25mm of annual debt paydown?",
+      "Calculate value creation: EBITDA from $100mm to $120mm, entry 5.0x, exit 6.0x, $25mm of debt repaid each year over 5 years.",
+      "Entry at 5.0x on $100mm of EBITDA, exit at 6.0x on $120mm in Year 5, and $25mm of debt paid down annually. Break the equity value created into its drivers.",
+      "What's the total equity value creation, and how much comes from EBITDA growth, multiple expansion, and deleveraging, if a $100mm EBITDA company bought at 5.0x is sold at 6.0x on $120mm after 5 years with $25mm of yearly debt paydown?"
+    ],
+    "spoken": "$345mm. Entry enterprise value is 5.0x times $100mm, or $500mm, and exit is 6.0x times $120mm, or $720mm, an increase of $220mm. Debt paydown is $25mm times 5 years, or $125mm. $220mm plus $125mm is $345mm. By driver, EBITDA growth of $20mm at 5.0x is $100mm, multiple expansion of 1.0x on $120mm is $120mm, and debt paydown is $125mm.",
+    "answer": "Assumes net debt falls only by the stated paydown and there are no fees or other distributions.\nMethod 1: entry TEV = 5.0x x $100mm = $500mm; exit TEV = 6.0x x $120mm = $720mm; increase in TEV = $220mm. Debt paydown = 5 x $25mm = $125mm. Equity value created = $220mm + $125mm = $345mm.\nMethod 2 (return drivers): EBITDA growth ($120mm - $100mm) x 5.0x entry multiple = $100mm; multiple expansion (6.0x - 5.0x) x $120mm exit EBITDA = $120mm; debt paydown $125mm. Total = $345mm."
+  },
+  {
+    "topic": "Valuation and Enterprise Value",
+    "question": "A company has $100mm of net income and a 15.0x P/E. It plans to raise $200mm of debt to pay a one-time special dividend. What happens to enterprise value, and what are the key considerations?",
+    "variants": [
+      "If a company with $100mm of net income at 15.0x P/E borrows $200mm for a special dividend, how does enterprise value change?",
+      "What's the enterprise value impact of a $200mm debt-funded dividend at a company earning $100mm with a 15.0x P/E?",
+      "A firm with $100mm of net income and a 15.0x multiple raises $200mm of debt to pay a dividend. Effect on enterprise value, and what would you weigh?",
+      "Does a debt-financed special dividend change enterprise value? Use $100mm of net income, a 15.0x P/E, and $200mm of new debt.",
+      "How do equity value and enterprise value move when a company earning $100mm at a 15.0x P/E borrows $200mm and pays it all out as a dividend?"
+    ],
+    "spoken": "Enterprise value doesn't change. Debt goes up $200mm and, once the dividend is paid, equity value falls by about $200mm, from roughly $1.5 billion to $1.3 billion, so they offset. The key question is whether the business can carry the debt. With $100mm of net income, it could repay it in about two years if earnings convert to cash, which looks manageable. I'd also check leverage against peers and the payout ratio. For a sponsor, a sensible dividend recap raises IRR because cash comes back earlier, but slightly lowers MoM because of the added interest.",
+    "answer": "Raising the debt adds $200mm of debt and $200mm of cash, so enterprise value is unchanged. Paying the dividend removes the cash and reduces equity value by about $200mm: from 15.0x x $100mm = $1,500mm to about $1,300mm. Debt up $200mm and equity down $200mm net to no change in enterprise value. (Ignoring second-order effects such as the value of the interest tax shield or higher distress risk.)\nThe P/E matters only to size the starting equity value; it doesn't change the answer.\nConsiderations:\n- Debt capacity: $100mm of net income implies the $200mm could be repaid in roughly two years if earnings convert to cash, so the added risk looks manageable. Net income will also fall a bit because of the after-tax interest.\n- Leverage, dividend yields, and payout ratios versus peers, and covenant and rating implications.\n- Signaling and the company's history of returning capital.\nFor a sponsor: a dividend recap that doesn't over-lever the business raises IRR because cash comes back earlier, but slightly lowers MoM because the company pays more total interest."
+  },
+  {
+    "topic": "Valuation and Enterprise Value",
+    "question": "A fast-growing software company with no cash flow has an EV of $500mm and LTM revenue of $20mm, and revenue grows 50% a year for the next 3 years. What are the approximate EV/Revenue multiples for the next 2 years?",
+    "variants": [
+      "With a $500mm EV, $20mm of LTM revenue, and 50% annual growth, what's EV/Revenue for the next two years?",
+      "A software company worth $500mm has $20mm of LTM revenue growing 50% a year. Estimate NTM and year 2 EV/Revenue.",
+      "What are forward EV/Revenue multiples for a $500mm EV business with $20mm of trailing revenue growing 50% annually?",
+      "An unprofitable software company trades at $500mm of enterprise value on $20mm of LTM revenue. If revenue grows 50% a year, what are the one-year and two-year forward revenue multiples?",
+      "How does a 25x LTM revenue multiple compress on forward revenue if a $500mm EV company with $20mm of LTM revenue grows 50% a year?"
+    ],
+    "spoken": "About 16.7x on next-twelve-month revenue and about 11.1x on year 2 revenue, versus 25.0x on LTM. LTM revenue of $20mm grows 50% to $30mm, then 50% again to $45mm. $500mm divided by $20mm is 25.0x, by $30mm is about 16.7x, and by $45mm is about 11.1x.",
+    "answer": "Revenue: LTM $20mm; NTM = $20mm x 1.5 = $30mm; Year 2 = $30mm x 1.5 = $45mm. EV/Revenue: LTM $500mm / $20mm = 25.0x; NTM $500mm / $30mm = about 16.7x; Year 2 $500mm / $45mm = about 11.1x."
+  },
+  {
+    "topic": "Valuation and Enterprise Value",
+    "question": "We're a minority investor in a public company that wants to acquire a private company with an EV of $100mm. Our company has a $50mm revolver that is 50% drawn, $25mm of excess cash, and a $10 share price. How many shares must it issue to complete the deal?",
+    "variants": [
+      "To buy a $100mm EV target with a $50mm revolver that's 50% drawn, $25mm of excess cash, and a $10 stock price, how many shares need to be issued?",
+      "An add-on costs $100mm. The acquirer has a 50% drawn $50mm revolver, $25mm of excess cash, and shares at $10. How many new shares fund the gap?",
+      "How many shares at $10 must a company issue to fund a $100mm EV acquisition if it has $25mm of excess cash and a $50mm revolver that is 50% drawn?",
+      "A public company wants to buy a private target for $100mm of enterprise value. It can use its remaining revolver capacity on a $50mm facility that's half drawn plus $25mm of excess cash. At a $10 share price, how much stock does it issue?",
+      "Our portfolio company has $25mm of excess cash, a $50mm revolver with $25mm drawn, and a $10 share price. How many shares does it need to issue to buy a company for $100mm?"
+    ],
+    "spoken": "5mm shares. The use is the target's $100mm EV. The $50mm revolver is 50% drawn, so $25mm of capacity remains. Add $25mm of excess cash, and debt plus cash cover $50mm. Equity must fund the remaining $50mm, and at a $10 share price that's 5mm shares.",
+    "answer": "Assumes the target is bought cash-free, debt-free so the price equals its $100mm EV, and ignores fees.\nUses: $100mm.\nSources: undrawn revolver = $50mm x (1 - 50%) = $25mm; excess cash = $25mm; equity = $100mm - $25mm - $25mm = $50mm.\nShares issued = $50mm / $10 = 5mm shares.\nBeing a minority investor doesn't change the math, though we'd care about the dilution and about the company drawing its revolver fully, which leaves no liquidity cushion."
+  },
+  {
+    "topic": "Financial Analysis",
+    "question": "Walk me through a three-statement model and how it flows into an LBO.",
+    "variants": [
+      "How do the three financial statements connect in an LBO?",
+      "Explain a three-statement model and its role in a buyout model.",
+      "How does a three-statement model feed an LBO?",
+      "How do the income statement, balance sheet, and cash flow statement tie into the debt schedule and returns in an LBO?",
+      "Walk me through building an integrated three-statement LBO model."
+    ],
+    "spoken": "I'd start with the income statement, from revenue down to net income, including interest from the debt schedule. The cash flow statement starts with net income, adds back D&A and other noncash items, then subtracts working capital investment and capex. That's the cash available to pay down debt. The balance sheet ties it together and has to balance. In the LBO, transaction adjustments set the opening balance sheet with new debt, sponsor equity and goodwill. Free cash flow drives the debt schedule, which feeds interest back to the income statement. At exit, I'd subtract ending net debt from exit value.",
+    "answer": "A three-statement LBO works like this:\n- Income statement: revenue, COGS and operating expenses to EBITDA, less D&A to EBIT, less interest expense (pulled from the debt schedule) to pretax income, less taxes to net income.\n- Cash flow statement: net income plus D&A and other noncash charges (including amortization of financing fees and any PIK interest), less increases in net working capital, less capex and capitalized software. That gives free cash flow available for debt repayment.\n- Balance sheet: cash, working capital, PP&E, goodwill and intangibles, debt, and equity. Changes are driven by the other two statements and it must balance every period.\nHow it flows into the LBO: the sources and uses and transaction adjustments create the pro forma opening balance sheet (new debt tranches, sponsor equity, old equity eliminated, goodwill and asset write-ups, capitalized financing fees). Each year, free cash flow funds mandatory and then optional debt repayment in the debt schedule. Lower debt means lower interest, which flows back into net income, creating a circular reference usually handled with average balances or a circularity switch. At exit, exit multiple times EBITDA less net debt gives equity proceeds, which with the initial equity check give MoM and IRR.\nThe core purpose is getting to cash flow, since that drives deleveraging and returns. A simple paper LBO can skip the full balance sheet and work from annual free cash flow."
+  },
+  {
+    "topic": "Financial Analysis",
+    "question": "What is the difference between fixed and variable costs?",
+    "variants": [
+      "Define fixed versus variable costs.",
+      "How do fixed costs differ from variable costs?",
+      "Explain fixed and variable costs with examples.",
+      "What's a variable cost, and what's a fixed cost?",
+      "Give me examples of costs that scale with volume and costs that don't."
+    ],
+    "spoken": "Variable costs change with output, while fixed costs stay the same regardless of volume, even at zero production. Variable costs include raw materials, labor hours, and commissions, so more cars mean more steel and more labor. Fixed costs include rent and insurance. Per-unit variable cost stays constant, but per-unit fixed cost falls as production rises.",
+    "answer": "Variable costs change with output: raw materials, hourly production labor, shipping, sales commissions. Fixed costs stay the same regardless of volume within a relevant range, even at zero production: rent, insurance, salaried overhead, most software licenses. Per-unit variable cost is roughly constant, while per-unit fixed cost falls as volume rises, which is the source of scale benefits. Many costs are semi-variable or step-fixed, like a plant that needs a new shift or a second facility once volume passes a threshold."
+  },
+  {
+    "topic": "Financial Analysis",
+    "question": "What is operating leverage, and is it better for a business to have more or less?",
+    "variants": [
+      "Explain operating leverage and whether high operating leverage is good.",
+      "What does high operating leverage mean for a company's risk and profits?",
+      "Is a business with high fixed costs better or worse to own?",
+      "Would you rather buy a company with high or low operating leverage?",
+      "How does operating leverage interact with financial leverage in an LBO?"
+    ],
+    "spoken": "Operating leverage is how much of a company's cost base is fixed versus variable. High operating leverage means heavy upfront investment but a low cost to serve each new customer, like telecom or cable. It amplifies outcomes. When volume grows, profits rise much faster than revenue, but when volume falls, the fixed costs stay and margins collapse. So it's good only when volume is predictable. In an LBO, I'd want high operating leverage only with stable, recurring demand, because it stacks risk on top of the debt.",
+    "answer": "Operating leverage is the proportion of fixed to variable costs. A common measure is the degree of operating leverage: percentage change in EBIT divided by percentage change in revenue.\nHigh operating leverage (e.g., telecom, cable, software, manufacturing with heavy plants): large upfront investment, low incremental cost, high incremental margins. Like financial leverage, it amplifies outcomes: strong volume produces outsized profit growth, weak volume leaves the company carrying fixed costs it can't cut quickly.\nLow operating leverage: lower incremental margins but more stable profits and easier downside protection.\nNeither is good or bad on its own. The best combination is high operating leverage with predictable, recurring volume. For a leveraged buyout, high operating leverage plus cyclical demand is dangerous because operating and financial leverage compound each other."
+  },
+  {
+    "topic": "Financial Analysis",
+    "question": "What strategies can a company use to change its operating leverage?",
+    "variants": [
+      "How can a company make its cost structure more fixed or more variable?",
+      "What levers change a company's operating leverage?",
+      "How would you raise or lower operating leverage?",
+      "If a company wants more flexible costs, what can it do?",
+      "Give examples of decisions that shift costs between fixed and variable."
+    ],
+    "spoken": "The main levers are outsourcing and automation. Outsourcing a function, like using a third-party call center instead of running your own, turns fixed costs into variable costs and lowers operating leverage. Automating with software or machinery that replaces labor turns variable costs into fixed costs and raises operating leverage. Other levers include using contractors or commission-based pay instead of salaries, and usage-based pricing from suppliers.",
+    "answer": "Lower operating leverage (more variable): outsource functions such as customer service, manufacturing, or logistics; use contractors, temps, or commission-heavy pay instead of salaried staff; negotiate usage-based or volume-based supplier contracts; use third-party capacity instead of owning plants.\nRaise operating leverage (more fixed): automate with software or machinery that replaces hourly labor; insource and own capacity; build proprietary infrastructure.\nThe tradeoff: more variable costs protect margins in a downturn, while more fixed costs raise incremental margins when volume grows."
+  },
+  {
+    "topic": "Financial Analysis",
+    "question": "What is the difference between the book value and face value of debt, and which do you use in a takeout?",
+    "variants": [
+      "What is the difference between book value and face value for a debt instrument, and which matters in a takeout?",
+      "When refinancing debt in an LBO, do you use book value or face value?",
+      "Which debt value goes into Sources and Uses: balance sheet book value or face value?",
+      "If you're refinancing a target's existing debt, what amount do you put in the uses of funds?",
+      "Why might the debt on the balance sheet not equal what you have to repay in a buyout?"
+    ],
+    "spoken": "I'd use face value, plus any call premium or make-whole and accrued interest, because that's what actually has to be repaid at close. Book value on the balance sheet is usually net of unamortized discount and debt issuance costs, so it's often a bit below the payoff amount. I'd pull the principal from the debt footnote and the credit agreements rather than the balance sheet line.",
+    "answer": "Face value is the principal the borrower owes and must repay. Book value is the carrying amount on the balance sheet, which under GAAP is typically net of unamortized original issue discount and debt issuance costs (and can reflect premiums or fair value adjustments from prior acquisitions), so it often differs from the payoff amount.\nIn a takeout, the uses of funds should show the cash needed to retire the debt: face value, plus any prepayment or call premium, make-whole, or breakage costs, plus accrued interest. The best sources are the debt footnote, the credit agreement, and the indentures, rather than the balance sheet line.\nFor a valuation bridge, market value is theoretically right for distressed or trading debt, but for a refinancing the contractual payoff is what matters."
+  },
+  {
+    "topic": "Financial Analysis",
+    "question": "If a company's revenue grows by $10, does EBITDA grow by more, less, or the same amount?",
+    "variants": [
+      "Will $10 of extra revenue add more or less than $10 to EBITDA?",
+      "If revenue rises $10, how much does EBITDA rise?",
+      "Does a $10 revenue increase translate one for one into EBITDA?",
+      "What's the flow-through to EBITDA from $10 of incremental revenue?",
+      "Can EBITDA ever grow by more than the increase in revenue?"
+    ],
+    "spoken": "Usually less than $10. More revenue generally brings variable costs, so flow-through to EBITDA is below 100%. The only case where EBITDA grows the full $10 is a pure price increase. EBITDA can't grow by more than $10 unless costs also fall.",
+    "answer": "Usually less than $10. Incremental revenue normally brings variable costs (materials, labor, commissions, shipping), so flow-through to EBITDA equals the incremental margin, below 100%. A pure price increase with no volume loss flows through at 100%, so EBITDA grows the full $10. EBITDA can grow by more than $10 only if costs also fall, for example through operating leverage on step-fixed costs or cost savings that happen alongside the growth."
+  },
+  {
+    "topic": "Financial Analysis",
+    "question": "A company sells 100 units at $10 each, each unit costs $5 to make, and fixed costs are $300. What is the EBITDA margin?",
+    "variants": [
+      "With 100 units sold at $10, a $5 unit cost, and $300 of fixed costs, what's the EBITDA margin?",
+      "Calculate EBITDA margin for 100 units at a $10 price, $5 variable cost per unit, and $300 fixed costs.",
+      "What is the EBITDA margin if a company sells 100 units for $10 each with $5 of unit cost and $300 of fixed cost?",
+      "Price is $10 a unit, variable cost is $5 a unit, fixed costs are $300, and volume is 100 units. What's EBITDA and the margin?",
+      "A company sells 100 widgets at $10, spends $5 a widget to make them, and has $300 of fixed overhead. What percent of revenue is EBITDA?"
+    ],
+    "spoken": "20%. Revenue is 100 units times $10, or $1,000. Variable costs are 100 times $5, or $500, and fixed costs are $300, so total costs are $800. EBITDA is $200, a 20% margin. Breakeven is $300 of fixed costs divided by $5 of profit per unit, or 60 units.",
+    "answer": "Revenue = 100 x $10 = $1,000. Variable costs = 100 x $5 = $500. Total costs = $500 + $300 = $800. EBITDA = $200; margin = 20%. Breakeven units = $300 / ($10 - $5) = 60."
+  },
+  {
+    "topic": "Financial Analysis",
+    "question": "What is the cash conversion cycle, and what kinds of businesses have a good one?",
+    "variants": [
+      "Define the cash conversion cycle and give examples of companies with a strong one.",
+      "How is the cash conversion cycle calculated and what does a low one mean?",
+      "What businesses have short or negative cash conversion cycles?",
+      "What does a negative cash conversion cycle tell you about a business?",
+      "Explain DIO, DSO, and DPO and how they combine."
+    ],
+    "spoken": "The cash conversion cycle is how many days it takes to turn cash spent on inventory back into cash from customers. It's days inventory outstanding plus days sales outstanding minus days payable outstanding. Lower is better, because less cash is tied up in working capital. The best ones belong to businesses that sell fast, collect fast and have power over suppliers, like Amazon or Costco. A negative cycle means suppliers are effectively financing the business, which frees up cash as it grows.",
+    "answer": "CCC = DIO + DSO - DPO.\n- DIO = inventory / COGS x 365: how long inventory sits before it's sold.\n- DSO = accounts receivable / revenue x 365: how long it takes to collect from customers.\n- DPO = accounts payable / COGS x 365: how long the company takes to pay suppliers, which reflects its bargaining power.\nLower is better, since less cash is tied up funding operations. Strong cycles come from fast inventory turns, cash or card sales, and supplier power: large retailers and e-commerce players like Amazon and Costco, which often run negative cycles, and businesses that collect upfront, such as subscription software or airlines with advance ticket sales. A negative CCC means the company collects from customers before it pays suppliers, so growth generates rather than consumes working capital cash. Businesses with long cycles include heavy manufacturers, distributors with slow-turning inventory, and companies selling on long terms to large customers."
+  },
+  {
+    "topic": "Financial Analysis",
+    "question": "When do deferred taxes arise, and why do asset write-ups in an acquisition create a deferred tax liability?",
+    "variants": [
+      "Why is a deferred tax liability created in an acquisition?",
+      "Under what situation is a deferred tax liability created?",
+      "Explain DTLs and DTAs and how acquisitions create DTLs.",
+      "Why do asset write-ups in a stock deal create a DTL?",
+      "Where do deferred taxes come from, and why do they show up in purchase accounting?"
+    ],
+    "spoken": "Deferred taxes arise from timing differences between book taxes under GAAP and cash taxes owed to the tax authorities. A deferred tax liability means future cash taxes will exceed book taxes, and a deferred tax asset means the reverse. In a stock acquisition, the buyer writes up assets and intangibles for book purposes, which creates extra depreciation and amortization that lowers book taxes. But the tax basis doesn't step up, so cash taxes stay higher than book taxes. That gap is recorded as a DTL equal to the write-up times the tax rate.",
+    "answer": "Deferred taxes come from temporary differences between the book (GAAP) basis and tax basis of assets and liabilities. A DTL means future cash taxes will exceed book taxes; a DTA means future cash taxes will be lower than book taxes (for example from NOLs or expenses booked before they're deductible). Accelerated tax depreciation is the classic everyday source of a DTL.\nIn an acquisition: purchase accounting writes the target's assets up to fair value, including PP&E and newly identified intangibles. In a stock purchase, the tax basis carries over unchanged, so the extra book depreciation and amortization lowers book taxes but isn't deductible for cash taxes. Cash taxes will exceed book taxes over the life of those assets, so the buyer records a DTL equal to the write-up times the tax rate, which also increases goodwill.\nIn an asset purchase or a stock deal with a 338(h)(10) or 336(e) election, the tax basis also steps up, so the write-ups are deductible and no DTL is created."
+  },
+  {
+    "topic": "Financial Analysis",
+    "question": "Why does an increase in accounts receivable affect cash flow?",
+    "variants": [
+      "How does a rise in accounts receivable hit cash flow?",
+      "Why is growth in receivables a use of cash?",
+      "What happens to cash flow when accounts receivable increases?",
+      "If a company's receivables go up by $10, what happens to operating cash flow?",
+      "Why can a growing company with rising receivables be profitable but short on cash?"
+    ],
+    "spoken": "An increase in accounts receivable is a use of cash. It increases net working capital, which reduces cash flow. If you sell a product but don't collect for a month, you still pay to make, ship, and deliver it, so you need extra cash to fund the gap until the customer pays.",
+    "answer": "Higher AR increases net working capital, which is a cash outflow on the cash flow statement. The company has delivered and paid for the product but has not received the customer's cash, so it must fund the gap."
+  },
+  {
+    "topic": "Financial Analysis",
+    "question": "During a period of rising costs, does LIFO or FIFO produce higher profits?",
+    "variants": [
+      "Which inventory method gives higher net income when costs are rising, LIFO or FIFO?",
+      "With inflation in input costs, which shows higher margins, FIFO or LIFO?",
+      "LIFO versus FIFO in a rising cost environment: which reports more profit?",
+      "When input prices are rising, does FIFO or LIFO give a lower cost of goods sold?",
+      "Which inventory accounting method shows higher reported earnings during inflation?"
+    ],
+    "spoken": "FIFO. With rising costs, FIFO expenses the oldest, cheapest inventory first, so COGS is lower and margins, net income, and the inventory balance are higher. LIFO expenses the newest, most expensive inventory first, giving higher COGS, lower net income, and lower taxes. Revenue is the same under both.",
+    "answer": "FIFO (first in, first out) expenses the oldest inventory first; LIFO (last in, first out) expenses the newest first. With rising costs:\n- FIFO puts older, cheaper inventory into COGS, so COGS is lower and gross margin, pretax income, and net income are higher. Ending inventory on the balance sheet is closer to current cost, so it's higher.\n- LIFO puts newer, more expensive inventory into COGS, so COGS is higher, reported profit is lower, ending inventory is understated versus current cost, and taxes are lower.\nRevenue is the same under both. LIFO isn't allowed under IFRS, so this mainly matters for U.S. GAAP companies."
+  },
+  {
+    "topic": "Financial Analysis",
+    "question": "During a period of rising costs, does LIFO or FIFO produce greater free cash flow?",
+    "variants": [
+      "Which inventory method generates more free cash flow when costs are rising?",
+      "Does FIFO or LIFO give higher free cash flow under rising input prices?",
+      "With rising costs, how does the choice of LIFO or FIFO affect free cash flow?",
+      "If FIFO shows higher profits during inflation, does it also produce more cash?",
+      "Why can LIFO lead to higher cash flow than FIFO when costs are going up?"
+    ],
+    "spoken": "LIFO, because of taxes. The inventory you actually buy and pay for is the same under both methods, so pretax cash flow is identical. But with rising costs, LIFO puts the newer, more expensive inventory into cost of goods sold, which lowers taxable income. In the U.S., a company using LIFO for taxes has to use it for its books too, so the lower reported profit comes with lower cash taxes. FIFO shows higher net income, but it pays more tax, so free cash flow is lower.",
+    "answer": "LIFO produces greater free cash flow in a rising cost environment, and the difference is entirely the tax savings.\n- The physical purchases and cash paid to suppliers are identical under both methods, so pretax operating cash flow is the same.\n- Under FIFO, net income is higher, but the bigger inventory balance on the cash flow statement offsets the lower COGS on a pretax basis. The leftover difference is higher taxes.\n- Under LIFO, higher COGS lowers taxable income. U.S. tax law's LIFO conformity rule requires a company using LIFO for taxes to also use it for financial reporting, so the lower book profit comes with lower cash taxes.\nExample: if LIFO COGS is $10 higher than FIFO COGS at a 25% tax rate, LIFO pretax income is $10 lower, taxes are $2.50 lower, and free cash flow is $2.50 higher.\nIf costs were stable, the two methods would give the same cash flow. If costs were falling, FIFO would give lower taxes and higher cash flow."
+  },
+  {
+    "topic": "Financial Analysis",
+    "question": "What are ways a company could inflate or manipulate its GAAP earnings?",
+    "variants": [
+      "How can a company boost reported earnings without improving the business?",
+      "What accounting levers can inflate GAAP net income?",
+      "Name ways management could manipulate GAAP earnings.",
+      "What red flags would suggest a company is managing its earnings?",
+      "In diligence, what accounting choices would you check for inflated profits?"
+    ],
+    "spoken": "There are a few common ways. A company can recognize revenue aggressively, like pulling sales forward, stuffing distribution channels or booking bill-and-hold sales. It can capitalize costs that should be expensed, such as software development or maintenance. It can extend asset useful lives to lower depreciation, or under-reserve for bad debt, warranties and inventory, or release old reserves. It can switch from LIFO to FIFO when costs are rising, raise pension return assumptions, or lean on one-time gains like asset sales.",
+    "answer": "Common ways to inflate GAAP earnings without improving the underlying business:\n- Revenue recognition: booking revenue early or before performance obligations are met, channel stuffing, bill-and-hold arrangements, aggressive estimates on multi-element contracts.\n- Capitalizing costs that should be expensed: software development, maintenance, customer acquisition costs, interest.\n- Depreciation and amortization: extending useful lives or raising salvage values.\n- Reserves: under-reserving for bad debts, returns, warranties, or inventory obsolescence, or releasing prior reserves (cookie jar accounting).\n- Inventory: switching from LIFO to FIFO during rising costs, or overproducing to absorb fixed overhead into inventory.\n- Pensions: raising the expected return on plan assets or the discount rate.\n- One-time items: asset sale gains, or reclassifying recurring costs as nonrecurring (which usually inflates adjusted rather than GAAP metrics).\nIn diligence, I'd check for net income growing faster than operating cash flow, rising DSO or inventory days, capitalized costs growing faster than revenue, and changes in accounting policies or estimates."
+  },
+  {
+    "topic": "Financial Analysis",
+    "question": "If you raise prices by 10% and units sold fall by 10%, what happens to revenue?",
+    "variants": [
+      "What happens to revenue with a 10% price increase and a 10% drop in volume?",
+      "Price goes up 10% and units go down 10%. Does revenue rise, fall, or stay flat?",
+      "How does revenue change if price rises 10% while unit sales decline 10%?",
+      "If a 10% price hike causes a 10% volume loss, is revenue higher or lower?",
+      "Do a 10% price increase and a 10% unit decline cancel out in revenue?"
+    ],
+    "spoken": "Revenue falls by about 1%. New revenue is 110% of the old price times 90% of the old units, which is 99% of the original. The price gain applies to a smaller unit base, so a 10% rise and a 10% fall don't offset.",
+    "answer": "Revenue = price x units. New revenue = 1.10 x 0.90 = 0.99 of the original, a 1% decline. The 10% price gain applies to a base that has shrunk 10%, so the two don't offset. EBITDA could still rise, though, since fewer units means lower variable costs: with a 50% variable cost ratio, EBITDA rises by 0.99 - 0.45 versus 1.00 - 0.50, or 4 points of original revenue."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "Which actions increase an investment's IRR?",
+    "variants": [
+      "What would theoretically raise IRR on a deal?",
+      "Which operating or financing changes improve IRR?",
+      "What makes IRR go up, all else equal?",
+      "What levers can a sponsor pull to increase the IRR on an investment?",
+      "Which changes would lower the IRR on an LBO?"
+    ],
+    "spoken": "IRR rises when cash flows to the investor get bigger or arrive sooner. Bigger cash flows come from EBITDA growth, margin improvement, cost synergies, new customer contracts, refinancing at a lower rate, or a higher exit multiple. Sooner cash flows come from a dividend recap or an earlier exit at the same multiple. Things like a lower exit multiple, higher taxes, or rising costs as a share of revenue reduce IRR.",
+    "answer": "IRR increases when cash flows to the equity get larger or arrive earlier.\nIncreases IRR: revenue or EBITDA growth, margin expansion, cost synergies, new contracts, lower interest costs from a refinancing, lower capex or working capital needs, more debt paydown, a higher exit multiple, a smaller equity check (more leverage, if the business supports it), a dividend recap, or an earlier exit at the same multiple of money.\nDecreases IRR: a lower exit multiple, higher taxes, higher COGS or opex as a percent of revenue, higher interest rates, delays in the exit, and fees.\nMoM responds to the size of cash flows but not their timing, so early distributions raise IRR more than MoM."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "What do you need to calculate the enterprise value of a public company?",
+    "variants": [
+      "Which inputs go into a public company's enterprise value?",
+      "How do you calculate enterprise value for a listed company?",
+      "What components make up enterprise value for a public company?",
+      "What information do you need to bridge from market cap to enterprise value?",
+      "Walk me through what you'd pull to compute a public company's enterprise value."
+    ],
+    "spoken": "I'd start with equity value: the current share price times fully diluted shares, using the treasury stock method for options and including RSUs and in-the-money convertibles. Then I'd add debt, preferred stock and noncontrolling interests, plus debt-like items such as finance leases and underfunded pensions. Finally I'd subtract cash and non-operating assets like equity investments. I'd use market values for the equity, not book values.",
+    "answer": "Enterprise value = diluted equity value + debt + preferred stock + noncontrolling interests + other debt-like items - cash and equivalents - non-operating assets.\n- Diluted equity value: current share price x fully diluted shares (basic shares plus RSUs, in-the-money options via the treasury stock method, and in-the-money convertibles).\n- Debt: all short- and long-term borrowings, including finance leases. Operating leases are added only if the multiple's metric excludes rent (for example EBITDAR).\n- Other debt-like items: underfunded pensions, and sometimes deferred revenue or contingent consideration, depending on practice.\n- Subtract: cash and equivalents, short-term investments, and non-operating assets such as equity method investments.\nFor a public company, use the market value of equity, not book equity. Sources are the latest 10-Q or 10-K for balance sheet items and share count, the proxy or equity footnote for options and RSUs, and the current stock price."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "What are reasonable ways to determine the premium for an acquisition?",
+    "variants": [
+      "How do you estimate the right takeover premium?",
+      "What methods set the acquisition premium for a public target?",
+      "How would you decide what premium to pay in an acquisition?",
+      "How do you benchmark a control premium for a public company?",
+      "What analyses tell you how much of a premium to offer for a target?"
+    ],
+    "spoken": "I'd anchor on three things. First, premiums paid in comparable precedent deals, measured against the target's unaffected share price, its 30-day average price and its 52-week high. Second, what the target is worth on its own and to us, from a DCF, trading comps and precedent multiples, plus how much of the synergies I'm willing to pay away. Third, what competing bidders could afford, including a sponsor's LBO math. Precedents set the expectation, but the synergy value sets my ceiling.",
+    "answer": "Reasonable ways to set an acquisition premium:\n- Premiums paid analysis: look at premiums in comparable precedent transactions (same sector, size, deal type, consideration), measured against the unaffected price one day, one week, and 30 days before announcement or leaks, the 30-day VWAP, and the 52-week high. Target shareholders expect a premium to where the stock has traded. Many U.S. public control deals fall roughly in the 20% to 40% range, but it varies widely by sector and market.\n- Intrinsic and relative value: DCF, trading comps, and precedent transaction multiples show what the target is worth standalone and what similar businesses sold for.\n- Synergies: the present value of synergies, net of integration costs, sets the most the buyer can pay without destroying value. The premium is effectively the share of synergies paid to the seller.\n- Competitive dynamics: what other strategic buyers or sponsors could pay (an LBO analysis shows a sponsor's likely ceiling), plus shareholder base, activist pressure, and board posture.\nThe premium should be high enough to win board and shareholder approval but below the value of the synergies."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "A company has 100 options with a $5 exercise price and a $25 share price. How many net new shares does the treasury stock method create?",
+    "variants": [
+      "Using the treasury stock method, how many net shares come from 100 options struck at $5 with the stock at $25?",
+      "With 100 options at a $5 strike and a $25 share price, what's the net share count increase under TSM?",
+      "How many net shares do 100 options exercisable at $5 add when the stock trades at $25?",
+      "Apply the treasury stock method to 100 in-the-money options with a $5 strike and a $25 stock price. What's the net dilution in shares?",
+      "If 100 options with a $5 exercise price are exercised and the proceeds buy back stock at $25, how many shares are added?"
+    ],
+    "spoken": "80 net shares. Exercising 100 options at $5 brings in $500. At a $25 share price, that buys back 20 shares. 100 new shares less 20 repurchased is 80.",
+    "answer": "Treasury stock method: assume in-the-money options are exercised and the company uses the exercise proceeds to repurchase shares at the current price.\nProceeds = 100 x $5 = $500. Shares repurchased = $500 / $25 = 20. Net new shares = 100 - 20 = 80.\nShortcut: net shares = options x (1 - strike / price) = 100 x (1 - 5/25) = 80."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "A company has 50.0 shares outstanding at a $10 share price and 5.0 options with a $5 exercise price. What are fully diluted shares outstanding under the treasury stock method?",
+    "variants": [
+      "What's FDSO with 50.0 basic shares at $10 and 5.0 options struck at $5, using TSM?",
+      "Using the treasury stock method, calculate diluted shares for 50.0 shares outstanding, a $10 price, and 5.0 options at $5.",
+      "With 50.0 shares at $10 and 5.0 options exercisable at $5, how many fully diluted shares are there?",
+      "A company has 50.0 basic shares, a $10 stock price, and 5.0 in-the-money options with a $5 strike. What's the diluted share count and diluted equity value?",
+      "How many diluted shares does a company have with 50.0 shares outstanding at $10 plus 5.0 options at a $5 exercise price?"
+    ],
+    "spoken": "52.5 shares. The 5.0 options at $5 raise $25, which buys back 2.5 shares at $10. That's 2.5 net new shares, so 50.0 plus 2.5 is 52.5.",
+    "answer": "Proceeds from exercise = 5.0 x $5 = $25. Shares repurchased at $10 = $25 / $10 = 2.5. Net new shares = 5.0 - 2.5 = 2.5. Fully diluted shares = 50.0 + 2.5 = 52.5. Diluted equity value = 52.5 x $10 = $525."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "What are the advantages of using debt versus equity to fund an acquisition?",
+    "variants": [
+      "Why use debt instead of equity in an acquisition, and vice versa?",
+      "What are the pros of debt financing and of equity financing in a deal?",
+      "Compare debt and equity as sources of acquisition funding.",
+      "Why would a buyer fund a deal with debt rather than issuing stock?",
+      "What are the tradeoffs between debt and equity financing for an acquisition?"
+    ],
+    "spoken": "Debt is usually cheaper. Interest is tax deductible, lenders only get interest and principal with no share of the upside, and it doesn't dilute existing owners. For a sponsor, more debt also shrinks the equity check, which raises returns. Equity's advantage is flexibility. There are no required cash payments or covenants, so it doesn't add bankruptcy risk. The tradeoff is a higher cost of capital and dilution of ownership and earnings per share.",
+    "answer": "Advantages of debt:\n- Lower cost: lenders take less risk, and interest is tax deductible, so the after-tax cost is lower still.\n- No dilution: lenders are entitled only to interest and principal, with no share of upside or control.\n- Smaller equity check, which magnifies returns on equity when the business performs.\nAdvantages of equity:\n- No mandatory interest or principal payments, and no covenants.\n- No added risk of default or bankruptcy, and more flexibility to invest through a downturn.\n- Works when the business can't support more debt, or when the buyer's stock is richly valued.\nDisadvantages: debt adds fixed obligations and financial risk; equity has a higher cost of capital and dilutes ownership and EPS. The right mix depends on the target's cash flow stability, existing leverage, credit ratings, and the relative cost of each."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "Of financing fees, original issue discount, intangible assets, and non-recurring M&A expenses, which cannot be amortized?",
+    "variants": [
+      "Which of these can't be amortized: financing fees, OID, intangibles, or one-time M&A expenses?",
+      "Can non-recurring M&A expenses be amortized like financing fees, OID, and intangibles?",
+      "Among financing fees, original issue discount, intangible assets, and non-recurring M&A costs, which is not amortized?",
+      "How are advisory and legal fees on an acquisition treated compared with debt financing fees?",
+      "Which deal costs are capitalized and amortized, and which are expensed immediately?"
+    ],
+    "spoken": "Non-recurring M&A expenses. Financing fees and original issue discount are capitalized and amortized over the life of the debt, usually through interest expense. Finite-lived intangible assets are amortized over their useful lives. One-time deal costs, like advisory, legal and accounting fees, are expensed as incurred, so they're never amortized.",
+    "answer": "Amortized:\n- Financing fees (debt issuance costs): capitalized and amortized over the term of the debt, typically as non-cash interest expense.\n- Original issue discount: amortized over the life of the debt as non-cash interest expense, accreting the debt to face value.\n- Finite-lived intangible assets (customer relationships, technology): amortized over their useful lives.\nNot amortized:\n- Non-recurring M&A expenses such as advisory, legal, and accounting fees are expensed as incurred under acquisition accounting, reducing equity at close in a model.\nAlso not amortized under U.S. GAAP for public companies: goodwill and indefinite-lived intangibles such as some trademarks, which are tested for impairment instead."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "What creates a use of cash in working capital, for example selling on credit, restocking inventory, or a supplier price increase?",
+    "variants": [
+      "Which actions use cash in working capital: selling on credit, restocking inventory, or suppliers raising prices?",
+      "When is a change in working capital a use of cash?",
+      "Does selling on credit, buying inventory, or a supplier price increase consume working capital cash?",
+      "What makes working capital a source versus a use of cash?",
+      "If a company sells more on credit and rebuilds inventory, what happens to its cash?"
+    ],
+    "spoken": "Anything that increases a current asset or decreases a current liability uses cash. Selling on credit raises receivables, so it uses cash. Restocking inventory raises inventory, so it also uses cash. A supplier price increase raises payables, which on its own is a source of cash, though the inventory you buy also costs more, so the net working capital effect is usually small. The bigger impact of a supplier price increase is on margins.",
+    "answer": "Rule: an increase in an operating current asset or a decrease in an operating current liability is a use of cash; the reverse is a source.\n- Selling on credit: accounts receivable rises, so cash is used until the customer pays.\n- Restocking inventory: inventory rises, a use of cash (if bought on credit, payables rise too and offset it until the bill is paid).\n- Supplier price increase: accounts payable rises, which by itself is a source of cash. But inventory purchased at the higher price is also carried at a higher cost, so the net effect depends on inventory days versus payable days and is usually modest. The main effect is higher COGS and lower margins.\n- Things like an employee raise increase expenses but don't change working capital unless accrued wages change."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "What kinds of changes increase EBITDA, and which changes don't affect it?",
+    "variants": [
+      "Which business changes raise EBITDA and which leave it unchanged?",
+      "Do tax cuts, refinancing, or capex savings change EBITDA?",
+      "What moves EBITDA and what doesn't?",
+      "Does lower interest expense or a lower tax rate increase EBITDA?",
+      "Give examples of changes that affect net income but not EBITDA."
+    ],
+    "spoken": "Only changes to operating revenue and operating costs move EBITDA. Cutting costs, like a headcount reduction, or raising prices on a product with inelastic demand both increase it, while higher unit costs reduce it. Because EBITDA is before interest, taxes, depreciation and amortization, a lower tax rate, a cheaper refinancing, a change in D&A, or a discount on equipment, which is capex, don't change it, even though several of those affect net income or cash flow.",
+    "answer": "EBITDA is earnings before interest, taxes, depreciation and amortization, so only operating revenue and operating expenses affect it.\nIncrease EBITDA: lower operating costs (headcount reductions, procurement savings), price increases that don't lose much volume, higher volume at a positive margin, capitalizing costs that were previously expensed (an accounting change, not a real improvement).\nDecrease EBITDA: higher unit costs, wage inflation, lower prices or volume.\nNo effect: tax rate changes, refinancing or other interest changes, changes in depreciation or amortization, capex savings, working capital changes, and non-operating gains or losses (if excluded from EBITDA). Several of these still change net income or free cash flow."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "How do you calculate unlevered free cash flow, and why isn't net income plus D&A less capex and working capital equivalent?",
+    "variants": [
+      "Which formulas are equivalent to unlevered free cash flow?",
+      "What are the ways to arrive at unlevered free cash flow?",
+      "Why doesn't starting from net income give you unlevered free cash flow?",
+      "How do you get from net income to unlevered free cash flow?",
+      "What's the difference between net income plus D&A minus capex and minus working capital, and unlevered free cash flow?"
+    ],
+    "spoken": "I'd start from EBIT, subtract taxes calculated on EBIT, add back D&A and other noncash charges, then subtract capex and the increase in net working capital. Equivalently, it's EBITDA minus taxes on EBIT, capex and the working capital increase. Net income plus D&A minus capex and working capital isn't the same, because net income is after interest. That gives levered free cash flow. To get unlevered, you'd add back interest expense times one minus the tax rate.",
+    "answer": "Unlevered free cash flow is cash flow available to all capital providers, before any interest.\nEquivalent forms:\n- EBIT x (1 - t) + D&A - capex - increase in NWC.\n- EBITDA - taxes on EBIT - capex - increase in NWC. The taxes must be unlevered, calculated on EBIT, not the company's actual cash taxes, which reflect the interest deduction.\n- Net income + D&A - capex - increase in NWC + interest expense x (1 - t). If you're starting from levered FCF that was defined after debt repayment, also add back the mandatory principal repayment.\nNet income + D&A - capex - increase in NWC is levered free cash flow (before debt repayment), not unlevered, because net income has already deducted interest and benefited from the interest tax shield. Adding back after-tax interest removes both."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "What is purchase accounting, and what steps does it involve?",
+    "variants": [
+      "What is the purpose of purchase accounting?",
+      "Which actions are completed during purchase accounting?",
+      "Walk me through purchase accounting in an acquisition.",
+      "How does a buyer record an acquisition on its balance sheet?",
+      "Walk me through the purchase price allocation steps in an M&A model."
+    ],
+    "spoken": "Purchase accounting is how a buyer records an acquisition. I'd start by eliminating the target's existing shareholders' equity and any old goodwill, then combine its assets and liabilities with the buyer's. Next, I'd compute the excess of the purchase price over the target's book value. Then I'd write the target's assets, especially intangibles, up to fair value. In a stock deal, those write-ups create a deferred tax liability, because the extra amortization isn't tax deductible. Whatever excess purchase price is left becomes goodwill.",
+    "answer": "Purpose: record the acquisition at fair value and balance the combined balance sheet.\nSteps:\n1. Eliminate the target's existing shareholders' equity and any existing goodwill, and combine its assets and liabilities with the acquirer's.\n2. Compute the excess purchase price: equity purchase price less the target's book value of equity (adjusted for written-off goodwill).\n3. Write up identifiable assets to fair value: PP&E, inventory, and intangibles like customer relationships, technology, and brands. In a high-level model, intangibles are often assumed to be a percentage of the excess purchase price.\n4. In a stock deal with no tax basis step-up, record a deferred tax liability equal to the write-ups times the tax rate, since the extra depreciation and amortization isn't deductible for cash taxes. In an asset deal or 338(h)(10) election, no DTL arises.\n5. Goodwill is the plug: purchase price less the fair value of identifiable net assets, including the DTL.\nPost-close, the write-ups create extra D&A that lowers reported earnings but not cash flow (in a stock deal)."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "What is true of writing up assets in an acquisition?",
+    "variants": [
+      "What are the characteristics of an asset write-up?",
+      "How do asset write-ups work in M&A?",
+      "Explain asset write-ups and their effects.",
+      "Why does a buyer write up the target's assets after an acquisition, and what does it do to future earnings?",
+      "Do asset write-ups in an acquisition affect cash flow?"
+    ],
+    "spoken": "In an acquisition, the buyer has to record the target's assets at fair value, so any asset whose fair value is above its book value gets written up. That's common because book values are historical cost less depreciation, and internally built intangibles like customer relationships and brands often aren't on the books at all. The write-up itself is non-cash. It creates extra depreciation and amortization later, lowering reported earnings. In a stock deal it also creates a deferred tax liability, because the extra D&A isn't tax deductible.",
+    "answer": "Key points on asset write-ups in an acquisition:\n- Required by acquisition accounting: identifiable assets acquired are recorded at fair value at close.\n- They're common because book values reflect historical cost less accumulated depreciation, and internally generated intangibles (customer relationships, brands, technology) often aren't on the target's balance sheet at all.\n- Write-ups are non-cash at close and reduce the amount allocated to goodwill.\n- Higher asset values create more depreciation and amortization over their useful lives, lowering reported EBIT and net income. Inventory write-ups flow through COGS quickly.\n- Cash flow effect depends on structure: in a stock deal, tax basis doesn't change, so the extra D&A isn't deductible, cash flow is unaffected, and a DTL is recorded; in an asset deal or 338(h)(10) election, the tax basis steps up too, so the extra D&A creates real tax savings."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "What does goodwill represent?",
+    "variants": [
+      "Define goodwill.",
+      "Where does goodwill come from in an acquisition?",
+      "What is goodwill on a balance sheet?",
+      "What does it mean when an acquirer records a lot of goodwill?",
+      "Is goodwill amortized, and what happens if an acquisition underperforms?"
+    ],
+    "spoken": "Goodwill is the part of the purchase price that's left over after the buyer records all the target's identifiable assets and liabilities at fair value. It's the plug that balances the books, and it represents things you can't separate and value on their own, like the assembled workforce, expected synergies and growth. Under U.S. GAAP, public companies don't amortize it. They test it for impairment, and if the acquisition underperforms, they write it down.",
+    "answer": "Goodwill = purchase price - fair value of identifiable net assets acquired (after asset write-ups and any deferred tax liability).\nIt's a balancing plug, recorded as an intangible asset, and it represents value that can't be separately identified: assembled workforce, expected synergies, going concern value, future growth, and sometimes overpayment.\nAccounting: under U.S. GAAP for public companies and under IFRS, goodwill isn't amortized; it's tested for impairment at least annually, and an impairment is a non-cash charge that reduces earnings and the asset. U.S. private companies can elect to amortize it, generally over up to 10 years. Acquisitive companies tend to carry large goodwill balances, and large impairments often signal that past deals were overpriced."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "What is the primary purpose of the debt schedule in an LBO?",
+    "variants": [
+      "Why do you build a debt schedule in an LBO?",
+      "What does the debt schedule tell you in a buyout model?",
+      "Explain the role of the debt schedule in an LBO.",
+      "How does the debt schedule connect to the rest of an LBO model?",
+      "What's the main output of the debt schedule in a leveraged buyout?"
+    ],
+    "spoken": "Its main purpose is to show how much debt the company can pay down over the hold period. It lays out each tranche, applies free cash flow to mandatory amortization and then optional prepayments in order of priority, and tracks the revolver. It also calculates interest expense, which feeds back into net income. That tells you ending net debt at exit and whether the leverage and covenants are sustainable.",
+    "answer": "The debt schedule models each tranche (revolver, term loans, notes, PIK instruments): beginning balance, mandatory amortization, optional repayment from excess cash flow following the cash sweep and priority rules, revolver draws if cash falls short, and ending balance.\nIts primary purpose is to show debt paydown capacity over the forecast, which determines net debt at exit and therefore equity proceeds and returns. It also calculates interest expense (cash and PIK, often on average balances), which flows into the income statement and creates the model's circularity, and it produces credit statistics like leverage and interest coverage to test whether the proposed leverage and covenants are sustainable."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "Which financial statement can usually be abridged when building an LBO without materially changing returns?",
+    "variants": [
+      "Which statement can you simplify in an LBO?",
+      "Do you need a full balance sheet to build an LBO?",
+      "What part of the three statements can be streamlined in a buyout model?",
+      "In a quick LBO, which financial statement can you mostly skip?",
+      "Why can you get away with a simplified balance sheet in an LBO model?"
+    ],
+    "spoken": "The balance sheet. A high-level LBO only needs cash, debt, and working capital from it. Items like intangibles and tax balances need accounting diligence, and items like shareholders' equity and long-term assets rarely move returns. The income statement and cash flow statement are essential, because they determine free cash flow, which drives debt paydown.",
+    "answer": "Abridge the balance sheet to debt, cash, and working capital. Intangibles and tax items need specialist diligence; equity and long-term assets rarely affect returns; balancing adds work without improving the analysis. The income statement and cash flow statement are required to compute free cash flow."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "What are mandatory debt payments?",
+    "variants": [
+      "Define mandatory debt repayment.",
+      "How do mandatory debt payments differ from voluntary ones?",
+      "What is mandatory amortization on debt?",
+      "In an LBO, what's the difference between mandatory amortization and optional prepayments?",
+      "What counts as a required principal payment under a credit agreement?"
+    ],
+    "spoken": "Mandatory debt payments are principal repayments the credit agreement requires, whether or not the company wants to pay. The most common is scheduled amortization, like 1% a year on a term loan B or a steeper schedule on a term loan A. Excess cash flow sweeps and required paydowns from asset sales or new debt can also be mandatory. Anything the company repays beyond that is an optional prepayment.",
+    "answer": "Mandatory debt payments are principal repayments required by the credit agreement or indenture, as opposed to optional (voluntary) prepayments the borrower chooses to make.\n- Scheduled amortization: e.g., about 1% per year on an institutional term loan B, and a faster schedule (often 5% to 10% or more per year) on a bank term loan A. High-yield bonds typically have no amortization and repay at maturity.\n- Mandatory prepayments: excess cash flow sweeps (a percentage of excess cash flow, often stepping down as leverage falls), and proceeds from asset sales or new debt issuance.\nIn an LBO model, free cash flow first covers mandatory payments across all tranches, and remaining cash goes to optional prepayment, usually of the most senior prepayable debt first. Which tranches carry mandatory payments is negotiated, so it can apply to senior or junior debt."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "What are the properties of payment-in-kind, or PIK, interest?",
+    "variants": [
+      "How does PIK interest work?",
+      "What are the characteristics of PIK interest expense?",
+      "Why would a company use PIK interest?",
+      "What does payment-in-kind mean for a debt instrument?",
+      "How is PIK interest treated on the income statement and cash flow statement?"
+    ],
+    "spoken": "PIK interest accrues to the principal instead of being paid in cash, so the balance compounds over time. That preserves cash for operations or senior debt service, which helps companies with low or uncertain cash flow and is common in growth deals and junior debt like holdco notes. It's generally tax deductible as it accrues, subject to limits. Because the lender is paid later and takes more risk, PIK rates are usually higher than cash rates. In a model, it's interest expense that gets added back as a non-cash item.",
+    "answer": "Properties of PIK interest:\n- Non-cash: interest is added to principal rather than paid, so the balance compounds (e.g., $100 at 10% PIK becomes $110 after one year, then $121).\n- Shows up as interest expense on the income statement and is added back as a non-cash item on the cash flow statement; the debt balance grows on the balance sheet.\n- Generally tax deductible as it accrues for the issuer, subject to limits such as interest deductibility caps and the AHYDO rules for certain high-yield instruments.\n- Useful for companies with low or uncertain cash flow, growth or venture situations, and structurally junior instruments such as holdco notes, mezzanine debt, and preferred stock. Some loans offer a PIK toggle.\n- Because the lender bears more risk and receives cash later, PIK rates are usually higher than comparable cash-pay rates.\n- It isn't a U.S. GAAP-specific concept; it's a contractual feature of the instrument."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "What typically sits highest in the capital structure?",
+    "variants": [
+      "Which instrument is most senior in the capital structure?",
+      "Where does the revolver rank in the capital structure?",
+      "What's usually at the top of an LBO capital structure?",
+      "Rank the revolver, term loans, senior notes, and preferred stock by seniority.",
+      "Which lenders typically get repaid first in a leveraged company's capital structure?"
+    ],
+    "spoken": "Senior secured debt, and usually that means the revolver. It's typically first lien, either pari passu with the term loans or, if it's an asset-based revolver, first priority on receivables and inventory. Below that are second lien loans, then unsecured senior notes, then subordinated or mezzanine debt, then preferred stock and finally common equity. In a bankruptcy, the senior secured lenders get paid first from the value of their collateral.",
+    "answer": "The typical order of priority from most to least senior: senior secured debt (revolver and first lien term loans), second lien secured debt, senior unsecured notes, subordinated notes and mezzanine debt, preferred stock, then common equity.\nThe revolver usually sits at the top. It's often first lien and pari passu with the term loans on the same collateral; an ABL revolver has first priority on receivables and inventory; and some revolvers are super senior with priority in the payment waterfall. In bankruptcy, secured lenders are repaid first from their collateral, though administrative claims and any DIP financing are paid ahead of prepetition debt."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "A company issues $200 of PIK debt at a 10% interest rate. What is it worth after 3 years?",
+    "variants": [
+      "What does $200 of 10% PIK debt grow to after 3 years?",
+      "If PIK debt of $200 accrues at 10%, what's the balance after 3 years?",
+      "Calculate the value of $200 of PIK debt at 10% after 3 years.",
+      "A $200 PIK note accrues interest at 10% a year with nothing paid in cash. What's owed at the end of year 3?",
+      "How much does $200 of 10% payment-in-kind debt compound to over three years?"
+    ],
+    "spoken": "About $266. PIK compounds. $200 grows 10% to $220 after year 1, then to $242 after year 2, then to about $266 after year 3. That's $200 times 1.1 cubed, or $266.2.",
+    "answer": "PIK interest is added to principal each year, so it compounds: $200 x 1.1 = $220 after year 1; $220 x 1.1 = $242 after year 2; $242 x 1.1 = $266.20 after year 3. Formula: $200 x 1.1^3 = $266.2. Cumulative PIK interest is $66.20, versus $60 if it were simple interest. Assumes annual compounding and that the face amount is what's owed, i.e., we're measuring the accreted balance rather than a market value."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "If a $100mm investment earns a 20% IRR and exits after 2 years, what is it worth at exit?",
+    "variants": [
+      "What's a $100mm investment worth after 2 years at a 20% IRR?",
+      "A $100mm investment compounds at a 20% IRR for 2 years. What are the exit proceeds?",
+      "At a 20% IRR over 2 years, what does $100mm become?",
+      "If we put in $100mm and exit in year 2 with a 20% IRR and no interim cash flows, what are proceeds and the MoM?",
+      "Solve for exit value: $100mm invested, two-year hold, 20% IRR."
+    ],
+    "spoken": "$144mm. IRR is a compound annual growth rate, so at a 20% IRR, $100mm times 1.2 is $120mm after year 1, and $120mm times 1.2 is $144mm after year 2.",
+    "answer": "With a single entry and exit and no interim cash flows, IRR works like a compound annual growth rate. $100mm x 1.2 = $120mm after year 1; $120mm x 1.2 = $144mm after year 2. Exit value = $100mm x 1.2^2 = $144mm, a 1.44x MoM."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "An investment doubled over 12 years. What are its approximate MoM and IRR?",
+    "variants": [
+      "If money doubles in 12 years, what are the MoM and IRR?",
+      "What MoM and IRR does a 12-year double imply?",
+      "An investment doubles over 12 years. Estimate the multiple and annual return.",
+      "Use the Rule of 72: what's the IRR on a 2.0x over 12 years?",
+      "What annual return turns $1 into $2 over twelve years?"
+    ],
+    "spoken": "About 2.0x and 6%. MoM is total cash returned over cash invested, so doubling is a 2.0x. Using the Rule of 72, 72 divided by 12 years is about 6%. The exact figure is just under that, around 5.9%.",
+    "answer": "MoM = cash returned / cash invested = 2.0x. Rule of 72: IRR is approximately 72 / 12 = 6%. Exact: 2^(1/12) - 1 = 5.9%. Assumes a single investment and a single exit with no interim cash flows."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "We bought a company with $20mm of EBITDA at 5.0x with no debt and sold it for $400mm after 10 years. What is the approximate IRR?",
+    "variants": [
+      "What's the IRR on buying $20mm of EBITDA at 5.0x, unlevered, and selling for $400mm after 10 years?",
+      "A debt-free company with $20mm of EBITDA is bought at 5.0x and sold for $400mm 10 years later. Approximate IRR?",
+      "Estimate the IRR: entry at 5.0x on $20mm EBITDA with no debt, exit at $400mm after 10 years.",
+      "We pay 5.0x for a company with $20mm of EBITDA, use no leverage, and exit for $400mm in year 10. What's the MoM and roughly the IRR?",
+      "If $100mm of equity buys a business outright and it's sold for $400mm ten years later, what IRR did we earn?"
+    ],
+    "spoken": "About 15%. Entry value is 5.0x times $20mm, or $100mm, all equity because there's no debt. Selling for $400mm is a 4.0x MoM. A rough rule is that a quadruple takes about 144 divided by the IRR years, so 144 over 10 gives about 14%. The exact answer is a little higher, about 14.9%. Assumes no interim dividends and no cash or debt at exit.",
+    "answer": "Entry EV = 5.0x x $20mm = $100mm, all equity since there's no debt. Exit equity = $400mm (assuming no debt or cash at exit and no interim distributions). MoM = $400mm / $100mm = 4.0x over 10 years.\nRule of thumb: quadrupling takes about 144 / IRR years, so IRR is roughly 144 / 10 = 14.4%. Exact: 4^(1/10) - 1 = 14.9%. So about 15%."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "On a 3-year deal, is adding 1.0x of MoM or adding 1,000 bps of IRR more valuable?",
+    "variants": [
+      "Over 3 years, would you rather add 1.0x to MoM or 1,000 bps to IRR?",
+      "For a 3-year hold, which is worth more: an extra 1.0x MoM or an extra 1,000 bps of IRR?",
+      "On a 3-year investment, compare a 1.0x MoM increase with a 1,000 bps IRR increase.",
+      "Three-year deal: would an additional turn of MoM or an additional 10 points of IRR be better?",
+      "Is adding 10 percentage points of IRR or one more turn of money more valuable on a three-year hold?"
+    ],
+    "spoken": "Adding 1.0x of MoM, at any realistic return. Over 3 years, MoM is one plus IRR cubed. Going from a 20% to a 30% IRR only moves MoM from about 1.73x to 2.20x, an extra 0.47x. An extra 1,000 basis points only adds more than 1.0x of MoM when the starting IRR is already around 78%. So for any normal deal, the extra turn of money is worth more, and it would also raise IRR by more than 10 points.",
+    "answer": "With no interim cash flows, MoM = (1 + IRR)^3 over 3 years.\n- 0% to 10% IRR: 1.00x to 1.33x (+0.33x)\n- 10% to 20%: 1.33x to 1.73x (+0.40x)\n- 20% to 30%: 1.73x to 2.20x (+0.47x)\nThe MoM gained from an extra 1,000 bps grows with the starting IRR, but it only exceeds 1.0x when the starting IRR is about 78% or more. So in any realistic range, adding 1.0x of MoM is more valuable. For example, starting at 2.0x (26% IRR), going to 3.0x lifts IRR to 44%, an 18-point increase. The answer would shift toward IRR only on very short holds or at extremely high starting returns."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "We invest $100 of equity to fully own a company with $50 of debt, which is 5.0x debt to EBITDA. If all debt is paid down and EBITDA stays flat, what exit multiple gets a 2.0x MoM?",
+    "variants": [
+      "With $100 of equity, $50 of debt at 5.0x EBITDA, all debt repaid, and flat EBITDA, what exit multiple yields 2.0x?",
+      "What exit multiple produces a 2.0x MoM on $100 of equity if the company has $50 of debt at 5.0x and repays all of it with flat EBITDA?",
+      "A company with $50 of debt at 5.0x EBITDA is bought with $100 of equity. All debt is repaid and EBITDA is flat. Solve for the exit multiple for 2.0x.",
+      "Solve for the exit multiple: $100 equity check, $50 of debt equal to 5.0x EBITDA, debt fully paid off by exit, EBITDA unchanged, target MoM 2.0x.",
+      "If we put in $100 of equity alongside $50 of debt at 5.0x leverage and EBITDA doesn't grow, what multiple do we need to sell at to double our money once the debt is gone?"
+    ],
+    "spoken": "20.0x. Debt of $50 at 5.0x means EBITDA is $10. With all debt repaid, exit equity equals exit enterprise value. A 2.0x MoM on $100 requires $200. $200 divided by $10 of EBITDA is 20.0x.",
+    "answer": "EBITDA = $50 / 5.0x = $10, and it stays flat. Entry EV = $100 + $50 = $150, an entry multiple of 15.0x. With all debt repaid and assuming no cash left on the balance sheet, exit equity = exit EV. Required equity at 2.0x = $200. Exit multiple = $200 / $10 = 20.0x. That's 5.0x of multiple expansion, because debt paydown of $50 only gets equity from $100 to $150 at a constant 15.0x."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "We expect a $50mm investment to triple. If our minimum IRR is 15%, what is the longest we can hold it?",
+    "variants": [
+      "If a $50mm investment triples and our hurdle is a 15% IRR, what's the maximum holding period?",
+      "How long can we hold an investment that triples and still clear a 15% IRR?",
+      "A $50mm investment will triple. With a 15% minimum IRR, how many years can we hold it?",
+      "What's the longest hold that still delivers a 15% IRR on a 3.0x?",
+      "At a 15% required return, how many years does it take an investment to triple?"
+    ],
+    "spoken": "Just under 8 years. Tripling at 15% a year means solving 1.15 to the n equals 3. A rough rule is that tripling takes about 114 divided by the IRR years, which gives about 7.6. The exact answer is about 7.9 years. The $50mm size doesn't matter, only the 3.0x multiple. Assumes a single exit with no interim distributions.",
+    "answer": "Solve 1.15^n = 3, so n = ln(3) / ln(1.15) = 7.86 years. Rule of thumb for tripling: about 114 / IRR, or 114 / 15 = 7.6 years. So the maximum hold is just under 8 years; beyond that, the IRR falls below 15%. The $50mm investment size is irrelevant; only the 3.0x multiple and timing matter. Assumes a single entry and exit with no interim cash flows."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "What are the properties of convertible preferred stock?",
+    "variants": [
+      "How does convertible preferred stock work?",
+      "What features does convertible preferred have?",
+      "Why do investors use convertible preferred stock?",
+      "Why would a growth or PE investor structure an investment as convertible preferred?",
+      "How do you treat convertible preferred when calculating enterprise value?"
+    ],
+    "spoken": "Convertible preferred is a hybrid. It ranks ahead of common equity and usually carries a liquidation preference and a cash or PIK dividend, which gives downside protection. It also lets the holder convert into common at a set price, which gives upside if the company does well. At exit, the holder takes whichever is worth more, the accreted preference or the converted shares. In an enterprise value bridge, it's added like preferred, or counted as shares if it's in the money.",
+    "answer": "Properties of convertible preferred stock:\n- Senior to common equity, junior to all debt.\n- Liquidation preference, usually at least the original investment plus accrued dividends, which provides downside protection.\n- Dividends paid in cash or PIK (accreting to the preference).\n- Conversion right into common equity at a set conversion price or ownership percentage, which provides upside. At exit, the holder receives the greater of the preference and the as-converted value (or both, if participating).\n- Often carries governance rights: board seats, consent rights, anti-dilution protection.\n- Converts into common equity, not into debt.\n- Valuation: in an enterprise value bridge, add it at its liquidation preference if out of the money, or include the as-converted shares in diluted share count if in the money, but not both.\nInvestors use it to get debt-like protection with equity-like upside; companies use it to raise capital without fixed cash debt service."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "We own $100mm of convertible preferred that can convert into 25% of fully diluted shares and PIKs at 10%. After 2 years, at roughly what equity value would we convert?",
+    "variants": [
+      "A $100mm convertible preferred PIKing at 10% converts into 25% of FDSO. Above what equity value would we convert after 2 years?",
+      "After 2 years, at what equity value does converting $100mm of 10% PIK preferred into 25% of the shares make sense?",
+      "What's the breakeven equity value for converting $100mm of convertible preferred, accruing at 10%, into 25% of fully diluted shares after 2 years?",
+      "Our $100mm preferred accretes at 10% a year and converts into a 25% fully diluted stake. In year 2, what total equity value makes conversion better than taking the preference?",
+      "Solve for the conversion breakeven: $100mm of 10% PIK convertible preferred, 25% as-converted ownership, two-year hold."
+    ],
+    "spoken": "Above about $484mm. After 2 years at 10% PIK, the preference accretes to $100mm times 1.1 squared, or $121mm. Converting gives us 25% of total equity, so we'd convert once 25% of equity value is worth more than $121mm. $121mm divided by 25% is $484mm. Below that, we'd keep the preference.",
+    "answer": "Accreted preference after 2 years = $100mm x 1.1^2 = $121mm (assuming annual compounding). As-converted value = 25% x total equity value (fully diluted, including our converted shares). Convert when 25% x equity value > $121mm, i.e., equity value > $121mm / 25% = $484mm. Below roughly $484mm, we take the $121mm preference; above it, converting is worth more. Assumes the preferred is non-participating and the 25% stake is fixed regardless of the PIK accretion."
+  },
+  {
+    "topic": "Knowledge Assessments",
+    "question": "What is an add-on acquisition?",
+    "variants": [
+      "Define an add-on in private equity.",
+      "How do add-on acquisitions work?",
+      "Why do private equity firms do add-ons?",
+      "What's the difference between a platform and an add-on acquisition?",
+      "How do add-ons create value in a buy-and-build strategy?"
+    ],
+    "spoken": "An add-on is a smaller acquisition folded into an existing platform company the sponsor already owns. A common example is buying individual dental practices and rolling them into a dental platform. Add-ons create value because small companies often sell for lower multiples than the larger platform is worth, so the acquired EBITDA is revalued at exit. They also bring cost and revenue synergies and let the sponsor keep deploying capital after the initial deal.",
+    "answer": "An add-on (or bolt-on) is a smaller acquisition made by an existing portfolio company, the platform, and integrated into it. Example: a sponsor buys a dental services platform, then acquires individual dentist practices and folds them in.\nWhy sponsors do them:\n- Multiple arbitrage: small targets often trade at lower multiples than the larger, scaled platform, so acquired EBITDA is worth more at exit.\n- Synergies: shared procurement, back office, technology, and cross-selling.\n- Growth and scale: faster growth than organic alone, more market share, and better positioning for exit.\n- Capital deployment: lets the fund put more equity to work over time in a business it already knows.\nRisks include integration challenges, overpaying as competition for targets rises, and leverage creep if add-ons are debt-funded."
+  }
+]

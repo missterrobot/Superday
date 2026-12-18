@@ -17,6 +17,19 @@ class CalendarClient final : public QObject
     explicit CalendarClient(QNetworkAccessManager *transport = nullptr);
     ~CalendarClient() override;
     static QJsonObject parseConfig(const QByteArray &file);
+    static QJsonObject desktopConfig();
+    void authorizeAccount(const QJsonObject &config, bool drive);
+    bool waitingForAccount() const { return server_.isListening() && pending_.value("identity").toBool(); }
+    void retryAccount();
+    bool driveEnabled() const { return connected() && account_["appData"].toBool(); }
+    bool calendarEnabled() const { return connected() && account_["identity"].toBool() && account_["calendarRead"].toBool(); }
+    QJsonObject calendarConnection() const;
+    bool matchesConnection(const QJsonObject &view) const {
+        return account_.value("sub") == view.value("sub") && account_.value("refresh_token") == view.value("refresh_token");
+    }
+    void renewCalendarConnection(const QJsonObject &previous, const QJsonObject &renewed);
+    QString syncKey() const { return driveEnabled() ? account_.value("syncKey").toString() : QString(); }
+    void driveAccess(const std::function<void(const QString &)> &done);
     static QVariantMap event(const QJsonObject &object, const QString &email);
     static bool sameOccurrence(const QVariantMap &link, const QVariantMap &event);
     void restore(const QJsonObject &credentials);
@@ -36,6 +49,7 @@ class CalendarClient final : public QObject
     void cancel();
   signals:
     void browserRequested(const QUrl &url);
+    void authorizationReceived();
     void authenticated(const QJsonObject &credentials);
     void failed(const QString &message, bool reconnect);
     void listed(const QVariantList &events);
@@ -61,6 +75,7 @@ class CalendarClient final : public QObject
     QDateTime from_, until_;
     void fail(const QString &message, bool reconnect = false);
     void callback();
+    void startAuthorization(const QJsonObject &config, bool write, bool gmail, bool identity, bool drive);
     void exchange(const QString &code, const std::function<void()> &done);
     void withToken(const std::function<void()> &done);
     void request(const QUrl &url, const QByteArray &post, const std::function<void(int, const QJsonObject &)> &done,

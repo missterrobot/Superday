@@ -201,10 +201,8 @@ void OpportunityTracker::refresh()
             next["unassigned"] = store_.unassigned(profile, job);
             QVariantList questions;
             const auto sources = store_.questionSources(selected);
-            for (const auto &v : b->questions()) {
+            for (const auto &v : b->talkTrackQuestions()) {
                 auto q = v.toMap();
-                if (q["tier"] != "talk_track")
-                    continue;
                 const auto label = sources.value(q["id"].toLongLong());
                 q["reason"] = label["reason"];
                 q["stale"] = !label.isEmpty() && label["revision"] != current["updated_at"];
@@ -407,6 +405,18 @@ void OpportunityTracker::requirePrivate()
     ensure(
         store_.vault.open(true),
         "Unlock interview storage in Dashboard → Privacy. If the keyring is unavailable, set a recovery passphrase.");
+}
+
+bool OpportunityTracker::ensureStorage()
+{
+    if (store_.vault.unlocked())
+        return true;
+    // Create a device key on first use, never for an empty workspace during
+    // sign-in. open() verifies existing keys and respects passphrase-only vaults.
+    if (!b->profileId_ || b->sessionOpen() || !store_.vault.open(true))
+        return false;
+    emit b->callHistoryChanged();
+    return true;
 }
 
 bool OpportunityTracker::unlock(const QString &phrase)

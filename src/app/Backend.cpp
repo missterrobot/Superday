@@ -17,6 +17,8 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QGuiApplication>
+#include <QQuickWindow>
+#include <QQuickItem>
 #include <QScreen>
 #include <QFile>
 #include <QFileInfo>
@@ -177,21 +179,34 @@ QJsonObject liveQuestionDecisionSchema()
 
 Backend::Backend(QObject *parent)
     : QObject(parent)
-    , db_(std::make_unique<Database>(appDataDirectory() + QStringLiteral("/interview-copilot.sqlite")))
+    , db_(std::make_unique<Database>(account_.workspace() + QStringLiteral("/interview-copilot.sqlite")))
     , downloads_(http_, appDataDirectory() + QStringLiteral("/downloads"))
 {
     connect(&downloads_, &ResourceDownloads::finished, this, &Backend::resourceFinished);
     QString credError;
-    ai_.setApiKey(CredentialStore::load(&credError));
+    const auto apiSlot = account_.credential("openai");
+    ai_.setApiKey(apiSlot == "openai" ? CredentialStore::load(&credError) : CredentialStore::loadNamed(apiSlot, &credError));
+    apiStored_ = apiSlot == "openai" ? CredentialStore::sessionKeyStored() : !CredentialStore::namedSessionOnly(apiSlot);
     audio_ = createAudioCapture(this);
+    // Source selection runs on every level and PCM packet. Only read SQLite
+    // at startup and after settings changes, including preset changes.
+    const auto syncTranscription = [this] {
+        transcriptionProvider_ = preference(QStringLiteral("ai.transcription"), QStringLiteral("whisper"));
+    };
+    syncTranscription();
+    connect(this, &Backend::settingsChanged, this, syncTranscription);
+    connect(&whisper_, &WhisperEngine::accelerationLost, this, [this] {
+        whisperStatus_ = QStringLiteral("GPU unavailable. Retrying transcription on CPU.");
+        emit settingsChanged();
+    }, Qt::QueuedConnection);
     history_ = std::make_unique<SpeechHistory>(this, tracker_.vault());
-    // Zoom can suspend its stream without delivering two seconds of silent PCM.
-    // Keep the normal sample-based endpoint and close a stalled window just once.
-    zoomEndpointTimer_.setSingleShot(true);
-    zoomEndpointTimer_.setTimerType(Qt::PreciseTimer);
-    connect(&zoomEndpointTimer_, &QTimer::timeout, this, [this] {
-        if (sessionOpen() && !paused_ && !utteranceClosed_ && !whisperSamples_.isEmpty())
-            queueWhisperWindow(true);
+    watchSystemSleep(this, [this](bool sleeping) { systemSleepChanged(sleeping); });
+    // Loopback devices can suspend without delivering silent PCM.
+    speechEndpointTimer_.setSingleShot(true);
+    speechEndpointTimer_.setTimerType(Qt::PreciseTimer);
+    connect(&speechEndpointTimer_, &QTimer::timeout, this, [this] {
+        if ((sessionOpen() || practiceListening_) && !paused_ && liveWhisper_.active())
+            finishWhisperWindow();
     });
     noteTimer_.setSingleShot(true);
     noteTimer_.setInterval(350);
@@ -218,9 +233,14 @@ Backend::Backend(QObject *parent)
             audioDevice_ = devices.first();
         emit audioDevicesChanged();
     });
+    meterDecay_.setSingleShot(true);
+    meterDecay_.setInterval(220);
+    connect(&meterDecay_, &QTimer::timeout, this, [this] { updateAudioLevel(0); });
+    connect(this, &Backend::audioDevicesChanged, this, &Backend::syncMeter);
+    connect(this, &Backend::sessionChanged, this, &Backend::syncMeter);
     connect(audio_, &AudioCaptureService::levelChanged, this, [this](float level) {
-        audioLevel_ = level;
-        emit audioLevelChanged();
+        if ((sessionOpen() || practiceListening_ || audioTestOnly_) && !usingWavInput())
+            updateAudioLevel(level);
     });
     connect(audio_, &AudioCaptureService::captureError, this, [this](const QString &message) {
         history_->sourceState(false, false);
@@ -230,6 +250,7 @@ Backend::Backend(QObject *parent)
         emit sessionChanged();
     });
     connect(audio_, &AudioCaptureService::captureState, this, [this](const QString &state) {
+        if (sleeping_ || resumeRequired_) return;
         waitingForZoom_ = state == QStringLiteral("waiting-zoom");
         if (waitingForZoom_) {
             history_->sourceState(false, false);
@@ -247,8 +268,10 @@ Backend::Backend(QObject *parent)
             return;
         sessionState_ = QStringLiteral("listening");
         if (sessionId_ != 0) {
-            const bool localWhisper = preference(QStringLiteral("ai.transcription"), QStringLiteral("whisper")) != QStringLiteral("openai");
-            if (localWhisper && !whisper_.loaded())
+            const bool localWhisper = transcriptionProvider() != QStringLiteral("openai");
+            if (localWhisper && whisperLoading())
+                setStatus(whisperStatus_);
+            else if (localWhisper && !whisper_.loaded())
                 setStatus(QStringLiteral("Audio is open, but no Whisper model is loaded. Choose a ggml file in Settings."));
             else
                 setStatus(QStringLiteral("Listening to %1.").arg(audioDevice_));
@@ -258,14 +281,16 @@ Backend::Backend(QObject *parent)
         emit sessionChanged();
     });
     connect(audio_, &AudioCaptureService::pcmReady, this, [this](const QByteArray &pcm) {
-        if (paused_ || (sessionId_ == 0 && !audioTestOnly_ && !practiceListening_))
+        // Loopback includes our own playback, delayed by the output device.
+        // Discard it before it can advance the clock, recovery buffer or VAD.
+        if (paused_ || (sessionId_ == 0 && !audioTestOnly_ && !practiceListening_) || usingWavInput())
             return;
         noteAudio(pcm);
-        if (preference(QStringLiteral("ai.transcription"), QStringLiteral("whisper")) != QStringLiteral("openai")) {
+        if (audioTestOnly_)
+            return;
+        if (transcriptionProvider() != QStringLiteral("openai")) {
             if (speechDetected_ && sessionState_ != QStringLiteral("speech")) {
                 sessionState_ = QStringLiteral("speech");
-                emit sessionChanged();
-            } else if (audioTestOnly_) {
                 emit sessionChanged();
             }
             return;
@@ -302,7 +327,7 @@ Backend::Backend(QObject *parent)
         if (!sessionId_ || paused_)
             return;
         transcripts_.applyDelta(itemId, delta, QStringLiteral("remote"));
-        publishHeard(transcripts_.interimText());
+        publishHeard(vocabulary_.correctNames(transcripts_.interimText()));
         handleUtterance(transcript_, false);
         emit sessionChanged();
     });
@@ -310,18 +335,21 @@ Backend::Backend(QObject *parent)
     connect(&ai_, &OpenAiClient::transcriptionCompleted, this, [this](const QString &itemId, const QString &text) {
         if (!sessionId_ || paused_)
             return;
-        transcripts_.applyCompleted(itemId, text, QStringLiteral("remote"));
-        publishHeard(text);
+        const QString heard = vocabulary_.correctNames(text);
+        transcripts_.applyCompleted(itemId, heard, QStringLiteral("remote"));
+        publishHeard(heard);
         history_->remoteFinal(itemId, text);
-        handleUtterance(text, true);
+        handleUtterance(heard, true);
         emit sessionChanged();
     });
     connect(&ai_, &OpenAiClient::transcriptionFailed, this, [this](const QString &message) {
+        if (!sessionOpen() || resumeRequired_) return;
         setStatus(Redaction::scrub(message));
         sessionState_ = QStringLiteral("error");
         emit sessionChanged();
     });
     connect(&ai_, &OpenAiClient::transcriptionStatus, this, [this](const QString &state) {
+        if (resumeRequired_) return;
         if (sessionId_ != 0 && state == QStringLiteral("listening"))
             sessionState_ = QStringLiteral("listening");
         else if (state == QStringLiteral("disconnected") && sessionId_ != 0)
@@ -335,6 +363,7 @@ Backend::Backend(QObject *parent)
     else
         restoreWorkspace();
     tracker_.initialize();
+    account_.initializeSync();
     debrief_.initialize();
     calendar_.initialize();
     audio_->refreshDevices();
@@ -351,8 +380,15 @@ Backend::Backend(QObject *parent)
         chatgptStatus_ = !account.signedIn ? QStringLiteral("Not signed in")
                          : account.inferenceAllowed ? QStringLiteral("Signed in. Plan inference is granted.")
                                                     : QStringLiteral("Signed in. Plan inference is not granted.");
-        if (account.signedIn && CredentialStore::namedSessionOnly(QStringLiteral("chatgpt")))
-            chatgptStatus_ += QStringLiteral(" Sign-in could not be saved. You may need to reconnect after restarting.");
+        const auto owner = chatgptReady() ? account.subject : QString();
+        if (owner != modelAccount_) {
+            modelAccount_ = owner;
+            chatgptModels_.clear();
+            chatgptRefreshing_ = false;
+            ++modelRequest_;
+            if (!owner.isEmpty())
+                QTimer::singleShot(0, this, &Backend::refreshChatGptModels);
+        }
         emit settingsChanged();
     });
     connect(this, &Backend::settingsChanged, this, [this] {
@@ -366,8 +402,8 @@ Backend::Backend(QObject *parent)
     connect(&chatgpt_, &ChatGptAuth::credentialBlobChanged, this, [this](const QByteArray &json) {
         QString error;
         if (json.isEmpty())
-            CredentialStore::clearNamed(QStringLiteral("chatgpt"), &error);
-        else if (!CredentialStore::storeNamed(QStringLiteral("chatgpt"), QString::fromUtf8(json), &error))
+            CredentialStore::clearNamed(account_.credential("chatgpt"), &error);
+        else if (!CredentialStore::storeNamed(account_.credential("chatgpt"), QString::fromUtf8(json), &error))
             setStatus(error.isEmpty() ? QStringLiteral("ChatGPT credentials are kept for this session only.") : error);
     });
     if (db_) {
@@ -383,7 +419,14 @@ Backend::Backend(QObject *parent)
             db_->setPreference(hostPreference, host);
         chatgpt_.setHostId(host);
         QString secretError;
-        chatgpt_.restore(CredentialStore::loadNamed(QStringLiteral("chatgpt"), &secretError).toUtf8());
+        const auto savedLogin = CredentialStore::loadNamed(account_.credential("chatgpt"), &secretError);
+        chatgpt_.restore(savedLogin.toUtf8());
+        if (chatgpt_.hostId() != host)
+            db_->setPreference(hostPreference, chatgpt_.hostId());
+        if (!secretError.isEmpty())
+            chatgptStatus_ = QStringLiteral("Could not read the saved sign-in. ") + secretError;
+        else if (!savedLogin.isEmpty() && !chatgptSignedIn())
+            chatgptStatus_ = QStringLiteral("The saved sign-in is incomplete. Reconnect ChatGPT.");
         ollama_.setBaseUrl(preference(QStringLiteral("ollama.baseUrl"), QStringLiteral("http://127.0.0.1:11434")));
         const QString modelPath = preference(QStringLiteral("whisper.modelPath"));
         if (!modelPath.isEmpty())
@@ -400,19 +443,27 @@ Backend::Backend(QObject *parent)
             }
             return;
         }
-        if (!questionBankPaths().isEmpty())
+        if (account_.email().isEmpty() && !questionBankPaths().isEmpty())
             refreshQuestionBank();
     });
 }
 
 Backend::~Backend()
 {
+    if (previewProcess_) {
+        auto *process = previewProcess_;
+        previewProcess_ = nullptr;
+        process->kill();
+        process->waitForFinished(1000);
+    }
+    setMeterVisible(false);
     calendar_.cancel();
     debrief_.close();
     if (sessionOpen())
         stopSession();
     history_->shutdown();
     flushCallNotes();
+    modelFuture_.waitForFinished();
     if (whisperBusy_)
         whisperFuture_.waitForFinished();
     recoveryFuture_.waitForFinished();
@@ -499,29 +550,24 @@ QVariantList Backend::facts() const
 }
 QVariantList Backend::jobs() const { return db_ ? db_->jobs() : QVariantList{}; }
 
-QVariantList Backend::questions() const
+static QVariantMap talkTrackRow(const QuestionRecord &question)
 {
-    QVariantList out;
-    out.reserve(activeQuestions_.size());
-    for (const auto &question : activeQuestions_) {
-        const auto *entry = question.tier == QStringLiteral("talk_track") ? talkTrackTemplate(question.category) : nullptr;
-        out.push_back(QVariantMap{
-            {QStringLiteral("templateTopic"), entry ? entry->topic : QString()},
-            {QStringLiteral("templateHint"), entry ? entry->hint : QString()},
-            {QStringLiteral("unfinished"), incompleteTalkTrack(question.category, question.spoken)},
-            {QStringLiteral("id"), question.id},
-            {QStringLiteral("answerId"), question.answerId},
-            {QStringLiteral("canonical"), question.canonical},
-            {QStringLiteral("category"), question.category},
-            {QStringLiteral("tier"), question.tier},
-            {QStringLiteral("spoken"), question.spoken},
-            {QStringLiteral("detailed"), question.detailed},
-            {QStringLiteral("talkingPoints"), question.talkingPoints},
-            {QStringLiteral("approved"), question.approved},
-            {QStringLiteral("needsMoreInfo"), question.needsMoreInfo},
-        });
-    }
-    return out;
+    const auto *entry = talkTrackTemplate(question.category);
+    return {
+        {QStringLiteral("templateTopic"), entry ? entry->topic : QString()},
+        {QStringLiteral("templateHint"), entry ? entry->hint : QString()},
+        {QStringLiteral("unfinished"), incompleteTalkTrack(question.category, question.spoken)},
+        {QStringLiteral("id"), question.id},
+        {QStringLiteral("answerId"), question.answerId},
+        {QStringLiteral("canonical"), question.canonical},
+        {QStringLiteral("category"), question.category},
+        {QStringLiteral("tier"), question.tier},
+        {QStringLiteral("spoken"), question.spoken},
+        {QStringLiteral("detailed"), question.detailed},
+        {QStringLiteral("talkingPoints"), question.talkingPoints},
+        {QStringLiteral("approved"), question.approved},
+        {QStringLiteral("needsMoreInfo"), question.needsMoreInfo},
+    };
 }
 
 bool Backend::canChangeWorkspace()
@@ -608,7 +654,7 @@ bool Backend::canGenerate() const
 
 bool Backend::transcriptionConfigured() const
 {
-    if (preference("ai.transcription", "whisper") == "openai")
+    if (transcriptionProvider() == "openai")
         return ai_.hasApiKey();
     return QFileInfo(preference("whisper.modelPath")).isFile();
 }
@@ -694,10 +740,13 @@ void Backend::resolvePreparation()
 void Backend::refreshPreview()
 {
     if (previewProcess_) {
-        previewProcess_->kill();
-        previewProcess_->deleteLater();
+        // Windows keeps the working directory locked until the worker
+        // exits. Leave its cleanup connected and discard the stale result.
+        auto *previous = previewProcess_;
         previewProcess_ = nullptr;
+        previous->kill();
     }
+    previewDirectory_.reset();
     previewPages_.clear();
     extractedText_.clear();
     const auto record = currentResume();
@@ -716,55 +765,41 @@ void Backend::refreshPreview()
         previewKind_ = QStringLiteral("missing");
         return;
     }
-    const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
-                          + QStringLiteral("/resume-preview/%1").arg(resumeId_);
-    QDir().mkpath(cache);
-    const QStringList existing = QDir(cache).entryList({QStringLiteral("page-*.png")}, QDir::Files, QDir::Name);
-    if (!existing.isEmpty()
-        && QFileInfo(cache + QLatin1Char('/') + existing.first()).lastModified() >= QFileInfo(stored).lastModified()) {
-        for (const auto &name : existing)
-            previewPages_.push_back(QUrl::fromLocalFile(cache + QLatin1Char('/') + name).toString());
-        previewKind_ = QStringLiteral("pdf");
+    // A different directory per request keeps cancelled renders and older
+    // versions of the same resume out of both the view and Qt's image cache.
+    auto directory = std::make_shared<QTemporaryDir>();
+    if (!directory->isValid()) {
+        previewKind_ = QStringLiteral("missing");
         return;
     }
     previewKind_ = QStringLiteral("rendering");
-    const qint64 token = ++previewToken_;
     auto *process = new QProcess(this);
     previewProcess_ = process;
-    process->setWorkingDirectory(cache);
-    connect(process, &QProcess::finished, this, [this, process, token, cache](int, QProcess::ExitStatus) {
-        if (token != previewToken_) {
-            process->deleteLater();
+    process->setWorkingDirectory(directory->path());
+    const auto finish = [this, process, directory](bool success) {
+        process->deleteLater();
+        if (previewProcess_ != process)
             return;
+        previewProcess_ = nullptr;
+        if (success) {
+            const auto names = QDir(directory->path()).entryList({QStringLiteral("page-*.png")}, QDir::Files, QDir::Name);
+            for (const auto &name : names)
+                previewPages_.push_back(QUrl::fromLocalFile(directory->filePath(name)).toString());
+            if (!previewPages_.isEmpty())
+                previewDirectory_ = directory;
         }
-        previewPages_.clear();
-        const QStringList names = QDir(cache).entryList({QStringLiteral("page-*.png")}, QDir::Files, QDir::Name);
-        for (const auto &name : names)
-            previewPages_.push_back(QUrl::fromLocalFile(cache + QLatin1Char('/') + name).toString());
         previewKind_ = previewPages_.isEmpty() ? QStringLiteral("missing") : QStringLiteral("pdf");
-        if (previewProcess_ == process)
-            previewProcess_ = nullptr;
-        process->deleteLater();
         emit dataChanged();
+    };
+    connect(process, &QProcess::finished, this, [finish](int code, QProcess::ExitStatus status) {
+        finish(status == QProcess::NormalExit && code == 0);
     });
-    connect(process, &QProcess::errorOccurred, this, [this, process, token](QProcess::ProcessError) {
-        if (token != previewToken_)
-            return;
-        previewKind_ = QStringLiteral("missing");
-        if (previewProcess_ == process)
-            previewProcess_ = nullptr;
-        process->deleteLater();
-        emit dataChanged();
+    connect(process, &QProcess::errorOccurred, this, [finish](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            finish(false);
     });
-#if defined(Q_OS_WIN)
-    const QString beside = QCoreApplication::applicationDirPath() + QStringLiteral("/pdftocairo.exe");
-    const QString tool = QFileInfo::exists(beside) ? beside : QStringLiteral("pdftocairo");
-    process->start(tool, {QStringLiteral("-png"), QStringLiteral("-r"), QStringLiteral("120"),
-                          stored, cache + QStringLiteral("/page")});
-#else
-    process->start(QStringLiteral("pdftocairo"), {QStringLiteral("-png"), QStringLiteral("-r"), QStringLiteral("120"),
-                                                  stored, cache + QStringLiteral("/page")});
-#endif
+    QTimer::singleShot(30000, process, &QProcess::kill);
+    startPdfPreview(process, stored);
 }
 
 QStringList Backend::audioDevices() const
@@ -775,10 +810,11 @@ QStringList Backend::audioDevices() const
 QString Backend::platform() const { return platformSummary(); }
 bool Backend::layerShellAvailable() const { return layerShellLikely(); }
 bool Backend::overlayUsesWayland() const { return usesWayland(); }
+int Backend::overlayFrameRadius() const { return overlayCornerRadius(); }
 
 QString Backend::apiKeyState() const
 {
-    if (ai_.hasApiKey() && CredentialStore::sessionKeyStored()) {
+    if (ai_.hasApiKey() && apiStored_) {
 #if defined(Q_OS_WIN)
         return QStringLiteral("Stored in Windows Credential Manager");
 #else
@@ -883,7 +919,7 @@ void Backend::importResume(const QString &path)
         setStatus(extracted.limitation.isEmpty() ? QStringLiteral("The resume could not be read.") : extracted.limitation);
         return;
     }
-    const QString directory = appDataDirectory() + QStringLiteral("/resumes/%1").arg(profileId_);
+    const QString directory = account_.workspace() + QStringLiteral("/resumes/%1").arg(profileId_);
     QDir().mkpath(directory);
     const QString stored = directory + QLatin1Char('/') + checksum + QLatin1Char('-') + QFileInfo(local).fileName();
     if (!QFile::exists(stored) && !QFile::copy(local, stored)) {
@@ -997,6 +1033,7 @@ void Backend::reparseResume()
         if (db_->insertFact(fact) > 0)
             ++kept;
     }
+    refreshTranscriptVocabulary();
     refreshPreview();
     emit dataChanged();
     setStatus(QStringLiteral("Re-read the resume. %1 prose facts kept.").arg(kept));
@@ -1170,8 +1207,11 @@ void Backend::reloadQuestions()
 {
     approvedTracks_.load({});
     activeQuestions_.clear();
+    talkTrackQuestions_.clear();
     libraryQuestionCount_ = 0;
     if (!db_) {
+        vocabulary_ = TranscriptVocabulary();
+        questionBank_.replace({});
         talkRetriever_.load({});
         retriever_.load({});
         return;
@@ -1192,6 +1232,7 @@ void Backend::reloadQuestions()
     QVector<QuestionRecord> backup;
     for (const auto &row : activeQuestions_) {
         if (row.tier == QStringLiteral("talk_track")) {
+            talkTrackQuestions_.append(talkTrackRow(row));
             if (unfinishedTalkTrack(row))
                 continue;
             custom.push_back(row);
@@ -1201,24 +1242,25 @@ void Backend::reloadQuestions()
             backup.push_back(row);
         }
     }
+    questionBank_.replace(backup);
     approvedTracks_.load(tracks);
     talkRetriever_.load(custom);
     retriever_.load(backup);
     applyMatchTuning();
-    refreshWhisperPrompt();
+    refreshTranscriptVocabulary();
     indexQuestionMeanings();
 }
 
-void Backend::refreshWhisperPrompt()
+void Backend::refreshTranscriptVocabulary()
 {
-    QString corpus = currentResume().value(QStringLiteral("text")).toString();
+    QString talkTrack;
     for (const auto &row : activeQuestions_) {
         if (row.tier != QStringLiteral("talk_track") || unfinishedTalkTrack(row))
             continue;
-        corpus += QLatin1Char('\n') + row.canonical;
-        corpus += QLatin1Char('\n') + row.spoken;
+        talkTrack += QLatin1Char('\n') + row.canonical;
+        talkTrack += QLatin1Char('\n') + row.spoken;
     }
-    whisperPrompt_ = TranscriptReconciler::promptFromText(corpus);
+    vocabulary_ = TranscriptVocabulary(currentResume().value(QStringLiteral("text")).toString(), talkTrack);
 }
 
 QString Backend::candidateContext() const
@@ -1812,7 +1854,7 @@ void Backend::indexQuestionMeanings()
     if (preference(QStringLiteral("ai.embeddings"), QStringLiteral("lexical")) != QStringLiteral("ollama")) {
         talkRetriever_.setSemanticVectors({});
         retriever_.setSemanticVectors({});
-        meaningStatus_ = QStringLiteral("Meaning match is off. The embedding setting is lexical.");
+        meaningStatus_ = QStringLiteral("Word matching only. Choose Ollama embeddings in Model selection to include meaning.");
         emit settingsChanged();
         return;
     }
@@ -2425,7 +2467,6 @@ void Backend::publishHeard(const QString &text)
 
 void Backend::practiceAsk(const QString &question)
 {
-    reloadQuestions();
     publishHeard(question);
     for (auto &word : transcriptWords_) {
         auto map = word.toMap();
@@ -2441,8 +2482,9 @@ void Backend::practiceAsk(const QString &question)
 
 void Backend::injectTranscript(const QString &text, bool finalSegment)
 {
-    publishHeard(text);
-    handleUtterance(text, finalSegment);
+    const QString heard = vocabulary_.correctNames(text);
+    publishHeard(heard);
+    handleUtterance(heard, finalSegment);
     overlayOpen_ = true;
     setStatus(QStringLiteral("Simulated transcript. This did not come from the microphone."));
     emit sessionChanged();
@@ -2479,7 +2521,8 @@ void Backend::startSessionImpl(bool acknowledge, bool development, int mode, con
         setStatus(QStringLiteral("Could not open the local session database."));
         return;
     }
-    reloadQuestions();
+    // The active preparation, question edits and bank imports maintain the
+    // retrieval index. Starting capture must not rebuild it or restart embeddings.
     if (!history_->validate(mode, mic, confirmed))
         return;
     const bool retain = mode > 0 && !development;
@@ -2497,6 +2540,7 @@ void Backend::startSessionImpl(bool acknowledge, bool development, int mode, con
         return;
     }
     history_->prioritizeLive(true);
+    syncMeter();
     callProfile_ = profileId_;
     callJob_ = jobId_;
     liveMaterials_ = interviewMaterials();
@@ -2536,19 +2580,11 @@ void Backend::startSessionImpl(bool acknowledge, bool development, int mode, con
     interpretedQuestion_.clear();
     editedForUtterance_.clear();
     activeQuestionToken_.clear();
-    QStringList keywords;
-    for (const auto &fact : facts())
-        keywords.push_back(fact.toMap().value(QStringLiteral("category")).toString());
-    const QString transcription = preference(QStringLiteral("ai.transcription"), QStringLiteral("whisper"));
     QString whisperBlock;
-    if (transcription == QStringLiteral("openai")) {
-        ai_.startTranscription(keywords, QStringLiteral("An interview using the candidate's professional vocabulary."));
-    } else {
-        if (prepareWhisperModel())
-            whisperSamples_.clear();
-        else
-            whisperBlock = whisperStatus_;
-    }
+    if (transcriptionProvider() == QStringLiteral("openai")) {
+        startRemoteTranscription();
+    } else if (!prepareWhisperModel())
+        whisperBlock = whisperStatus_;
     history_->begin(sessionId_, retain ? mode : 0, mic, days);
     audio_->start(audioDevice_);
     if (sessionState_ == QStringLiteral("error")) {
@@ -2589,6 +2625,7 @@ void Backend::stopSession()
     const bool meetingSaved = tracker_.end(sessionId_);
     history_->prioritizeLive(false);
     sessionId_ = 0;
+    resumeRequired_ = false;
     if (!pendingNoteSession_)
         callText_.clear();
     liveMaterials_.clear();
@@ -2600,16 +2637,93 @@ void Backend::stopSession()
     refining_ = false;
     transcribing_ = false;
     sessionState_ = QStringLiteral("stopped");
-    audioLevel_ = 0;
+    updateAudioLevel(0);
     speechBuffer_.clear();
     if (meetingSaved)
         setStatus(pendingNoteSession_ ? QStringLiteral("Session stopped. Notes could not be saved. Retrying…")
-                                  : QStringLiteral("Session stopped. Audio capture and transcription are closed."));
+                                  : QStringLiteral("Session stopped."));
     emit sessionChanged();
+}
+
+void Backend::startRemoteTranscription()
+{
+    QStringList keywords;
+    for (const auto &fact : facts())
+        keywords.push_back(fact.toMap().value(QStringLiteral("category")).toString());
+    ai_.startTranscription(keywords, QStringLiteral("An interview using the candidate's professional vocabulary."));
+}
+
+void Backend::systemSleepChanged(bool sleeping)
+{
+    // Some systems deliver only a wake notification. In that case retire
+    // any stale capture handles before accepting new audio.
+    if (!sleeping_) {
+        sleeping_ = true;
+        syncMeter();
+        if (development_.playing()) development_.stop();
+        if (sessionOpen()) {
+            resumeRequired_ = paused_ = true;
+            history_->livePause(true);
+            flushCallNotes();
+            ++refinementSerial_;
+            activeQuestionToken_.clear();
+            refining_ = false;
+            ai_.stopTranscription();
+        }
+        if (replayTimer_) replayTimer_->stop();
+        audio_->stopPlayback();
+        audio_->stop();
+        examplePlayback_ = "stopped";
+        practiceListening_ = audioTestOnly_ = waitingForZoom_ = speechDetected_ = false;
+        resetSpeech();
+        updateAudioLevel(0);
+    }
+    if (sleeping) return;
+    sleeping_ = false;
+    // Recreate overlays on explicit resume, after display and focus changes.
+    // The same session, interview and notes remain open.
+    overlayOpen_ = false;
+    sessionState_ = sessionOpen() ? "paused" : "ready";
+    if (sessionOpen()) {
+        setPage("live");
+        setStatus("Paused after sleep. Resume to reconnect audio or stop the session.");
+    }
+    emit sessionChanged();
+    for (auto *window : QGuiApplication::topLevelWindows()) {
+        if (auto *quick = qobject_cast<QQuickWindow *>(window); quick && quick->isVisible()) {
+            if (auto *grabber = quick->mouseGrabberItem()) grabber->ungrabMouse();
+            quick->update();
+        }
+    }
+    QTimer::singleShot(500, this, [this] { if (!sleeping_) refreshAudioDevices(); });
 }
 
 void Backend::togglePause()
 {
+    if (sleeping_) return;
+    if (resumeRequired_) {
+        audio_->refreshDevices();
+        history_->refreshDevices();
+        if (!audio_->devices().contains(audioDevice_)) {
+            setStatus("The selected audio source is unavailable. Reconnect it or stop the session.");
+            return;
+        }
+        sessionState_ = "connecting";
+        resumeRequired_ = paused_ = false;
+        audio_->start(audioDevice_);
+        if (sessionState_ == "error") {
+            resumeRequired_ = paused_ = true;
+        } else {
+            overlayOpen_ = true;
+            history_->livePause(false);
+            if (transcriptionProvider() == "openai") startRemoteTranscription();
+            else prepareWhisperModel();
+            if (sessionState_ != "error" && !waitingForZoom_)
+                setStatus(whisperLoading() ? whisperStatus_ : "Reconnected to " + audioDevice_ + ".");
+        }
+        emit sessionChanged();
+        return;
+    }
     paused_ = !paused_;
     history_->livePause(paused_);
     if (paused_)
@@ -2673,15 +2787,20 @@ void Backend::saveApiKey(const QString &key, bool sessionOnly)
         return;
     }
     if (sessionOnly || !CredentialStore::secureStorageAvailable()) {
-        CredentialStore::setSessionKey(key);
+        apiStored_ = false;
+        if (account_.email().isEmpty())
+            CredentialStore::setSessionKey(key);
         ai_.setApiKey(key.trimmed());
         setStatus(CredentialStore::secureStorageAvailable()
                       ? QStringLiteral("Key kept for this session only.")
                       : QStringLiteral("Secure storage is unavailable. The key is kept in memory for this session only."));
     } else {
         QString error;
-        if (!CredentialStore::store(key, &error)) {
-            CredentialStore::setSessionKey(key);
+        apiStored_ = account_.email().isEmpty() ? CredentialStore::store(key, &error)
+                     : CredentialStore::storeNamed(account_.credential("openai"), key.trimmed(), &error);
+        if (!apiStored_) {
+            if (account_.email().isEmpty())
+                CredentialStore::setSessionKey(key);
             ai_.setApiKey(key.trimmed());
             setStatus(error + QStringLiteral(" Using a session-only key instead."));
         } else {
@@ -2719,9 +2838,76 @@ void Backend::testApiConnection()
                  });
 }
 
+void Backend::updateAudioLevel(float level)
+{
+    // Loopback can stop sending packets entirely when the source falls silent.
+    if (level > 0)
+        meterDecay_.start();
+    else
+        meterDecay_.stop();
+    if (level == audioLevel_)
+        return;
+    audioLevel_ = level;
+    emit audioLevelChanged();
+}
+
+void Backend::setMeterVisible(bool visible)
+{
+    meterVisible_ = visible;
+    syncMeter();
+}
+
+void Backend::setMeterStatus(const QString &message)
+{
+    if (meterStatus_ == message)
+        return;
+    meterStatus_ = message;
+    emit meterStatusChanged();
+}
+
+void Backend::syncMeter()
+{
+    const bool preview = !sleeping_ && meterVisible_ && !sessionOpen() && !practiceListening_ && !audioTestOnly_
+        && examplePlayback_ != QStringLiteral("playing") && !audioDevice_.isEmpty();
+    if (meterSource_ && (!preview || meterDevice_ != audioDevice_)) {
+        meterSource_.reset();
+        updateAudioLevel(0);
+        setMeterStatus({});
+    }
+    if (!preview || meterSource_)
+        return;
+
+    // A separate receiver keeps preview audio out of transcription, history and
+    // recovery. Destroying it cancels any queued signals from the previous source.
+    meterDevice_ = audioDevice_;
+    meterSource_.reset(createAudioCapture(nullptr));
+    auto *meter = meterSource_.get();
+    connect(meter, &AudioCaptureService::levelChanged, meter, [this](float level) {
+        updateAudioLevel(level);
+    });
+    connect(meter, &AudioCaptureService::captureState, meter, [this](const QString &state) {
+        if (state == QStringLiteral("waiting-zoom")) {
+            updateAudioLevel(0);
+            setMeterStatus(QStringLiteral("Waiting for Zoom"));
+        } else if (state == QStringLiteral("listening")) {
+            setMeterStatus({});
+        }
+    });
+    connect(meter, &AudioCaptureService::captureError, meter, [this](const QString &error) {
+        updateAudioLevel(0);
+        setMeterStatus(error);
+    });
+    meter->refreshDevices();
+    meter->start(meterDevice_);
+}
+
 void Backend::refreshAudioDevices()
 {
     audio_->refreshDevices();
+    if (meterSource_ && !meterStatus_.isEmpty()) {
+        meterDevice_.clear();
+        syncMeter();
+    }
 }
 
 void Backend::selectAudioDevice(const QString &device)
@@ -2983,7 +3169,7 @@ void Backend::importQuestionBank(const QStringList &paths)
     resourceMessage_.clear();
     emit resourcesChanged();
     setStatus(paths.isEmpty() ? QStringLiteral("Question bank sources removed.")
-        : QStringLiteral("Question bank updated. %1 questions across %2 sources.").arg(kept.size()).arg(paths.size()));
+        : QStringLiteral("Question bank updated · %1 questions").arg(kept.size()));
 }
 
 void Backend::requestLiveEdit(const RetrievalHit &hit, const QString &utterance)

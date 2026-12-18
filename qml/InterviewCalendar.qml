@@ -52,6 +52,8 @@ ColumnLayout {
     readonly property string taskLabel: pending.some(t => t.kind==="Reminder") ? "Reminders" : "Follow-ups"
     readonly property var activeMonth: entries.filter(e => inMonth(new Date(e.at*1000)))
     readonly property bool connected: !!backend.calendar.email && !backend.calendar.reconnect
+    readonly property bool needsAccess: !connected && !!backend.account.email
+        && (backend.calendar.usingSuperday || !backend.calendar.accounts.length)
     spacing: 14
     function key(d) { return Qt.formatDate(d, "yyyy-MM-dd") }
     function startOfMonth(d) { return new Date(d.getFullYear(),d.getMonth(),1,12) }
@@ -147,9 +149,19 @@ ColumnLayout {
         Item { Layout.fillWidth: true }
         ButtonSmall { text: "Applications  ↓"; quiet: true; onClicked: month.showApplications() }
         ButtonSmall {
-            text: month.connected ? "Import from Google" : "Connect Google"
-            enabled: !backend.sessionOpen
-            onClicked: month.google(!month.connected)
+            objectName: "calendarImport"
+            text: month.connected ? "Import from Google"
+                : month.needsAccess ? backend.account.waitingForGoogle ? "Retry approval"
+                    : backend.calendar.reconnect ? "Reconnect Calendar"
+                    : backend.account.calendarEnabled ? "Use my calendar" : "Allow Calendar"
+                : backend.account.email || backend.calendar.accounts.length ? "Calendar settings" : "Connect Google"
+            enabled: !backend.sessionOpen && !backend.calendar.busy
+                && (!month.needsAccess || !backend.account.busy || backend.account.waitingForGoogle)
+            onClicked: {
+                if (!month.needsAccess) month.google(!month.connected)
+                else if (backend.account.waitingForGoogle) backend.account.retrySignIn()
+                else backend.calendar.signIn()
+            }
         }
         ButtonSmall {
             text: "+ Event"
@@ -157,6 +169,11 @@ ColumnLayout {
             enabled: !backend.sessionOpen
             onClicked: month.scheduleAt(0,false)
         }
+    }
+    Copy {
+        visible: month.needsAccess && !!backend.account.status
+        text: backend.account.status
+        color: backend.account.problem ? Theme.warn : Theme.muted
     }
     GridLayout {
         id: layout
@@ -168,8 +185,9 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             spacing: 10
-            Rectangle {
+            GlassEdge {
                 id: grid
+                hoverArea: month
                 Layout.fillWidth: true
                 Layout.preferredHeight: month.gridHeight
                 radius: 11
@@ -210,6 +228,7 @@ ColumnLayout {
                         readonly property int capacity: items.length < 2 ? 1 : Math.max(1,Math.floor((height-30)/22))
                         readonly property int count: items.length > capacity ? Math.max(1,capacity-1) : items.length
                         objectName: "interviewDay-" + dateKey
+                        z: activeFocus || highlighted ? 1 : 0
                         x: 1 + Math.round(index%7*grid.column)
                         y: grid.weekHeight + Math.round(Math.floor(index/7)*grid.line)
                         width: Math.round((index%7+1)*grid.column)-Math.round(index%7*grid.column)
@@ -240,8 +259,6 @@ ColumnLayout {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: day.activate()
                         }
-                        Rectangle { width: parent.width; height: 1; color: "#373435" }
-                        Rectangle { visible: day.index%7!==0; width: 1; height: parent.height; color: "#373435" }
                         Rectangle {
                             anchors.fill: parent
                             color: "transparent"
@@ -340,6 +357,31 @@ ColumnLayout {
                         }
                     }
                 }
+                // Draw each rule once, using the same rounded boundaries as the day cells.
+                Repeater {
+                    model: month.weeks
+                    GlassEdge {
+                        required property int index
+                        glowSource: grid.glowSource
+                        x: 1
+                        y: grid.weekHeight + Math.round(index * grid.line)
+                        width: grid.width - 2
+                        height: 1
+                        color: "#373435"
+                    }
+                }
+                Repeater {
+                    model: 6
+                    GlassEdge {
+                        required property int index
+                        glowSource: grid.glowSource
+                        x: 1 + Math.round((index + 1) * grid.column)
+                        y: grid.weekHeight
+                        width: 1
+                        height: grid.height - grid.weekHeight - 1
+                        color: "#373435"
+                    }
+                }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -396,7 +438,7 @@ ColumnLayout {
                     onClicked: month.showFollowUps()
                 }
             }
-            Rectangle { color: Theme.line; Layout.fillWidth: true; implicitHeight: 1 }
+            GlassEdge { glowSource: grid.glowSource; color: Theme.line; Layout.fillWidth: true; implicitHeight: 1 }
             Flickable {
                 id: agendaScroll
                 Layout.fillWidth: true
@@ -443,7 +485,7 @@ ColumnLayout {
                                 enabled: !backend.sessionOpen
                                 onClicked: month.openTask(taskCard.t)
                             }
-                            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
+                            GlassEdge { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
                         }
                     }
                     Repeater {
@@ -465,7 +507,7 @@ ColumnLayout {
                             }
                             Repeater {
                                 model: group.modelData.events
-                                Rectangle {
+                                GlassEdge {
                                     id: card
                                     required property var modelData
                                     readonly property var e: modelData

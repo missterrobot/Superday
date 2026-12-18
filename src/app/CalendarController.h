@@ -18,6 +18,7 @@ class CalendarController final : public QObject
     Q_PROPERTY(bool canSend READ canSend NOTIFY changed)
     Q_PROPERTY(qint64 sending READ sending NOTIFY changed)
     Q_PROPERTY(bool saved READ saved NOTIFY changed)
+    Q_PROPERTY(bool usingSuperday READ usingSuperday NOTIFY changed)
     Q_PROPERTY(QVariantList accounts READ accounts NOTIFY changed)
     Q_PROPERTY(bool canCancelLogin READ canCancelLogin NOTIFY changed)
     Q_PROPERTY(QVariantList events READ events NOTIFY resultsChanged)
@@ -37,6 +38,7 @@ class CalendarController final : public QObject
     bool canSend() const { return client_.canSend() && !reconnect_; }
     qint64 sending() const { return sending_; }
     bool saved() const { return accounts_.value(slot_).stored; }
+    bool usingSuperday() const;
     QVariantList accounts() const;
     bool canCancelLogin() const { return operation_ == "login" || operation_ == "add" || operation_ == "picker"; }
     QVariantList events() const { return events_; }
@@ -48,7 +50,8 @@ class CalendarController final : public QObject
     Q_INVOKABLE void openEmail(const QString &url);
     Q_INVOKABLE void searchGmail(const QString &title);
     Q_INVOKABLE void signIn(bool write = false, bool gmail = false);
-    Q_INVOKABLE void addAccount(bool chooseClient = false);
+    Q_INVOKABLE void useSuperdayCalendar();
+    Q_INVOKABLE void addAccount();
     Q_INVOKABLE void useAccount(const QString &id);
     Q_INVOKABLE void removeAccount(const QString &id, bool revoke = false);
     Q_INVOKABLE QVariantMap reviewMail(qint64 id, const QString &to, const QString &subject, const QString &body);
@@ -95,9 +98,10 @@ class CalendarController final : public QObject
     bool reconnect_ = false, autoCheck_ = false;
     TrackerStore &store();
     void workspace();
+    void updateSuperdayCalendar(bool reauthorized = false);
+    QString calendarPreference() const;
     void setState(const QString &message, const QString &activity = {});
     void clearResults();
-    void pickClient(bool write, bool gmail);
     void startAdding(const QJsonObject &config, bool write, bool gmail);
     void activate(QString slot);
     bool forgetSlot(qint64 profile, const QString &slot);

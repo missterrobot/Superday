@@ -154,10 +154,10 @@ Window {
         Layout.preferredHeight: notes.height < 330 ? 28 : 32
         hoverEnabled: true
         onClicked: notes.select(number)
-        background: Rectangle {
-            radius: 6
+        background: ButtonSurface {
+            hovered: heading.enabled && heading.hovered
             color: heading.hovered || heading.visualFocus ? "#16ffffff" : "transparent"
-            Rectangle {
+            GlassEdge {
                 anchors.top: parent.top
                 width: parent.width
                 height: 1
@@ -212,10 +212,10 @@ Window {
         }
     }
 
-    Rectangle {
+    GlassEdge {
         objectName: "notesFrame"
         anchors.fill: parent
-        radius: notes.questionOverlay ? notes.questionOverlay.frameRadius : 12
+        radius: backend.overlayFrameRadius
         color: notes.questionOverlay ? notes.questionOverlay.frameColor : Qt.rgba(0.105, 0.098, 0.092, 0.74)
         border.width: 1
         border.color: notes.questionOverlay ? notes.questionOverlay.ringColor : Qt.rgba(0.92, 0.74, 0.56, 0.46)
@@ -375,7 +375,7 @@ Window {
                                 font.pixelSize: notes.readingSize
                                 text: modelData
                                 Accessible.name: modelData
-                                indicator: Rectangle {
+                                indicator: GlassEdge {
                                     x: 3
                                     y: 8
                                     implicitWidth: 16
@@ -459,7 +459,7 @@ Window {
                 visible: !notes.barOnly && notes.settings
                 Layout.fillWidth: true
                 spacing: 6
-                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: "#27ffffff" }
+                GlassEdge { Layout.fillWidth: true; implicitHeight: 1; color: "#27ffffff" }
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8

@@ -12,7 +12,7 @@ Dialog {
     padding: 24
     modal: true
     closePolicy: Popup.CloseOnEscape
-    background: Rectangle { color: Theme.panel; radius: Theme.radius; border.color: Theme.line }
+    background: GlassEdge { color: Theme.panel; radius: Theme.radius; border.color: Theme.line }
     readonly property var service: backend.calendar
     readonly property var current: backend.tracker.view.current || ({})
     readonly property var choice: service.selection
@@ -33,6 +33,7 @@ Dialog {
         return seconds ? Qt.formatDateTime(new Date(seconds * 1000),"ddd, MMM d, yyyy   h:mm ap t") : ""
     }
     function show(m, settings) {
+        backend.tracker.ensureStorage()
         target = m || ({})
         manage = !!settings || !canBrowse
         confirming = false
@@ -82,7 +83,7 @@ Dialog {
     }
     component Heading: Copy { color: Theme.text; font.weight: Font.DemiBold; font.pixelSize: 15 }
     component Action: AppButton { implicitHeight: 33; font.pixelSize: 12 }
-    component Rule: Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
+    component Rule: GlassEdge { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
     component Field: TextField {
         Layout.fillWidth: true
         implicitHeight: 36
@@ -102,7 +103,7 @@ Dialog {
                 }
             }
             Action {
-                text: "Google settings"
+                text: "Account settings"
                 enabled: !panel.service.busy
                 onClicked: { panel.close(); panel.googleSettingsRequested() }
             }
@@ -122,41 +123,28 @@ Dialog {
                 id: setup
                 width: parent.width - 16
                 spacing: 16
-                Heading { text: panel.linked ? "Connection settings" : panel.needsSelection ? "Choose an account in Google settings" : "Connect your Google account" }
+                Heading { text: panel.linked ? "Connection settings" : panel.needsSelection ? "Choose an account in Account settings"
+                    : backend.account.email ? backend.account.email : "Connect your Google account" }
                 Copy { text: panel.service.canCreate ? "Event creation enabled. Superday adds only events you choose to your primary calendar. Local edits and deletions stay local."
                     : "The standard connection reads your primary calendar. To add events, enable creation below." }
                 Copy { text: "Google’s creation permission allows reading, creating, changing and deleting events on calendars you own. Superday only reads and creates events. It never invites guests or reads Gmail." }
                 Copy { text: "Choose which interviews and contacts to save. Other events stay in memory while you browse. Calendar data is excluded from AI prompts." }
-                ColumnLayout {
+                ActionButton {
                     visible: !panel.linked && !panel.needsSelection
-                    Layout.fillWidth: true
-                    spacing: 10
-                    Heading { text: "One-time setup" }
-                    Copy { text: "1. Create a Google Cloud project named Superday and enable the Google Calendar API." }
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        Action { text: "Create project  ↗"; onClicked: Qt.openUrlExternally("https://console.cloud.google.com/projectcreate") }
-                        Action { text: "Calendar API  ↗"; onClicked: Qt.openUrlExternally("https://console.cloud.google.com/apis/library/calendar-json.googleapis.com") }
-                    }
-                    Copy { text: "2. In Google Auth Platform, name the app Superday. Choose External, leave it in Testing and add your Gmail address under Audience → Test users." }
-                    Copy { text: "3. In Clients, create a Desktop app and download its JSON file. Keep it outside the project folder. Choose it below to sign in." }
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        Action { text: "Google Auth Platform  ↗"; onClicked: Qt.openUrlExternally("https://console.cloud.google.com/auth/overview") }
-                        Action { text: "Select JSON and sign in"; prominent: true; enabled: !panel.service.busy; onClicked: panel.service.signIn() }
-                    }
+                    symbol: "google"
+                    text: !backend.account.email ? "Connect Google Calendar"
+                        : backend.account.calendarEnabled ? "Use my calendar" : "Allow Calendar"
+                    enabled: !panel.service.busy && !backend.account.busy
+                    onClicked: panel.service.signIn()
                 }
-                Copy { text: "Superday tries to save your connection in the system keyring. While the Google project is in Testing, expect to reconnect after seven days." }
                 Rule {}
                 Heading { text:"Thank-you emails" }
                 Copy { text:panel.service.canSend ? "Sending is enabled. Superday only sends after you review the email and click Send via Gmail."
-                    : "Optional Gmail send-only access lets you send a reviewed thank-you without giving Superday inbox access. Drafts stay local. Enable the Gmail API in your existing Google project first." }
+                    : "Optional Gmail send-only access lets you send a reviewed thank-you without giving Superday inbox access. Drafts stay local." }
                 Flow {
-                    visible: !panel.needsSelection && !panel.service.canSend && !panel.confirming
+                    visible: panel.linked && !panel.service.canSend && !panel.confirming
                     Layout.fillWidth:true; spacing:8; enabled:!panel.service.busy
-                    Action { text:"Gmail API  ↗"; onClicked:Qt.openUrlExternally("https://console.cloud.google.com/apis/library/gmail.googleapis.com") }
+
                     Action { text:"Enable Gmail"; onClicked:panel.service.signIn(panel.service.canCreate,true) }
                 }
                 Rule {}
@@ -178,9 +166,9 @@ Dialog {
                         onClicked: { panel.manage = false; panel.service.browse() }
                     }
                     Action { text: "Check linked interviews"; enabled: panel.canBrowse; onClicked: panel.service.refresh() }
-                    Action { text: "Reconnect"; onClicked: panel.service.signIn(panel.service.canCreate) }
+                    Action { text: "Reconnect"; visible: panel.service.reconnect; enabled: !backend.account.busy; onClicked: panel.service.signIn(panel.service.canCreate) }
                 }
-                Copy { visible: !panel.unlocked; text: "Unlock interview storage before browsing or linking events."; color: Theme.warn }
+                Copy { visible: !panel.unlocked; text: "Interview storage is locked. Check your system keyring or unlock it in Privacy."; color: Theme.warn }
                 Action { visible: !panel.unlocked; text: "Open Privacy"; onClicked: { panel.close(); panel.privacyRequested() } }
                 Action {
                     text: "Disconnect account"
@@ -190,7 +178,8 @@ Dialog {
                 }
                 Copy {
                     visible: panel.confirming
-                    text: "Disconnecting removes only the active Google account from this profile. Linked interviews stay on this device. Revoking also removes this app’s Google access for that account on other devices."
+                    text: panel.service.usingSuperday ? "Turn off Calendar for this profile? Superday sign-in, sync and saved interviews stay in place."
+                        : "Disconnecting removes only the active Google account from this profile. Linked interviews stay on this device. Revoking also removes this app’s Google access for that account on other devices."
                 }
                 Flow {
                     visible: panel.confirming
@@ -199,7 +188,7 @@ Dialog {
                     enabled: !panel.service.busy
                     Action { text: "Keep connected"; onClicked: panel.confirming = false }
                     Action { text: "Disconnect locally"; onClicked: { panel.confirming = false; panel.service.disconnectCalendar(false) } }
-                    Action { text: "Revoke and disconnect"; textColor: Theme.danger; visible: panel.linked; onClicked: {panel.confirming = false; panel.service.disconnectCalendar(true)} }
+                    Action { text: "Revoke and disconnect"; textColor: Theme.danger; visible: panel.linked && !panel.service.usingSuperday; onClicked: {panel.confirming = false; panel.service.disconnectCalendar(true)} }
                 }
             }
         }
@@ -310,6 +299,12 @@ Dialog {
             }
         }
         Copy { visible: !!text; text: panel.service.warning; color: Theme.warn }
+        Copy {
+            visible: !!backend.account.email && (!panel.linked || panel.service.usingSuperday)
+                     && !!backend.account.status && (backend.account.problem || backend.account.waitingForGoogle)
+            text: backend.account.status
+            color: backend.account.problem ? Theme.warn : Theme.muted
+        }
         RowLayout {
             visible: !!panel.service.status || panel.service.busy
             Layout.fillWidth: true

@@ -35,6 +35,7 @@ class Reply final : public QNetworkReply
                                emit finished();
                            });
     }
+    void setLocation(const QByteArray &location) { setRawHeader("Location", location); }
     void abort() override
     {
         if (!isFinished())
@@ -66,6 +67,7 @@ class Network final : public QNetworkAccessManager
     };
     QList<Call> calls;
     bool holdIdentity = false;
+    QByteArray nextLocation;
     QList<QPair<int, QByteArray>> responses;
     void queue(QJsonObject data, int status = 200)
     {
@@ -75,8 +77,13 @@ class Network final : public QNetworkAccessManager
     {
         calls.append(Call{op, req, data ? data->readAll() : QByteArray()});
         const auto response = responses.isEmpty() ? qMakePair(500, QByteArray()) : responses.takeFirst();
-        return new Reply(req, response.first, response.second, this,
-                         holdIdentity && req.url().path() == "/v1/userinfo");
+        auto *reply = new Reply(req, response.first, response.second, this,
+                                holdIdentity && req.url().path() == "/v1/userinfo");
+        if (!nextLocation.isEmpty()) {
+            reply->setLocation(nextLocation);
+            nextLocation.clear();
+        }
+        return reply;
     }
 };
 inline QJsonObject credentials()

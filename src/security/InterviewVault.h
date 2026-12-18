@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <functional>
 
 namespace ic
 {
@@ -19,6 +20,10 @@ class InterviewVault
     bool usePassphrase(const QString &passphrase);
     QByteArray seal(const QByteArray &plain, const QByteArray &purpose) const;
     QByteArray read(const QByteArray &sealed, const QByteArray &purpose) const;
+    // A self-contained operation for the encryption worker, with no database reference.
+    std::function<QByteArray()> backupRecoveryTask(const QString &phrase) const;
+    static QByteArray protectBackup(bool encrypt, const QByteArray &data, const QString &phrase, const QString &subject,
+                                    bool accountKey = false);
 
   private:
     Database &db_;

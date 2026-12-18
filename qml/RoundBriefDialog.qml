@@ -12,7 +12,7 @@ Dialog {
     modal: true
     padding: 22
     closePolicy: sharing || editing ? Popup.NoAutoClose : Popup.CloseOnEscape
-    background: Rectangle { color: Theme.surface; radius: 16; border.color: Theme.line }
+    background: GlassEdge { color: Theme.surface; radius: 16; border.color: Theme.line }
 
     readonly property var service: backend.debrief
     readonly property var dataView: service.briefing ? service.view : ({})
@@ -78,7 +78,7 @@ Dialog {
     }
     component Title: Copy { color:Theme.text; font.pixelSize:16; font.weight:Font.DemiBold }
     component Tag: Copy { color:Theme.accent; font.pixelSize:12; font.weight:Font.DemiBold }
-    component Rule: Rectangle { Layout.fillWidth:true; implicitHeight:1; color:Theme.line }
+    component Rule: GlassEdge { Layout.fillWidth:true; implicitHeight:1; color:Theme.line }
     component Action: AppButton { implicitHeight:32; font.pixelSize:12; leftPadding:11; rightPadding:11 }
     component Card: Rectangle {
         default property alias content: inner.data
@@ -222,7 +222,7 @@ Dialog {
                     text:brief.sharing ? brief.service.preview : (brief.candidate.text || "")
                     wrapMode:TextEdit.Wrap; textFormat:TextEdit.PlainText
                     selectByMouse:true; font.pixelSize:15; padding:16
-                    background:Rectangle { color:Theme.panel; radius:9; border.color:Theme.line }
+                    background:GlassEdge { color:Theme.panel; radius:9; border.color:Theme.line }
                 }
             }
             Copy { visible:brief.editing && !brief.ask && !backend.resumeId; text:"Select a resume before adding a Talk Track question." }

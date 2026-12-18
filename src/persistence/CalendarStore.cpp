@@ -110,6 +110,11 @@ void TrackerStore::addCalendarSlot(qint64 profile, const QString &slot)
 }
 void TrackerStore::selectCalendarSlot(qint64 profile, const QString &slot)
 {
+    // No explicit override means use the signed-in Superday account.
+    if (slot.isEmpty()) {
+        query("DELETE FROM calendar_connections WHERE profile_id=?", {profile});
+        return;
+    }
     ensure(query("INSERT INTO calendar_connections(profile_id,slot) SELECT profile_id,slot FROM google_accounts "
                  "WHERE profile_id=? AND slot=? ON CONFLICT(profile_id) DO UPDATE SET slot=excluded.slot",
                  {profile, slot}).numRowsAffected() == 1, "This Google account is unavailable for this profile.");

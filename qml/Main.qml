@@ -6,6 +6,8 @@ import Superday
 
 ApplicationWindow {
     id: window
+    readonly property bool workspaceDialogOpen: !!Overlay.overlay &&
+        Array.from(Overlay.overlay.children).some(item => item.visible && item.enabled && item.width > 0)
     width: 1180
     height: 760
     minimumWidth: 760
@@ -35,7 +37,7 @@ ApplicationWindow {
         x: parent.width - width - 20
         y: 66
         padding: 15
-        background: Rectangle { color: Theme.panel; radius: 10; border.color: Theme.accent }
+        background: GlassEdge { color: Theme.panel; radius: 10; border.color: Theme.accent }
         RowLayout {
             Label { text: "Reminder due"; color: Theme.text }
             AppButton {
@@ -44,13 +46,15 @@ ApplicationWindow {
                 onClicked: {
                     followUpReminder.close()
                     backend.page="dashboard"
-                    Qt.callLater(function(){ if (dashboardHost.item) dashboardHost.item.reviewDue() })
+                    if (dashboardHost.item?.reviewDue) dashboardHost.item.reviewDue()
+                    else dashboardHost.pendingReview = true
                 }
             }
             AppButton { text: "Later"; onClicked: followUpReminder.close() }
         }
     }
     title: "Superday"
+    font.family: Qt.platform.os === "windows" ? "Segoe UI" : Qt.application.font.family
     color: Theme.bg
 
     palette.button: Theme.panelAlt
@@ -76,16 +80,6 @@ ApplicationWindow {
 
     property var confirmAction: function() {}
 
-    function levelColor(level) {
-        if (level === "error")
-            return Theme.danger
-        if (level === "warn")
-            return Theme.warn
-        if (level === "ok")
-            return Theme.good
-        return Theme.text
-    }
-
     function problemColor(text) {
         const s = (text || "").toLowerCase()
         if (!s.length)
@@ -104,16 +98,6 @@ ApplicationWindow {
         return Theme.text
     }
 
-    function stateColor(state) {
-        if (state === "error" || state === "unmatched")
-            return Theme.danger
-        if (state === "listening" || state === "speech" || state === "prepared" || state === "refined")
-            return Theme.good
-        if (state === "paused" || state === "connecting" || state === "reconnecting" || state === "potential")
-            return Theme.warn
-        return Theme.muted
-    }
-
     readonly property var sections: [
         { label: "Workspace", page: "dashboard", glyph: "M2 2 H6 V6 H2 Z M10 2 H14 V6 H10 Z M2 10 H6 V14 H2 Z M10 10 H14 V14 H10 Z" },
         { label: "Talk Track", page: "talk", glyph: "M3 2 H13 Q14 2 14 3 V10 Q14 11 13 11 H7 L3 14 V11 H2 V3 Q2 2 3 2 Z M5 5 H11 M5 8 H9" },
@@ -130,7 +114,7 @@ ApplicationWindow {
         { label: "Talk Track", page: "talk" },
         { label: "Question Bank", page: "library" }
     ]
-    readonly property var settingsTabs: ["Routing", "ChatGPT", "Ollama", "Transcription", "Question bank", "API & privacy", "Google", "Diagnostics", "Development"]
+    readonly property var settingsTabs: ["Model selection", "ChatGPT", "Ollama", "Transcription", "Question bank", "API & privacy", "Account", "Diagnostics", "Development"]
     readonly property var pages: ["dashboard", "profile", "jobs", "preparation", "talk", "library", "live",
                                   "routing", "chatgpt", "ollama", "transcription", "matching", "privacy", "google", "diagnostics", "development"]
     readonly property int diagnosticsIndex: settingsTabs.indexOf("Diagnostics")
@@ -139,7 +123,6 @@ ApplicationWindow {
         : backend.page === "talk" || backend.page === "library" ? "talk" : "dashboard"
     property int settingsIndex: 0
     readonly property string visiblePage: section === "settings" ? pages[7 + settingsIndex] : backend.page
-    readonly property var downloadStatus: backend.modelDownload
 
     function switchSection(page) {
         if (page === "dashboard" && dashboardHost.item && dashboardHost.item.toCalendar)
@@ -158,8 +141,6 @@ ApplicationWindow {
     onVisiblePageChanged: {
         if (visiblePage === "ollama")
             backend.detectOllama()
-        else if (visiblePage === "live")
-            backend.refreshAudioDevices()
     }
 
     Connections {
@@ -191,10 +172,43 @@ ApplicationWindow {
 
     component PageHost: Loader {
         property bool visited: false
+        asynchronous: true
         StackLayout.onIsCurrentItemChanged: if (StackLayout.isCurrentItem) visited = true
         active: visited || StackLayout.isCurrentItem
         Layout.fillWidth: true
         Layout.fillHeight: true
+    }
+
+    component MatchSlider: Slider {
+        id: slider
+        Layout.fillWidth: true
+        stepSize: 0.01
+        implicitHeight: 28
+        leftPadding: 9
+        rightPadding: 9
+        background: Rectangle {
+            x: slider.leftPadding
+            y: (slider.height - height) / 2
+            width: slider.availableWidth
+            height: 5
+            radius: 3
+            color: Theme.line
+            Rectangle {
+                width: parent.width * slider.visualPosition
+                height: parent.height
+                radius: 3
+                color: Theme.accent
+            }
+        }
+        handle: GlassEdge {
+            implicitHeight: 16
+            implicitWidth: 16
+            radius: 8
+            x: slider.leftPadding + slider.visualPosition * slider.availableWidth - width / 2
+            y: (slider.height - height) / 2
+            color: slider.pressed ? Theme.text : Theme.accent
+            border.color: slider.visualFocus ? Theme.text : Theme.ink
+        }
     }
 
     component SectionTab: AppButton {
@@ -232,37 +246,21 @@ ApplicationWindow {
         }
     }
 
-    component ModelDownloadButton: AppButton {
-        required property string downloadKey
-        required property bool installed
-        downloading: backend.activeModelDownloads.includes(downloadKey)
-        text: downloading ? "Downloading" : installed ? "Downloaded" : "Download"
-        enabled: !installed && !downloading
-        implicitWidth: Math.max(112, contentItem.implicitWidth + leftPadding + rightPadding)
-    }
-
     header: Rectangle {
         implicitHeight: 62
         color: Theme.surface
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.line }
+        GlassEdge { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.line; hoverArea: window.contentItem }
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: Theme.pagePad
             anchors.rightMargin: Theme.pagePad
             spacing: 14
-            Rectangle {
-                implicitWidth: 28
-                implicitHeight: 28
-                radius: 8
-                color: Theme.accent
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: 12
-                    height: 12
-                    radius: 3
-                    rotation: 45
-                    color: Theme.ink
-                }
+            Image {
+                source: "qrc:/superday.png"
+                Layout.preferredWidth: 34
+                Layout.preferredHeight: 34
+                mipmap: true
+                smooth: true
             }
             Label {
                 text: "Superday"
@@ -293,9 +291,9 @@ ApplicationWindow {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: visible ? navItems.implicitHeight + 18 : 0
-            visible: window.section !== "live"
+            visible: window.section !== "live" && window.section !== "settings"
             color: Theme.surface
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.line }
+            GlassEdge { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.line; hoverArea: window.contentItem }
             Flow {
                 id: navItems
                 anchors.left: parent.left
@@ -306,26 +304,34 @@ ApplicationWindow {
                 anchors.rightMargin: Theme.pagePad
                 spacing: 6
                 Repeater {
-                    model: window.section === "settings" ? window.settingsTabs
-                         : window.section === "talk" ? window.answerTabs : window.workspaceTabs
+                    model: window.section === "talk" ? window.answerTabs : window.workspaceTabs
                     AppButton {
                         required property var modelData
-                        required property int index
-                        text: window.section === "settings" ? modelData : modelData.label
-                        selected: window.section === "settings" ? window.settingsIndex === index : backend.page === modelData.page
+                        text: modelData.label
+                        selected: backend.page === modelData.page
                         quiet: true
-                        font.pixelSize: Theme.fontSmall
-                        onClicked: {
-                            if (window.section === "settings")
-                                window.switchSetting(index)
-                            else
-                                window.switchSection(modelData.page)
-                        }
+                        font.pixelSize: 13
+                        onClicked: window.switchSection(modelData.page)
                     }
                 }
             }
         }
 
+        GridLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            columns: window.width < 950 ? 1 : 2
+            columnSpacing: 0
+            rowSpacing: 0
+            SettingsNav {
+                visible: window.section === "settings"
+                Layout.fillWidth: compact
+                Layout.fillHeight: !compact
+                compact: window.width < 950
+                tabs: window.settingsTabs
+                current: window.settingsIndex
+                onSelected: index => window.switchSetting(index)
+            }
         StackLayout {
             objectName: "mainPages"
             Layout.fillWidth: true
@@ -334,11 +340,16 @@ ApplicationWindow {
 
             PageHost {
                 id: dashboardHost
+                property bool pendingReview: false
+                onLoaded: {
+                    if (pendingReview && item.reviewDue) item.reviewDue()
+                    pendingReview = false
+                }
                 sourceComponent: backend.profileId ? trackedDashboard : setupDashboard
                 Component {
                     id: trackedDashboard
                     OpportunityDashboard {
-                        onGoogleSettingsRequested: window.switchSetting(window.settingsTabs.indexOf("Google"))
+                        onGoogleSettingsRequested: window.switchSetting(window.settingsTabs.indexOf("Account"))
                         onAddRole: jobDialog.open()
                         onEditRole: jobDialog.editSelected()
                         onDeleteRequested: function(id, roundName, sessionCount) {
@@ -364,23 +375,17 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 wrapMode: Text.Wrap
                             }
-                            Label {
-                                text: "You can start without a profile or resume. Add them later for personalized answers and interview tracking."
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontBody
-                                Layout.fillWidth: true
-                                wrapMode: Text.WordWrap
-                            }
                             Flow {
                                 Layout.fillWidth: true
                                 spacing: 10
-                                AppButton {
+                                ActionButton {
+                                    symbol: "play"
                                     text: backend.sessionOpen ? "Return to session" : "Open live session"
                                     prominent: true
                                     onClicked: backend.page = "live"
                                 }
-                                AppButton { text: "Create profile"; onClicked: createDialog.open() }
-                                AppButton { text: "Get question banks"; onClicked: window.switchSetting(4) }
+                                ActionButton { symbol: "person"; text: "Create profile"; onClicked: createDialog.open() }
+                                ActionButton { symbol: "books"; text: "Get question banks"; onClicked: window.switchSetting(4) }
                                 AppButton {
                                     text: "Load example interview"
                                     visible: !backend.sessionOpen
@@ -488,6 +493,7 @@ ApplicationWindow {
                             GlassCard {
                                 title: "Resume versions"
                                 fill: true
+                                Layout.alignment: Qt.AlignTop
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 300
                                 Layout.minimumWidth: 0
@@ -498,7 +504,7 @@ ApplicationWindow {
                                     clip: true
                                     model: backend.resumes
                                     spacing: 8
-                                    delegate: Rectangle {
+                                    delegate: GlassEdge {
                                         required property var modelData
                                         width: ListView.view.width
                                         height: resumeColumn.implicitHeight + 16
@@ -561,7 +567,8 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                                 Layout.preferredWidth: 600
-                                Layout.preferredHeight: 350
+                                Layout.preferredHeight: backend.previewKind === "pdf" || backend.previewKind === "rendering"
+                                    ? Math.max(390, Math.min(690, window.height - 380)) : 350
                                 property bool showText: false
                                 readonly property double selectedResume: backend.resumeId
                                 readonly property bool pdfVisible: backend.previewKind === "pdf" && !showText
@@ -598,6 +605,11 @@ ApplicationWindow {
                                         }
                                     }
                                     AppButton {
+                                        text: "Fit page"
+                                        visible: resumePreview.pdfVisible
+                                        onClicked: previewView.resetView(true)
+                                    }
+                                    AppButton {
                                         text: "Fit width"
                                         visible: resumePreview.pdfVisible
                                         onClicked: previewView.resetView()
@@ -627,17 +639,34 @@ ApplicationWindow {
                                         : "This resume has no preview available."
                                 }
 
+                                Label {
+                                    visible: backend.previewKind === "missing" && resumePreview.textVisible
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                    color: Theme.warn
+                                    text: "PDF preview unavailable. Showing extracted text."
+                                }
                                 Flickable {
                                     id: previewView
                                     objectName: "resumeViewport"
                                     property real zoom: 1
-                                    function resetView() {
+                                    property bool fitPage: false
+                                    readonly property real fitWidth: Math.max(0, width - 12)
+                                    readonly property real pageWidth: {
+                                        const size = pageImages.itemAt(0)?.sourceSize
+                                        if (fitPage && size && size.height > 0)
+                                            return Math.min(fitWidth, height * size.width / size.height)
+                                        return fitWidth * zoom
+                                    }
+                                    function resetView(wholePage = false) {
+                                        fitPage = wholePage
                                         zoom = 1
                                         contentX = 0
                                         contentY = 0
                                     }
                                     function zoomBy(factor) {
-                                        zoom = Math.max(0.4, Math.min(3, zoom * factor))
+                                        zoom = Math.max(0.15, Math.min(3, pageWidth / Math.max(1, fitWidth) * factor))
+                                        fitPage = false
                                         returnToBounds()
                                     }
 
@@ -668,14 +697,18 @@ ApplicationWindow {
                                     Column {
                                         id: pageColumn
                                         visible: resumePreview.pdfVisible
-                                        width: Math.max(0, previewView.width - 12) * previewView.zoom
+                                        width: previewView.pageWidth
+                                        x: Math.max(0, (previewView.fitWidth - width) / 2)
                                         spacing: 12
                                         Repeater {
+                                            id: pageImages
                                             model: resumePreview.pdfVisible ? backend.previewPages : []
                                             Image {
                                                 required property string modelData
                                                 source: modelData
                                                 asynchronous: true
+                                                cache: false
+                                                mipmap: true
                                                 width: pageColumn.width
                                                 height: sourceSize.width > 0 ? width * sourceSize.height / sourceSize.width : 0
                                                 fillMode: Image.PreserveAspectFit
@@ -736,7 +769,6 @@ ApplicationWindow {
                 sourceComponent: Component {
                     PageFrame {
                         title: "Job opportunities"
-                        blurb: "Jobs are a shared library. Saving one does not require an AI provider."
                         GlassCard {
                             title: "Library"
                             Layout.fillWidth: true
@@ -773,7 +805,7 @@ ApplicationWindow {
                                     clip: true
                                     spacing: 8
                                     model: backend.jobs
-                                    delegate: Rectangle {
+                                    delegate: GlassEdge {
                                         required property var modelData
                                         width: ListView.view.width
                                         height: jobCard.implicitHeight + 16
@@ -956,8 +988,6 @@ ApplicationWindow {
             PageHost {
                 sourceComponent: Component {
                     QuestionList {
-                        tier: "talk_track"
-                        heading: "Talk Track"
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                     }
@@ -966,9 +996,7 @@ ApplicationWindow {
 
             PageHost {
                 sourceComponent: Component {
-                    QuestionList {
-                        tier: "library"
-                        heading: "Question Bank"
+                    QuestionBank {
                         onManageSourcesRequested: window.switchSetting(4)
                         Layout.fillWidth: true
                         Layout.fillHeight: true
@@ -977,476 +1005,332 @@ ApplicationWindow {
             }
 
             PageHost {
-                sourceComponent: Component {
-                    PageFrame {
-                        title: "Live session"
-                        blurb: "Select the audio output where your interview is playing."
-                        GlassCard {
-                            title: "Capture"
-                            Layout.fillWidth: true
-                            Label {
-                                text: !backend.canStartSession ? "Local session database unavailable."
-                                      : (backend.profileName || "Guest") + " · "
-                                        + (backend.searchableQuestionCount > 0
-                                           ? backend.searchableQuestionCount + " saved questions available"
-                                           : "No saved questions. A connected AI provider can answer live.")
-                                color: backend.canStartSession ? Theme.text : Theme.danger
-                                font.pixelSize: Theme.fontBody
-                                font.bold: true
-                                textFormat: Text.PlainText
-                                wrapMode: Text.WordWrap
-                                Layout.fillWidth: true
-                            }
-                            RowLayout {
-                                visible: !backend.transcriptionConfigured
-                                Layout.fillWidth: true
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: "You can open a session and take notes. Set up transcription to hear questions."
-                                    color: Theme.warn
-                                    wrapMode: Text.WordWrap
-                                    font.pixelSize: Theme.fontBody
-                                }
-                                AppButton { text: "Set up transcription"; onClicked: window.switchSetting(3) }
-                            }
-                            Label {
-                                text: "Audio output"
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontBody
-                                wrapMode: Text.WordWrap
-                                Layout.fillWidth: true
-                            }
-                            ComboBox {
-                                id: outputPick
-                                enabled: !backend.sessionOpen
-                                Layout.fillWidth: true
-                                implicitHeight: Theme.controlHeight
-                                font.pixelSize: Theme.fontBody
-                                model: backend.audioDevices
-                                onActivated: function(index) { backend.selectAudioDevice(currentText) }
-                                function showSelected() {
-                                    for (let i = 0; i < backend.audioDevices.length; ++i) {
-                                        if (backend.audioDevices[i] === backend.audioDevice) {
-                                            currentIndex = i
-                                            return
-                                        }
-                                    }
-                                }
-                                Component.onCompleted: showSelected()
-                                Connections {
-                                    target: backend
-                                    function onAudioDevicesChanged() { outputPick.showSelected() }
-                                }
-                            }
-                            Label {
-                                text: backend.sessionOpen && backend.sessionState === "error" ? "Check audio or transcription settings"
-                                    : backend.waitingForZoom ? "Waiting for Zoom audio"
-                                    : backend.speechDetected ? "Speech detected"
-                                    : !backend.sessionOpen ? "Ready to test audio"
-                                    : backend.paused ? "Paused"
-                                    : !backend.transcriptionConfigured ? "Session open · Transcription unavailable"
-                                    : backend.sessionState === "connecting" ? "Connecting…" : "Listening"
-                                color: backend.speechDetected ? Theme.good : Theme.muted
-                                font.pixelSize: Theme.fontBody
-                            }
-                            CheckBox {
-                                visible: !!backend.tracker.view.current?.id && !backend.tracker.view.current?.archived && !backend.sessionOpen
-                                checked: backend.tracker.linkSession
-                                text: "Link to "+backend.jobTitle+" · "+(backend.tracker.nextMeeting ? "Selected interview #"+backend.tracker.nextMeeting : "New interview")
-                                onToggled: backend.tracker.linkSession=checked
-                            }
-                            AppButton {
-                                visible: !!backend.tracker.nextMeeting && !backend.sessionOpen
-                                text: "Use a new interview instead"
-                                onClicked: backend.tracker.prepareSession(0)
-                            }
-                            TranscriptCapture { id: recording }
-                            Flow {
-                                Layout.fillWidth: true
-                                width: parent.width
-                                spacing: 8
-                                AppButton {
-                                    visible: !backend.history.active
-                                    mark: !backend.exampleRecording ? "" : backend.examplePlayback === "playing" ? "pause" : "play"
-                                    text: !backend.exampleRecording ? "Get example WAV"
-                                        : backend.examplePlayback === "playing" ? "Pause example WAV" : "Play example WAV"
-                                    onClicked: backend.exampleRecording ? backend.toggleExampleWav() : window.switchSetting(4)
-                                }
-                                AppButton {
-                                    text: backend.sessionOpen ? "Stop session" : "Start session"
-                                    prominent: !backend.sessionOpen
-                                    enabled: backend.sessionOpen || (backend.canStartSession && recording.ready)
-                                    onClicked: backend.sessionOpen ? backend.stopSession() : recording.start()
-                                }
-                                AppButton { visible: backend.sessionOpen; text: "Show notes"; onClicked: backend.showNotes() }
-                            }
-                            AppButton { text: "Refresh devices"; onClicked: backend.refreshAudioDevices() }
-                        }
-                        GlassCard {
-                            title: "Heard"
-                            Layout.fillWidth: true
-                            KaraokeLine { Layout.fillWidth: true }
-                            Rectangle {
-                                Layout.fillWidth: true
-                                implicitHeight: 8
-                                radius: 4
-                                color: Qt.rgba(1, 1, 1, 0.08)
-                                Rectangle {
-                                    width: Math.min(parent.width, parent.width * Math.min(1, backend.audioLevel * 8))
-                                    height: parent.height
-                                    radius: 4
-                                    color: backend.speechDetected ? Theme.text : Theme.muted
-                                }
-                            }
-                        }
-                        GlassCard {
-                            title: "Current answer"
-                            Layout.fillWidth: true
-                            Label {
-                                Layout.fillWidth: true
-                                visible: text.length > 0
-                                text: backend.verificationWarning
-                                color: Theme.warn
-                                textFormat: Text.PlainText
-                                wrapMode: Text.WordWrap
-                                font.pixelSize: Theme.fontSmall
-                            }
-                            Label {
-                                text: backend.liveAnswer || backend.refinedAnswer || backend.preparedAnswer || "Waiting for a question…"
-                                color: Theme.text
-                                font.pixelSize: Theme.fontBody
-                                wrapMode: Text.WordWrap
-                                Layout.fillWidth: true
-                            }
-                        }
-                    }
+                id: liveHost
+                sourceComponent: Component { LiveSession { onOpenSettings: index => window.switchSetting(index) } }
+                Loader {
+                    anchors.fill: parent
+                    active: liveHost.visible && liveHost.status === Loader.Loading
+                    sourceComponent: Component { LiveSessionSkeleton {} }
                 }
             }
-
             PageHost {
-                sourceComponent: Component {
-                    PageFrame {
-                        title: "Model routing"
-                        GlassCard {
-                            title: "Presets"
-                            Layout.fillWidth: true
-                            Label {
-                                id: routingPreset
-                                text: "Last applied preset · " + backend.preference("ai.preset", "custom")
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontBody
-                            }
-                            Flow {
-                                Layout.fillWidth: true
-                                width: parent.width
-                                spacing: 8
-                                AppButton { text: "Hybrid"; onClicked: backend.applyAiPreset("hybrid") }
-                                AppButton { text: "Local"; onClicked: backend.applyAiPreset("local") }
-                                AppButton { text: "Prepared answers only"; onClicked: backend.applyAiPreset("prepared") }
-                                AppButton { text: "OpenAI API"; onClicked: backend.applyAiPreset("openai") }
-                                AppButton { text: "Custom"; onClicked: backend.applyAiPreset("custom") }
-                            }
-                        }
-                        GlassCard {
-                            title: "Task routing"
-                            Layout.fillWidth: true
-                            Label { text: "Preparation provider"; color: Theme.muted; font.pixelSize: Theme.fontSmall }
-                            ComboBox {
-                                id: prepProvider
-                                Layout.fillWidth: true
-                                implicitHeight: Theme.controlHeight
-                                font.pixelSize: Theme.fontBody
-                                model: ["chatgpt", "ollama", "openai", "none"]
-                                Component.onCompleted: currentIndex = Math.max(0, model.indexOf(backend.preference("ai.preparation", "openai")))
-                                onActivated: function(index) { backend.setPreference("ai.preparation", model[index]) }
-                            }
-                            Label { text: "Live answer provider"; color: Theme.muted; font.pixelSize: Theme.fontSmall }
-                            ComboBox {
-                                id: refineProvider
-                                Layout.fillWidth: true
-                                implicitHeight: Theme.controlHeight
-                                font.pixelSize: Theme.fontBody
-                                model: ["off", "chatgpt", "ollama", "openai"]
-                                Component.onCompleted: currentIndex = Math.max(0, model.indexOf(backend.preference("ai.refinement", "off")))
-                                onActivated: function(index) { backend.setPreference("ai.refinement", model[index]) }
-                            }
-                            Label {
-                                text: refineProvider.currentText === "chatgpt"
-                                      ? "ChatGPT uses speech after each pause and recent conversation to decide when to answer."
-                                      : "Writes answers for questions outside the bank and can refine saved answers."
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontSmall
-                                wrapMode: Text.WordWrap
-                                Layout.fillWidth: true
-                            }
-                            Label { text: "Transcription"; color: Theme.muted; font.pixelSize: Theme.fontSmall }
-                            ComboBox {
-                                id: transcriptionProvider
-                                Layout.fillWidth: true
-                                implicitHeight: Theme.controlHeight
-                                font.pixelSize: Theme.fontBody
-                                model: ["whisper", "openai"]
-                                Component.onCompleted: currentIndex = Math.max(0, model.indexOf(backend.preference("ai.transcription", "whisper")))
-                                onActivated: function(index) { backend.setPreference("ai.transcription", model[index]) }
-                            }
-                            Label { text: "Embeddings"; color: Theme.muted; font.pixelSize: Theme.fontSmall }
-                            ComboBox {
-                                id: embeddingProvider
-                                Layout.fillWidth: true
-                                implicitHeight: Theme.controlHeight
-                                font.pixelSize: Theme.fontBody
-                                model: ["lexical", "ollama", "openai"]
-                                Component.onCompleted: currentIndex = Math.max(0, model.indexOf(backend.preference("ai.embeddings", "lexical")))
-                                onActivated: function(index) { backend.setPreference("ai.embeddings", model[index]) }
-                            }
-                            Label {
-                                text: backend.retrievalMode
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontBody
-                                wrapMode: Text.WordWrap
-                                Layout.fillWidth: true
-                            }
-                            Connections {
-                                target: backend
-                                function onSettingsChanged() {
-                                    routingPreset.text = "Last applied preset · " + backend.preference("ai.preset", "custom")
-                                    prepProvider.currentIndex = prepProvider.find(backend.preference("ai.preparation", "openai"))
-                                    refineProvider.currentIndex = refineProvider.find(backend.preference("ai.refinement", "off"))
-                                    transcriptionProvider.currentIndex = transcriptionProvider.find(backend.preference("ai.transcription", "whisper"))
-                                    embeddingProvider.currentIndex = embeddingProvider.find(backend.preference("ai.embeddings", "lexical"))
-                                }
-                            }
-                        }
-                    }
-                }
+                sourceComponent: Component { RoutingSettings { onOpenSettings: index => window.switchSetting(index) } }
             }
-
             PageHost {
                 sourceComponent: Component {
                     PageFrame {
                         title: "ChatGPT"
                         GlassCard {
-                            title: "ChatGPT"
                             Layout.fillWidth: true
+                            RowLayout {
+                                Layout.fillWidth: true
+                                PanelTitle { text: "Subscription"; symbol: "chatgpt" }
+                                StateBadge {
+                                    text: backend.chatgptSessionOnly ? "Session only" : backend.chatgptReady ? "Connected" : backend.chatgptSignedIn ? "Access needed" : "Signed out"
+                                    tone: backend.chatgptSessionOnly ? Theme.warn : backend.chatgptReady ? Theme.good : backend.chatgptSignedIn ? Theme.warn : Theme.muted
+                                }
+                            }
                             Label {
-                                text: "Sign in uses the public dynamic client flow in a browser. Tokens stay in the secret service. A failed plan call does not fall back to a billed API key."
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontBody
-                                wrapMode: Text.WordWrap
+                                visible: backend.chatgptSessionOnly
+                                text: "Sign-in could not be saved. You may need to reconnect after restarting."
+                                color: Theme.warn
                                 Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                font.pixelSize: 13
                             }
-                            Label { text: backend.chatgptStatus; color: window.problemColor(backend.chatgptStatus); font.pixelSize: Theme.fontBody; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                            Flow {
+                            Label {
                                 Layout.fillWidth: true
-                                width: parent.width
-                                spacing: 8
-                                AppButton { text: "Sign in with ChatGPT"; onClicked: backend.signInWithChatGpt() }
-                                AppButton { text: "Disconnect"; onClicked: backend.disconnectChatGpt() }
-                                AppButton { text: "Refresh models"; onClicked: backend.refreshChatGptModels() }
-                                AppButton { text: "Test inference"; onClicked: backend.testChatGptInference() }
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                visible: !!text
+                                text: backend.chatgptStatus === "Not signed in"
+                                    ? (backend.account.email ? "Connect ChatGPT for this Superday account on this device."
+                                                             : "Connect ChatGPT for this local workspace.")
+                                    : backend.chatgptStatus === "Signed in. Plan inference is granted." ? "" : backend.chatgptStatus
+                                color: backend.chatgptStatus === "Not signed in" ? Theme.muted : window.problemColor(text)
+                                font.pixelSize: 13
                             }
-                            ComboBox {
+                            RowLayout {
+                                ActionButton {
+                                    text: backend.chatgptSignedIn ? "Reconnect" : "Sign in with ChatGPT"
+                                    symbol: "external"
+                                    prominent: !backend.chatgptReady
+                                    onClicked: backend.signInWithChatGpt()
+                                }
+                                AppButton {
+                                    visible: backend.chatgptSignedIn
+                                    text: "Disconnect"
+                                    textColor: Theme.danger
+                                    quiet: true
+                                    onClicked: backend.disconnectChatGpt()
+                                }
+                            }
+                        }
+                        GlassCard {
+                            visible: backend.chatgptReady
+                            Layout.fillWidth: true
+                            PanelTitle { text: "Model"; symbol: "spark" }
+                            RowLayout {
                                 Layout.fillWidth: true
-                                implicitHeight: Theme.controlHeight
-                                font.pixelSize: Theme.fontBody
-                                model: backend.chatgptModels
-                                textRole: "name"
-                                valueRole: "slug"
-                                currentIndex: model.length ? indexOfValue(backend.preference("chatgpt.model", "")) : -1
-                                displayText: currentIndex < 0 ? "Select a ChatGPT model" : currentText
-                                onActivated: backend.setPreference("chatgpt.model", currentValue)
+                                SettingsPicker {
+                                    objectName: "chatgptModel"
+                                    Accessible.name: "ChatGPT model"
+                                    model: backend.chatgptModels
+                                    textRole: "name"
+                                    valueRole: "slug"
+                                    currentIndex: model.findIndex(m => m.slug === backend.chatgptManualModel)
+                                    enabled: !backend.chatgptRefreshing && model.length > 1
+                                    displayText: backend.chatgptRefreshing ? "Checking available models…" : currentText
+                                    onActivated: index => backend.selectChatGptModel(model[index].slug)
+                                }
+                                ActionButton { symbol: "refresh"; hint: "Refresh models"; enabled: !backend.chatgptRefreshing; onClicked: backend.refreshChatGptModels() }
+                                ActionButton { text: "Test model"; symbol: "play"; enabled: !backend.chatgptRefreshing; onClicked: backend.testChatGptInference() }
                             }
                         }
                     }
                 }
             }
-
             PageHost {
                 sourceComponent: Component {
                     PageFrame {
                         title: "Ollama"
                         GlassCard {
-                            title: "Local models"
                             Layout.fillWidth: true
-                            Label {
-                                text: "Install Ollama yourself. This app does not install it or download a model until you ask."
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontBody
-                                wrapMode: Text.WordWrap
+                            RowLayout {
                                 Layout.fillWidth: true
-                            }
-                            Label { text: backend.ollamaStatus; color: window.problemColor(backend.ollamaStatus); font.pixelSize: Theme.fontBody; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                            TextField {
-                                id: ollamaUrlField
-                                Layout.fillWidth: true
-                                implicitHeight: Theme.controlHeight
-                                font.pixelSize: Theme.fontBody
-                                placeholderText: "http://127.0.0.1:11434"
-                                Component.onCompleted: text = backend.preference("ollama.baseUrl", "http://127.0.0.1:11434")
-                                onEditingFinished: backend.setPreference("ollama.baseUrl", text)
-                            }
-                            Flow {
-                                Layout.fillWidth: true
-                                width: parent.width
-                                spacing: 8
-                                AppButton { text: "Detect Ollama"; onClicked: backend.detectOllama() }
-                                AppButton { text: "Install instructions"; onClicked: Qt.openUrlExternally("https://ollama.com/download") }
-                                AppButton { text: "Test generation"; onClicked: backend.testOllamaGeneration() }
-                                AppButton { text: "Test embedding"; onClicked: backend.testOllamaEmbedding() }
-                            }
-                            Label {
-                                text: "Installed models. The label shows the parameter count and the size Ollama reports."
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontBody
-                                wrapMode: Text.WordWrap
-                                Layout.fillWidth: true
-                            }
-                            ComboBox {
-                                id: ollamaModelPick
-                                Layout.fillWidth: true
-                                implicitHeight: Theme.controlHeight
-                                font.pixelSize: Theme.fontBody
-                                model: backend.ollamaModels
-                                textRole: "label"
-                                onActivated: function(index) {
-                                    const row = backend.ollamaModels[index]
-                                    if (!row)
-                                        return
-                                    if (String(row.name).indexOf("embed") >= 0)
-                                        backend.useOllamaOffer(row.name, "embed")
-                                    else
-                                        backend.useOllamaOffer(row.name, "chat")
+                                PanelTitle { text: "Model server"; symbol: "ollama" }
+                                StateBadge {
+                                    text: backend.ollamaReachable ? "Online" : backend.ollamaStatus === "Not checked" ? "Checking" : "Offline"
+                                    tone: backend.ollamaReachable ? Theme.good : backend.ollamaStatus === "Not checked" ? Theme.muted : Theme.danger
+                                }
+                                ActionButton { symbol: "refresh"; hint: "Check server"; onClicked: backend.detectOllama() }
+                                ActionButton {
+                                    id: serverOptions
+                                    symbol: checked ? "up" : "sliders"
+                                    hint: "Server address and tests"
+                                    checkable: true
+                                    selected: checked
                                 }
                             }
                             Label {
-                                text: "These are the models you can download and then switch to. Sizes are the published Ollama library sizes."
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontBody
-                                wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
+                                visible: !backend.ollamaReachable || serverOptions.checked
+                                    || !backend.ollamaModels.some(m => !m.embeddingOnly)
+                                text: backend.ollamaReachable && !backend.ollamaModels.some(m => !m.embeddingOnly)
+                                    ? "Install an answer model to use Ollama for replies." : backend.ollamaStatus
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                font.pixelSize: 13
+                                color: !backend.ollamaReachable && backend.ollamaStatus !== "Not checked" ? Theme.danger
+                                    : backend.ollamaReachable && !backend.ollamaModels.some(m => !m.embeddingOnly) ? Theme.warn : Theme.muted
                             }
-                            Repeater {
-                                model: backend.ollamaOffers
-                                delegate: ColumnLayout {
-                                    required property var modelData
+                            RowLayout {
+                                Layout.fillWidth: true
+                                visible: !backend.ollamaReachable || serverOptions.checked
+                                TextField {
+                                    id: ollamaUrlField
                                     Layout.fillWidth: true
-                                    width: parent.width
-                                    spacing: 4
-                                    Label {
-                                        text: modelData.name + "  ·  " + modelData.parameters + " (parameters)  ·  " + modelData.size + " (download)"
-                                      + (modelData.role === "embed" ? "  ·  embeddings" : "  ·  answers")
-                                color: modelData.active ? Theme.good : Theme.text
-                                font.pixelSize: Theme.fontBody
-                                wrapMode: Text.WordWrap
-                                Layout.fillWidth: true
-                            }
-                            Flow {
-                                Layout.fillWidth: true
-                                width: parent.width
-                                spacing: 8
-                                AppButton { text: "Open link"; onClicked: Qt.openUrlExternally(modelData.url) }
-                                ModelDownloadButton {
-                                    objectName: "ollamaDownload-" + modelData.name
-                                    downloadKey: "ollama:" + modelData.name
-                                    installed: modelData.installed
-                                    onClicked: window.ask("Download Ollama model", "Ask the local Ollama server to download " + modelData.name + " (" + modelData.parameters + " parameters, " + modelData.size + " download)?", "Download", function() { backend.pullOllamaModel(modelData.name) })
+                                    implicitHeight: Theme.controlHeight
+                                    font.pixelSize: Theme.fontBody
+                                    Accessible.name: "Server address"
+                                    placeholderText: "http://127.0.0.1:11434"
+                                    Component.onCompleted: text = backend.preference("ollama.baseUrl", "http://127.0.0.1:11434")
+                                    onEditingFinished: if (text !== backend.preference("ollama.baseUrl", "http://127.0.0.1:11434")) {
+                                        backend.setPreference("ollama.baseUrl", text)
+                                        backend.detectOllama()
+                                    }
                                 }
-                                AppButton {
-                                    text: modelData.active ? "Active" : "Use"
-                                    prominent: modelData.active
-                                    enabled: modelData.installed
-                                    onClicked: if (!modelData.active) backend.useOllamaOffer(modelData.name, modelData.role)
-                                }
+                                ActionButton { symbol: "external"; text: "Get Ollama"; onClicked: Qt.openUrlExternally("https://ollama.com/download") }
                             }
+                            RowLayout {
+                                visible: serverOptions.checked
+                                ActionButton { text: "Test generation"; symbol: "play"; onClicked: backend.testOllamaGeneration() }
+                                ActionButton { text: "Test embedding"; symbol: "play"; onClicked: backend.testOllamaEmbedding() }
+                            }
+                        }
+                        Repeater {
+                            model: ["chat", "embed"]
+                            GlassCard {
+                                id: group
+                                required property string modelData
+                                readonly property bool matching: modelData === "embed"
+                                Layout.fillWidth: true
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    PanelTitle {
+                                        text: group.matching ? "Question matching" : "Answer models"
+                                        symbol: group.matching ? "books" : "chat"
+                                    }
+                                    StateBadge {
+                                        visible: group.matching
+                                        text: backend.ollamaMatching ? "Ollama selected" : "Optional · Off"
+                                        tone: backend.ollamaMatching ? Theme.live : Theme.muted
+                                    }
+                                    ActionButton {
+                                        visible: group.matching
+                                        symbol: "sliders"
+                                        hint: "Choose how questions are matched"
+                                        quiet: true
+                                        onClicked: window.switchSetting(0)
+                                    }
+                                }
+                                SettingsPicker {
+                                    visible: backend.ollamaReachable && model.length > 0
+                                    Accessible.name: group.matching ? "Installed embedding models" : "Installed answer models"
+                                    currentIndex: -1
+                                    displayText: currentIndex < 0 ? "Choose another installed model" : currentText
+                                    model: backend.ollamaModels.filter(m => (group.matching
+                                        ? m.embeddingOnly || m.capabilities.includes("embedding") : !m.embeddingOnly)
+                                        && !backend.ollamaOffers.some(o => o.role === group.modelData
+                                            && (m.name === o.name || m.name.startsWith(o.name + ":"))))
+                                    textRole: "label"
+                                    onActivated: index => backend.useOllamaOffer(model[index].name, group.modelData)
+                                }
+                                ModelList {
+                                    whisper: false
+                                    embeddings: group.matching
+                                    onRequestDownload: offer => window.ask("Download Ollama model",
+                                        "Download " + offer.name + " (" + offer.size + ") through the configured Ollama server?",
+                                        "Download", function() { backend.pullOllamaModel(offer.name) })
                                 }
                             }
                         }
                     }
                 }
             }
-
             PageHost {
                 sourceComponent: Component {
                     PageFrame {
                         title: "Transcription"
                         GlassCard {
-                            title: "Whisper"
                             Layout.fillWidth: true
-                            Label {
-                                text: backend.whisperCudaBuilt
-                                      ? "The compute setting applies the next time Whisper loads a model."
-                                      : "This build runs Whisper on the CPU."
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontBody
-                                wrapMode: Text.WordWrap
+                            RowLayout {
                                 Layout.fillWidth: true
+                                PanelTitle { text: "Local Whisper"; symbol: "wave" }
+                                StateBadge {
+                                    text: backend.transcriptionProvider !== "whisper" ? "OpenAI API selected"
+                                        : backend.whisperLoaded ? "Loaded" : backend.whisperModel ? "Model selected" : "Choose a model"
+                                    tone: backend.transcriptionProvider !== "whisper" ? Theme.live : backend.whisperModel ? Theme.good : Theme.warn
+                                }
+                                ActionButton {
+                                    visible: backend.transcriptionProvider !== "whisper"
+                                    text: "Model selection"
+                                    symbol: "route"
+                                    onClicked: window.switchSetting(0)
+                                }
                             }
                             RowLayout {
-                                visible: backend.whisperCudaBuilt
                                 Layout.fillWidth: true
-                                Label { text: "Compute"; color: Theme.muted; font.pixelSize: Theme.fontBody }
-                                ComboBox {
-                                    Accessible.name: "Whisper compute"
-                                    model: ["Automatic (CUDA when available)", "CPU"]
-                                    currentIndex: backend.preference("whisper.compute", "auto") === "cpu" ? 1 : 0
-                                    onActivated: function(index) { backend.setPreference("whisper.compute", index === 1 ? "cpu" : "auto") }
-                                }
-                            }
-                            Label { text: backend.whisperStatus; color: window.problemColor(backend.whisperStatus); font.pixelSize: Theme.fontBody; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                            Repeater {
-                                model: backend.whisperOffers
-                                delegate: ColumnLayout {
-                                    required property var modelData
+                                visible: !!backend.whisperModel || backend.whisperStatus !== "No model loaded"
+                                Label {
                                     Layout.fillWidth: true
-                                    width: parent.width
-                                    spacing: 4
+                                    text: backend.whisperStatus.includes("is not loaded yet") ? backend.whisperModel : backend.whisperStatus
+                                    visible: !!text
+                                    font.pixelSize: 13
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    color: backend.whisperLoaded || backend.whisperStatus.includes("is not loaded yet") ? Theme.muted : window.problemColor(text)
+                                }
+                                ActionButton {
+                                    visible: !!backend.whisperModel && (!backend.whisperLoaded || backend.accelerationStatus.includes("next model load"))
+                                    enabled: !backend.sessionOpen
+                                    text: backend.whisperLoaded ? "Reload model" : "Load model"
+                                    symbol: "refresh"
+                                    onClicked: backend.loadWhisperModel()
+                                }
+                            }
+                            GlassEdge { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
+                                Glyph { name: "chip"; ink: Theme.live; implicitWidth: 21 }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 3
+                                    Label { text: "Hardware acceleration"; font.pixelSize: 14; font.weight: Font.DemiBold; color: Theme.text }
                                     Label {
-                                        text: modelData.name + "  ·  " + modelData.parameters + " (parameters)  ·  " + modelData.size + " (download)"
-                                        color: modelData.active ? Theme.good : Theme.text
-                                        font.pixelSize: Theme.fontBody
-                                        wrapMode: Text.WordWrap
+                                        objectName: "accelerationStatus"
                                         Layout.fillWidth: true
+                                        text: backend.accelerationStatus
+                                        color: text.includes("failed") || text.includes("stopped") || text.includes("next model load") ? Theme.warn
+                                             : text.includes("Vulkan") || text.includes("CUDA (") ? Theme.good : Theme.muted
+                                        font.pixelSize: 13
+                                        wrapMode: Text.Wrap
                                     }
-                                    Flow {
-                                        Layout.fillWidth: true
-                                        width: parent.width
-                                        spacing: 8
-                                        AppButton { text: "Open link"; onClicked: Qt.openUrlExternally(modelData.url) }
-                                        ModelDownloadButton {
-                                            objectName: "whisperDownload-" + modelData.name
-                                            downloadKey: "whisper:" + modelData.name
-                                            installed: modelData.installed
-                                            onClicked: window.ask("Download Whisper model", "Download ggml-" + modelData.name + ".bin (" + modelData.parameters + " parameters, " + modelData.size + " download)?", "Download", function() { backend.downloadWhisperModel(modelData.name) })
-                                        }
-                                        AppButton {
-                                            text: modelData.active ? "Active" : "Use"
-                                            prominent: modelData.active
-                                            enabled: modelData.installed
-                                            onClicked: if (!modelData.active) backend.useWhisperOffer(modelData.name)
+                                }
+                                Switch {
+                                    id: accelerationSwitch
+                                    objectName: "whisperAcceleration"
+                                    Accessible.name: "Hardware acceleration for transcription"
+                                    enabled: backend.accelerationAvailable
+                                    checked: enabled && backend.accelerationEnabled
+                                    onToggled: backend.accelerationEnabled = checked
+                                    palette.highlight: Theme.accent
+                                    indicator: GlassEdge {
+                                        x: accelerationSwitch.leftPadding
+                                        y: (accelerationSwitch.height - height) / 2
+                                        implicitWidth: 43
+                                        implicitHeight: 24
+                                        radius: 12
+                                        color: accelerationSwitch.checked ? Theme.accent : Theme.line
+                                        border.color: accelerationSwitch.visualFocus ? Theme.text : color
+                                        Rectangle {
+                                            width: 18; height: 18; radius: 9
+                                            x: 3 + 19 * accelerationSwitch.visualPosition
+                                            y: 3
+                                            color: accelerationSwitch.checked ? Theme.ink : Theme.text
                                         }
                                     }
                                 }
                             }
-                            AppButton { text: "Choose a model file"; onClicked: backend.chooseWhisperFile() }
+                        }
+                        GlassCard {
+                            Layout.fillWidth: true
+                            RowLayout {
+                                Layout.fillWidth: true
+                                PanelTitle { text: "Speech models"; symbol: "download" }
+                                ActionButton { symbol: "folder"; text: "Open file"; onClicked: backend.chooseWhisperFile() }
+                            }
+                            ModelList {
+                                whisper: true
+                                onRequestDownload: offer => window.ask("Download Whisper model",
+                                    "Download ggml-" + offer.name + ".bin (" + offer.size + ")?",
+                                    "Download", function() { backend.downloadWhisperModel(offer.name) })
+                            }
                         }
                     }
                 }
             }
-
             PageHost {
                 sourceComponent: Component {
                     PageFrame {
                         title: "Question bank"
-                        GlassCard {
-                            title: "Downloads"
+                        property int bankSection: 0
+                        id: bankSettings
+                        onVisibleChanged: if (!visible) bankSection = 0
+                        RowLayout {
                             Layout.fillWidth: true
-                            Label {
-                                text: "Download from Superday on GitHub. Banks are added automatically and stay available offline."
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontBody
-                                wrapMode: Text.WordWrap
-                                Layout.fillWidth: true
+                            Repeater {
+                                model: [["download", "Downloads"], ["folder", "Sources"], ["sliders", "Matching"]]
+                                ActionButton {
+                                    required property int index
+                                    required property var modelData
+                                    symbol: modelData[0]
+                                    objectName: "bankSection-" + index
+                                    text: modelData[1]
+                                    selected: bankSettings.bankSection === index
+                                    onClicked: bankSettings.bankSection = index
+                                }
                             }
+                            Item { Layout.fillWidth: true }
+                            StateBadge {
+                                text: backend.questionBankCount + " questions"
+                                tone: backend.questionBankCount ? Theme.good : Theme.muted
+                            }
+                        }
+                        GlassCard {
+                            Layout.fillWidth: true
+                            visible: bankSettings.bankSection === 0
                             Repeater {
                                 model: backend.resourceOffers
                                 delegate: RowLayout {
@@ -1468,7 +1352,7 @@ ApplicationWindow {
                                         Label {
                                             text: offer.modelData.questions
                                                 ? offer.modelData.questions + " questions · " + Math.round(offer.modelData.bytes / 1000) + " KB"
-                                                : "WAV · " + (offer.modelData.bytes / 1000000).toFixed(1) + " MB · Play in Live session"
+                                                : "WAV · " + (offer.modelData.bytes / 1000000).toFixed(1) + " MB"
                                             color: Theme.muted
                                             font.pixelSize: Theme.fontSmall
                                             Layout.fillWidth: true
@@ -1481,7 +1365,8 @@ ApplicationWindow {
                                         color: Theme.good
                                         font.pixelSize: Theme.fontBody
                                     }
-                                    AppButton {
+                                    ActionButton {
+                                        symbol: offer.busy ? "close" : "download"
                                         visible: !offer.modelData.installed
                                         text: offer.busy ? "Cancel · " + Math.floor(100 * backend.downloads.progress) + "%"
                                             : offer.modelData.cached ? "Add bank" : "Download"
@@ -1503,15 +1388,9 @@ ApplicationWindow {
                             }
                         }
                         GlassCard {
-                            title: "Question bank sources"
+                            visible: bankSettings.bankSection === 1
                             Layout.fillWidth: true
-                            Label {
-                                text: "Add one or more JSON files. The bank searches their combined questions. For duplicate questions, the first file supplies the answer."
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontBody
-                                wrapMode: Text.WordWrap
-                                Layout.fillWidth: true
-                            }
+                            PanelTitle { text: "Source files"; symbol: "folder" }
                             Repeater {
                                 model: backend.questionBankPaths
                                 delegate: RowLayout {
@@ -1544,7 +1423,7 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 width: parent.width
                                 spacing: 8
-                                AppButton { text: "Add JSON files"; prominent: true; onClicked: backend.chooseQuestionBankFiles() }
+                                ActionButton { symbol: "plus"; text: "Add JSON files"; prominent: true; onClicked: backend.chooseQuestionBankFiles() }
                                 AppButton {
                                     text: "Refresh all"
                                     enabled: backend.questionBankPaths.length > 0
@@ -1552,95 +1431,97 @@ ApplicationWindow {
                                 }
                             }
                             Label {
-                                text: backend.questionBankCount + " questions across " + backend.questionBankPaths.length + " sources"
-                                color: backend.questionBankCount > 0 ? Theme.good : Theme.warn
-                                font.pixelSize: Theme.fontBody
+                                visible: backend.questionBankPaths.length > 1
+                                text: "For duplicates, the first file supplies the answer."
+                                color: Theme.muted
+                                font.pixelSize: 12
                             }
                         }
                         GlassCard {
-                            title: "Question matching"
+                            visible: bankSettings.bankSection === 2
                             Layout.fillWidth: true
-                            Label {
-                                text: "Meaning comes from nomic-embed-text, a local model that compares questions and does not write answers. These controls apply immediately to the last heard question. Tested defaults are word overlap 0.25, meaning 0.75, confirm at 0.80, and a gap of 0.05."
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontBody
-                                wrapMode: Text.WordWrap
+                            RowLayout {
                                 Layout.fillWidth: true
+                                PanelTitle { text: "Question matching"; symbol: "sliders" }
+                                ActionButton {
+                                    symbol: "refresh"
+                                    text: "Reset defaults"
+                                    onClicked: backend.setMatchTuning(0.25, 0.75, 0.80, 0.05)
+                                }
                             }
                             Label {
                                 text: backend.meaningStatus
-                                color: Theme.text
+                                color: window.problemColor(text)
                                 font.pixelSize: Theme.fontBody
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
                             }
-                            Label { text: "Word overlap  " + wordSlider.value.toFixed(2); color: Theme.text; font.pixelSize: Theme.fontSmall }
-                            Label {
-                                text: "How much shared wording raises the score. Higher means the heard question has to use more of the same words. At 0, wording is ignored."
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontSmall
-                                wrapMode: Text.WordWrap
+                            GridLayout {
                                 Layout.fillWidth: true
-                            }
-                            Slider {
-                                id: wordSlider
-                                Layout.fillWidth: true
-                                from: 0
-                                to: 1
-                                stepSize: 0.01
-                                Component.onCompleted: value = backend.matchLexical
-                                onMoved: backend.setMatchTuning(value, meaningSlider.value, confirmSlider.value, gapSlider.value)
-                            }
-                            Label { text: "Meaning  " + meaningSlider.value.toFixed(2); color: Theme.text; font.pixelSize: Theme.fontSmall }
-                            Label {
-                                text: "How much the embedding model’s reading counts. Higher lets a reworded question match. At 0, meaning is ignored."
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontSmall
-                                wrapMode: Text.WordWrap
-                                Layout.fillWidth: true
-                            }
-                            Slider {
-                                id: meaningSlider
-                                Layout.fillWidth: true
-                                from: 0
-                                to: 1
-                                stepSize: 0.01
-                                Component.onCompleted: value = backend.matchSemantic
-                                onMoved: backend.setMatchTuning(wordSlider.value, value, confirmSlider.value, gapSlider.value)
-                            }
-                            Label { text: "Confirm at  " + confirmSlider.value.toFixed(2); color: Theme.text; font.pixelSize: Theme.fontSmall }
-                            Label {
-                                text: "The score required before a bank question is accepted. Higher waits for a closer match."
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontSmall
-                                wrapMode: Text.WordWrap
-                                Layout.fillWidth: true
-                            }
-                            Slider {
-                                id: confirmSlider
-                                Layout.fillWidth: true
-                                from: 0
-                                to: 1
-                                stepSize: 0.01
-                                Component.onCompleted: value = backend.matchConfirm
-                                onMoved: backend.setMatchTuning(wordSlider.value, meaningSlider.value, value, gapSlider.value)
-                            }
-                            Label { text: "Gap to the next question  " + gapSlider.value.toFixed(2); color: Theme.text; font.pixelSize: Theme.fontSmall }
-                            Label {
-                                text: "How far the best question must lead the runner-up. Higher leaves a close pair unmatched."
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontSmall
-                                wrapMode: Text.WordWrap
-                                Layout.fillWidth: true
-                            }
-                            Slider {
-                                id: gapSlider
-                                Layout.fillWidth: true
-                                from: 0
-                                to: 0.4
-                                stepSize: 0.01
-                                Component.onCompleted: value = backend.matchGap
-                                onMoved: backend.setMatchTuning(wordSlider.value, meaningSlider.value, confirmSlider.value, value)
+                                columns: 2
+                                uniformCellWidths: true
+                                columnSpacing: 24
+                                rowSpacing: 10
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Label { text: "Shared wording   " + wordSlider.value.toFixed(2); color: Theme.text; font.pixelSize: 13 }
+                                    MatchSlider {
+                                        id: wordSlider
+                                        Layout.fillWidth: true
+                                        Accessible.name: "Shared wording"
+                                        from: 0
+                                        to: 1
+                                        stepSize: 0.01
+                                        Component.onCompleted: value = backend.matchLexical
+                                        onMoved: backend.setMatchTuning(value, meaningSlider.value, confirmSlider.value, gapSlider.value)
+                                    }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Label { text: "Similar meaning   " + meaningSlider.value.toFixed(2); color: Theme.text; font.pixelSize: 13 }
+                                    MatchSlider {
+                                        id: meaningSlider
+                                        Layout.fillWidth: true
+                                        Accessible.name: "Similar meaning"
+                                        from: 0
+                                        to: 1
+                                        stepSize: 0.01
+                                        Component.onCompleted: value = backend.matchSemantic
+                                        onMoved: backend.setMatchTuning(wordSlider.value, value, confirmSlider.value, gapSlider.value)
+                                    }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Label { text: "Minimum match score   " + confirmSlider.value.toFixed(2); color: Theme.text; font.pixelSize: 13 }
+                                    MatchSlider {
+                                        id: confirmSlider
+                                        Layout.fillWidth: true
+                                        Accessible.name: "Minimum match score"
+                                        from: 0
+                                        to: 1
+                                        stepSize: 0.01
+                                        Component.onCompleted: value = backend.matchConfirm
+                                        onMoved: backend.setMatchTuning(wordSlider.value, meaningSlider.value, value, gapSlider.value)
+                                    }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Label { text: "Lead over next match   " + gapSlider.value.toFixed(2); color: Theme.text; font.pixelSize: 13 }
+                                    MatchSlider {
+                                        id: gapSlider
+                                        Layout.fillWidth: true
+                                        Accessible.name: "Lead over next match"
+                                        from: 0
+                                        to: 0.4
+                                        stepSize: 0.01
+                                        Component.onCompleted: value = backend.matchGap
+                                        onMoved: backend.setMatchTuning(wordSlider.value, meaningSlider.value, confirmSlider.value, value)
+                                    }
+                                }
                             }
                             Connections {
                                 target: backend
@@ -1655,10 +1536,6 @@ ApplicationWindow {
                                         gapSlider.value = backend.matchGap
                                 }
                             }
-                            AppButton {
-                                text: "Tested defaults"
-                                onClicked: backend.setMatchTuning(0.25, 0.75, 0.80, 0.05)
-                            }
                         }
                     }
                 }
@@ -1669,14 +1546,16 @@ ApplicationWindow {
                     PageFrame {
                         title: "API & privacy"
                         GlassCard {
-                            title: "OpenAI API key"
                             Layout.fillWidth: true
-                            Label {
-                                text: "This key is billed separately from a ChatGPT subscription. It is used only when a task is set to the OpenAI API."
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontBody
-                                wrapMode: Text.WordWrap
+                            RowLayout {
                                 Layout.fillWidth: true
+                                PanelTitle { text: "OpenAI API key"; symbol: "key" }
+                                StateBadge { text: backend.apiKeyState; tone: backend.apiKeyState === "Not set" ? Theme.muted : Theme.good }
+                            }
+                            Label {
+                                text: "API use is billed separately from ChatGPT."
+                                color: Theme.muted
+                                font.pixelSize: 13
                             }
                             TextField {
                                 id: apiKey
@@ -1690,14 +1569,13 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 width: parent.width
                                 spacing: 8
-                                AppButton { text: "Save in secret storage"; onClicked: backend.saveApiKey(apiKey.text, false) }
-                                AppButton { text: "Session only"; onClicked: backend.saveApiKey(apiKey.text, true) }
+                                ActionButton { symbol: "shield"; text: "Save securely"; enabled: !!apiKey.text; prominent: true; onClicked: backend.saveApiKey(apiKey.text, false) }
+                                AppButton { text: "Session only"; enabled: !!apiKey.text; onClicked: backend.saveApiKey(apiKey.text, true) }
                                 AppButton { text: "Test connection"; onClicked: backend.testApiConnection() }
                             }
-                            Label { text: backend.apiKeyState; color: window.problemColor(backend.apiKeyState); font.pixelSize: Theme.fontBody; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                         }
                         GlassCard {
-                            title: "Privacy and speaking style"
+                            PanelTitle { text: "Speaking style"; symbol: "chat" }
                             Layout.fillWidth: true
                             TextField {
                                 Layout.fillWidth: true
@@ -1707,12 +1585,19 @@ ApplicationWindow {
                                 text: backend.preference("style", "Concise, specific, and spoken naturally.")
                                 onEditingFinished: backend.setPreference("style", text)
                             }
-                            Label {
+                        }
+                        GlassCard {
+                            Layout.fillWidth: true
+                            RowLayout {
                                 Layout.fillWidth: true
-                                wrapMode: Text.Wrap
+                                PanelTitle { text: "Transcript retention"; symbol: "shield" }
+                                StateBadge { text: "Off by default"; tone: Theme.good }
+                                ActionButton { text: "Live session"; symbol: "right"; onClicked: window.switchSection("live") }
+                            }
+                            Label {
+                                text: "Saving a transcript requires permission for each session."
                                 color: Theme.muted
-                                font.pixelSize: Theme.fontBody
-                                text: "Each session starts with Notes only. Choose transcript retention and confirm permission in Live session. Manage saved text in Workspace → Overview → Interviews."
+                                font.pixelSize: 13
                             }
                         }
                     }
@@ -1724,155 +1609,16 @@ ApplicationWindow {
             }
 
             PageHost {
-                sourceComponent: Component {
-                    PageFrame {
-                        title: "Diagnostics"
-                        GlassCard {
-                            title: "Session"
-                            Layout.fillWidth: true
-                            DiagRow { label: "Platform"; value: backend.platform }
-                            DiagRow { label: "Layer shell"; value: backend.layerShellAvailable ? "Likely available" : "Not attached" }
-                            DiagRow { label: "Session"; value: backend.sessionState; valueColor: window.stateColor(backend.sessionState) }
-                            DiagRow { label: "Workspace"; value: "Profile " + backend.profileId + " · Resume " + backend.resumeId + " · Job " + backend.jobId + " · Preparation " + backend.preparationId }
-                            DiagRow { label: "Example recording"; value: backend.exampleRecording || "Available in Settings → Question bank" }
-                            DiagRow { label: "Recorded estimate"; value: "$" + backend.estimatedSpend.toFixed(4) }
-                        }
-                        GlassCard {
-                            title: "Audio"
-                            Layout.fillWidth: true
-                            DiagRow { label: "Devices"; value: String(backend.audioDevices.length) }
-                            DiagRow { label: "Frames"; value: String(backend.audioFrameCount) }
-                            DiagRow { label: "Input"; value: backend.speechDetected ? "Speech" : "Quiet" }
-                            DiagRow { label: "Transcript"; value: backend.transcript }
-                        }
-                        GlassCard {
-                            title: "Match"
-                            Layout.fillWidth: true
-                            DiagRow { label: "Reason"; value: backend.matchReason; valueColor: window.problemColor(backend.matchReason) }
-                            DiagRow { label: "Confidence"; value: backend.matchConfidence.toFixed(2) }
-                            DiagRow { label: "Trace"; value: backend.retrievalTrace }
-                            DiagRow { label: "Retrieval"; value: backend.retrievalMode }
-                        }
-                        GlassCard {
-                            title: "Providers"
-                            Layout.fillWidth: true
-                            DiagRow { label: "ChatGPT"; value: backend.chatgptStatus; valueColor: window.problemColor(backend.chatgptStatus) }
-                            DiagRow { label: "Ollama"; value: backend.ollamaStatus; valueColor: window.problemColor(backend.ollamaStatus) }
-                            DiagRow { label: "Whisper"; value: backend.whisperStatus; valueColor: window.problemColor(backend.whisperStatus) }
-                        }
-                        GlassCard {
-                            title: "Notes"
-                            Layout.fillWidth: true
-                            DiagRow { label: "Scores"; value: "Lexical scores are overlap plus a hash embedding. They are not calibrated probabilities." }
-                            DiagRow { label: "Windows"; value: "Windows builds use WASAPI, Credential Manager, and the system file dialog. Those paths have not been executed on Windows." }
-                            DiagRow { label: "PDF preview"; value: "Page preview uses pdftocairo when it is installed. Qt PDF is not linked." }
-                            DiagRow { label: "Transcripts"; value: "Transcripts are not stored unless retention is turned on." }
-                        }
-                    }
-                }
+                sourceComponent: Component { DiagnosticsPage {} }
             }
             PageHost {
                 sourceComponent: Component { DevelopmentPage {} }
             }
         }
-
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 38
-            color: Theme.surface
-            Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Theme.line }
-            ProgressBar {
-                id: downloadProgress
-                objectName: "modelDownloadProgress"
-                visible: Boolean(window.downloadStatus.name)
-                Accessible.name: "Model download progress"
-                Accessible.description: downloadLabel.text
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.right: parent.right
-                height: 3
-                padding: 0
-                indeterminate: visible && window.downloadStatus.progress < 0
-                value: visible ? Math.max(0, window.downloadStatus.progress) : 0
-                Behavior on value { NumberAnimation { duration: 150 } }
-                background: Rectangle { color: Theme.panelAlt }
-                contentItem: Item {
-                    clip: true
-                    Rectangle {
-                        id: downloadFill
-                        height: parent.height
-                        width: downloadProgress.indeterminate ? parent.width * 0.24
-                               : parent.width * downloadProgress.visualPosition
-                        color: Theme.good
-                        NumberAnimation on x {
-                            running: downloadProgress.visible && downloadProgress.indeterminate
-                            from: -downloadFill.width
-                            to: downloadProgress.width
-                            duration: 1550
-                            loops: Animation.Infinite
-                            onStopped: downloadFill.x = 0
-                        }
-                    }
-                }
-            }
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: Theme.pagePad
-                anchors.rightMargin: Theme.pagePad
-                spacing: 8
-                Rectangle {
-                    implicitWidth: 6
-                    implicitHeight: 6
-                    radius: 3
-                    color: backend.status.length ? window.levelColor(backend.statusLevel) : Theme.good
-                }
-                Label {
-                    id: downloadLabel
-                    objectName: "modelDownloadLabel"
-                    visible: downloadProgress.visible
-                    text: {
-                        const download = window.downloadStatus
-                        if (!download.name)
-                            return ""
-                        if (download.progress === 1)
-                            return download.name + " · 100%"
-                        if (download.progress < 0)
-                            return download.name + (download.stage ? " · " + download.stage : " · Downloading…")
-                        return download.name + " · " + Math.floor(download.progress * 100) + "%" + (download.perLayer ? " of layer" : "")
-                    }
-                    textFormat: Text.PlainText
-                    color: Theme.good
-                    font.pixelSize: Theme.fontSmall
-                    elide: Text.ElideRight
-                    Layout.maximumWidth: parent.width * 0.55
-                    ToolTip.visible: downloadHover.hovered && truncated
-                    ToolTip.text: text
-                    HoverHandler { id: downloadHover }
-                }
-                Label {
-                    text: backend.status || "Ready"
-                    textFormat: Text.PlainText
-                    color: Theme.muted
-                    font.pixelSize: Theme.fontSmall
-                    elide: Text.ElideRight
-                    Layout.fillWidth: true
-                    ToolTip.visible: statusHover.hovered && truncated
-                    ToolTip.text: text
-                    HoverHandler { id: statusHover }
-                }
-                AppButton {
-                    visible: backend.canUndoDelete
-                    text: "Undo"
-                    quiet: true
-                    onClicked: backend.undoDeleteTalkTrack()
-                }
-                Label {
-                    visible: backend.sessionOpen
-                    text: "Live session active"
-                    color: Theme.accent
-                    font.pixelSize: Theme.fontSmall
-                }
-            }
+        }
+        StatusStrip {
+            onDiagnostics: window.switchSetting(window.diagnosticsIndex)
+            onAccountRequested: window.switchSetting(window.settingsTabs.indexOf("Account"))
         }
     }
 
@@ -1904,7 +1650,7 @@ ApplicationWindow {
                         newProfileName.text = ""
                         createDialog.close()
                         if (returnToGoogle)
-                            window.switchSetting(window.settingsTabs.indexOf("Google"))
+                            window.switchSetting(window.settingsTabs.indexOf("Account"))
                     }
                 }
             }
@@ -2074,6 +1820,7 @@ ApplicationWindow {
 
     Loader {
         id: questionLoader
+        asynchronous: true
         active: backend.overlayOpen
         source: "Overlay.qml"
         onLoaded: {
@@ -2085,6 +1832,7 @@ ApplicationWindow {
 
     Loader {
         id: notesLoader
+        asynchronous: true
         active: backend.sessionOpen && !!questionLoader.item
         source: "NotesOverlay.qml"
         onLoaded: {

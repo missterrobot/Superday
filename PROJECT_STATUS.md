@@ -1,6 +1,6 @@
 # Project status
 
-Updated 2026-12-17.
+Updated 2026-12-18.
 
 ## Environment
 
@@ -22,9 +22,9 @@ Updated 2026-12-17.
 | 5 Practice pipeline | Implemented | Manual questions and deterministic transcript injection use the same retrieval path. The example interview loads without an AI call. Refinement validation is tested. Live model refinement is not. |
 | 6 Linux audio and transcription | Compiled | Pulse capture converts S16LE and float32le to 24 kHz mono PCM16. whisper.cpp 1.9.6 is linked CPU-only. No ggml model is on disk, so transcription has not run. Device enumeration and live capture are not manually verified. |
 | 7 Linux overlay | Implemented | Compact floating window: live transcript, projected question, match score, stable prepared answer, and a separate refined answer. Ordinary Qt window flags. KDE layer-shell is not attached. Not click-tested on Plasma in this pass. |
-| 8 Windows adapters | Cross-linked | MinGW x64 linked the app and tests on Linux. Native Windows verification remains open. See [build and checks](BUILD_WINDOWS.md). |
-| 9 Integration | Partial | Example retrieval is automatic. Live ChatGPT, Ollama generation, Whisper, and the example WAV have not been run. No latency measurements. |
-| 10 Distribution | Not started | No release artifacts. |
+| 8 Windows adapters | Partial | Native MinGW x64 builds and tests run on Windows. Physical capture and the desktop acceptance checks remain open. See [build and checks](BUILD_WINDOWS.md). |
+| 9 Integration | Partial | CPU Whisper has been timed with replayed speech on Windows. See the dated verification notes for device and provider coverage. |
+| 10 Distribution | Partial | One local unsigned Windows installer passed CPU and GPU tests. Linux packaging has a script and still needs a native build and verification. |
 
 ## MVP revision 1
 
@@ -32,7 +32,7 @@ Updated 2026-12-17.
 | --- | --- | --- |
 | Profile, resume, job, and preparation split | Automatically tested | Schema v2. Backup before migration. Profile name is user-entered. |
 | Resume versions and active resume | Automatically tested | Checksum duplicate detection, per-resume facts, restart reload. |
-| PDF page preview | Implemented | Uses `pdftocairo` when installed. Not clicked through on Plasma. Qt PDF is not linked. |
+| PDF page preview | Tested on Windows | The installer includes a local Windows.Data.Pdf helper. Linux uses `pdftocairo` when installed. Plasma still needs a manual check. |
 | Job library | Automatically tested | URL or pasted text, no AI key required to save. |
 | Shared workspace | Implemented | One selection for every page, restored from preferences. |
 | ChatGPT subscription, Ollama, whisper.cpp | Compiled | See revision 2. Local hash retrieval still works without a key. |
@@ -214,6 +214,149 @@ On the Plasma desktop, load the example interview and practice a paraphrase with
 
 ### 2026-12-17 · Google account settings
 
-- [Settings → Google](docs/GOOGLE_CALENDAR.md#link-and-switch-google-accounts) supports multiple linked accounts per candidate profile with one active calendar and sender. Schema 9 keeps the previous selection and copies only the existing keyring reference into the account list. Each new account has a separate sign-in and permissions. Switching clears pending email reviews and Calendar selections.
+- [Calendar account settings](docs/GOOGLE_CALENDAR.md#link-and-switch-calendar-accounts) support multiple linked accounts per candidate profile with one active calendar and sender. Schema 9 keeps the previous selection and copies only the existing keyring reference into the account list. Each new account has a separate sign-in and permissions. Switching clears pending email reviews and Calendar selections.
 - Standard and CUDA Linux builds each passed 66/66 core tests. Three Python QA checks passed. Tests include upgrading a single-account database, switching and persisting the selection, rejecting a different identity during reconnect, scope isolation and profile cleanup.
 - Isolated offscreen CUDA UI checks passed at 100% and 125% scaling. They covered profile creation, client JSON validation, adding and switching accounts, cancellation, refusal, duplicate identity, permissions, locked and unavailable keyring behavior, disconnection and revocation. The tests used a loopback callback, simulated Google replies, file selection and keyring, and an intercepted browser handler. No live account, Google Cloud configuration, message delivery or Windows desktop was exercised.
+
+### 2026-12-17 · CPU transcription on Windows
+
+- The windows-cpu Release preset runs whisper.cpp 1.9.6 with CUDA disabled. The Windows test machine used OS build 26200, an i5-13420H, MSYS2 UCRT64 GCC 16.2 and Qt 6.12.1. See [Windows verification](BUILD_WINDOWS.md) for the setup.
+- Live and replayed PCM use one scheduling path. It keeps 250 ms of lead-in, takes previews only when the decoder is free, adapts cadence to the previous decode time and interrupts outdated previews for full passes. A pause of 2 seconds ends a turn. Between 20 and 24 seconds the buffer prefers a clause break, with a shared second for uninterrupted speech at the limit. A suspended loopback source also closes on a timer.
+- CPU previews can use the locally installed base.en model with a shorter encoder context. The selected model keeps its full context for completed speech and recovery. Preview text may change. Neither previews nor their timing are saved as final transcript rows.
+- An isolated native backend test used a temporary database, fake credentials and audio devices. In a timed run of the 11-second whisper.cpp speech sample repeated after a 3-second pause, the first caption appeared 1.40 seconds from the start of the stream. With base.en previews and small.en finals, both final results matched the 22 words after case and punctuation normalization. The last correction arrived 4.76 seconds after the last packet, including the pause timeout. This excludes model load and is a sample measurement, not a latency guarantee.
+- Replayed the pinned Example Questions.wav with no speakers or microphone. Checked the buyout, debt capacity and EBITDA wording. Hardware capture, live Zoom, Windows CUDA, Linux regression tests and accuracy across speakers remain unverified.
+- All 69 native tests passed. The base.en continuous replay retained all three repetitions (66 words ignoring case and punctuation). When the 111-second interview was fed in a burst, six full windows returned in order in about 21.5 seconds on this machine. The installed executable matched the tested binary and stayed up during an offscreen startup check.
+
+### 2026-12-17 · Optional transcription acceleration
+
+- The shared **Settings → Transcription → Hardware acceleration** switch keeps the existing automatic or CPU preference. The current engine is shown after model load. The default installer includes a local Vulkan helper for discrete GPUs. The main application uses CPU when the helper or driver is absent and retries a failed GPU window on CPU. The existing developer CUDA preset remains available. Ollama is independent.
+- On Windows 11, both installer choices used an identical application executable. Tests ran from isolated install directories with the development kit removed from PATH. The CPU-only choice omitted the helper and Vulkan loader. The default choice ran small.en on the NVIDIA GeForce RTX 3050 6GB Laptop GPU and switched to CPU after a settings change and model reload. The app started offscreen in the installed and development directories. The UI checks added Qt's offscreen plugin to the test directories.
+- All 71 native tests passed. Real speech checks used whisper.cpp's JFK sample. One cold GPU decode exceeded the 15-second limit and triggered CPU recovery. Subsequent GPU runs passed. A timed replay with simulated capture showed the first caption at 1.43 seconds and the final text at 11.53 seconds from the start of an 11-second stream, excluding model load. Forcing the helper to exit mid-replay still produced all 22 words on CPU. These timings describe one machine and sample.
+- [Windows packaging](BUILD_WINDOWS.md) produces an unsigned per-user NSIS installer. [Linux packaging](BUILD_LINUX.md) uses the system Qt runtime. Both Linux installation modes were checked under Git Bash with fixture files. A native Linux build, fresh-machine installation, live microphone and meeting capture, additional GPU vendors and the optional CUDA helper remain unverified.
+
+### 2026-12-17 · Live session, settings and desktop identity
+
+- Live session pairs audio and retention controls with the transcript and current answer. Settings groups services, workspace options and tools in a sidebar or a compact category selector. Provider shortcuts indicate missing setup. Routine status messages clear after 6.5 seconds. The pulse button opens the last update and links to Diagnostics. Permission, retention and microphone warnings remain in context.
+- The rounded S in the header, window icon, Windows resources, installer and Linux launcher comes from `scripts/render-icon.cpp`. Rebuild the PNG and multi-size ICO together when changing the design. Windows extracted the matching icon from the application, installer and uninstaller. Both Linux packaging modes installed the PNG and desktop entry under an isolated home with fixture binaries in Git Bash.
+- Windows passed 71/71 tests including small.en on Vulkan and CPU. Offscreen checks with a disposable profile and simulated capture rendered all nine settings categories, exercised routing presets, acceleration, matching, a notes-only session and status details, and checked compact layouts at 100% and 125% scaling. The local executable and an isolated install both launched offscreen. Physical capture, a live account workflow and native Linux desktop rendering were outside this check.
+
+### 2026-12-17 · Mode selection and audio preview
+
+- Settings uses SVG provider logos and separates Ollama answer models from optional question matching. The Local preset enables Ollama matching. Word matching works with any live answer provider.
+- The visible Live session tab monitors levels from the selected output before a session starts. The preview has no transcription or history connection. It releases the source when hidden, minimized or handing off to a session.
+- ChatGPT refreshes the available models after account restoration. Automatic prefers quick reply models from that list. Explicit choices are now saved separately from the resolved model ID. The old single preference could also represent an automatic choice, so the first successful refresh uses Automatic. A session-only warning identifies sign-ins that cannot be saved.
+- All 72 Windows tests passed, including credential storage, model ranking and speech decoding on Vulkan and CPU. An authenticated model lookup succeeded and a separate process restored the sign-in and selected model. Offscreen tests exercised manual and automatic selection, simulated audio levels, switching sources, idle decay, hiding the tab and session handoff. The local build and isolated installer both launched. No live inference, meeting audio, physical device capture or native Linux tests were run for this change.
+
+### 2026-12-17 · Prevent duplicate audio during example playback
+
+- During a live session, local Whisper used to receive both the original WAV and the copy picked up by PC output. The speaker delay interleaved different parts of each word. A Windows test with 150 ms of simulated output delay reproduced garbled speech on the RTX 3050. For a 42-second excerpt the audio clock advanced by 84 seconds (1,344,000 samples at 16 kHz).
+- Local replay now uses only the file for transcription, the level meter, timing and recovery. Pausing the example or finishing it restores device input. A live API session keeps the selected device. The audio callbacks read the transcription preference from memory. See the [Windows replay check](BUILD_WINDOWS.md#example-replay-regression-check).
+- In the same test after the fix, the clock advanced by 42 seconds (672,000 samples) and the transcript matched the clean control. The complete 111.35-second example produced 1,781,600 samples and the same normalized text on small.en with Vulkan and forced CPU. This comparison measures consistency with a replay without speaker feedback. Word accuracy against a human transcript remains unmeasured.
+- All 72 Windows tests passed. An isolated backend test checked the meter, pause, resume, recovery buffer, end of playback and starting a session during replay. Some GPU runs timed out on the first decode and recovered on CPU, including one during concurrent testing. Physical speaker capture, live API calls and native Linux execution were outside these tests.
+
+### 2026-12-17 · Superday accounts and private cloud backups
+
+- [Settings → Account](docs/GOOGLE_CALENDAR.md) opens Google in the system browser using the registered public desktop client, a loopback callback and PKCE. The initial request covers identity and email. Superday checks the verified email and Google subject, keeps login credentials in the system credential store when available and opens a separate local workspace per subject. The first sign-in on a device can copy the existing workspace. Sign-out reopens the original local workspace.
+- With the owner's approval, the Google Drive API was enabled and only `drive.appdata` was added to the existing consent configuration. Each account can grant private Drive storage separately. Calendar and Gmail remain optional per profile. The project's audience and publishing status were left unchanged.
+- An initial live test reached the Google callback but the ID-only token exchange was rejected. With approval, a second credential for the existing desktop client was configured in Windows Credential Manager and verified by readback. Both credentials in Google Cloud remained enabled. The original Linux credential was left intact. A new process using the registered client then successfully exchanged a real authorization code, verified the Google identity and listed private Drive app data. The temporary check requested identity and Drive together. It did not save a user session or upload any data.
+- The Windows installer contains the public ID only. Other installations need the matching app credential or a sign-in service before general distribution.
+- Manual backups encrypt the workspace locally and bind it to the account. Restore verifies authentication and data integrity in a new directory before switching the active workspace. Private notes require the backup passphrase after restore. Transcripts, debrief drafts, sign-ins and machine settings stay out of the archive. There is no continuous sync or merge.
+- All 75 Windows tests passed, including the new OAuth, Drive and workspace cases. Tests covered permission denial, identity mismatch, untrusted upload URLs, older column ordering, a tracked opportunity with encrypted notes, interview materials, wrong passphrase and corrupted data. Offscreen Windows checks used fictional identities and an in-memory Drive service to exercise sign-in controls, account changes, copying profiles, sign-out, reopening, saving, listing, restoring and unlocking private notes. These checks also passed with the isolated installer runtime and the Qt offscreen plugin. The installed executable matched the desktop build. The separate two-step consent flow, relaunch with a real saved login, real Drive upload and restore, and native Linux execution remain unverified against live services.
+
+### 2026-12-17 · Hosted Google sign-in and encrypted device sync
+
+- Superday's [Google audience](https://console.cloud.google.com/auth/audience?project=superday-517904) is External and In production. The [homepage](https://superday-login-539452296319.us-central1.run.app/) and [privacy notice](https://superday-login-539452296319.us-central1.run.app/privacy) are live and saved in OAuth Branding. Google Search Console confirmed homepage ownership via the public HTML tag on 17 December 2026 around 9:09 PM Pacific time. Google requested a 24-hour propagation interval before retrying [branding verification](https://console.cloud.google.com/auth/branding?project=superday-517904). The [verification centre](https://console.cloud.google.com/auth/verification?project=superday-517904) requires verified branding before review of optional sensitive scopes. Production publication does not confer Google verification.
+- The Cloud Run service in us-central1 performs OAuth code and refresh exchanges for the official public desktop client. A live check with no local app secret verified a real Google identity, refreshed credentials and listed private Drive app data after a temporary Google Accounts error on an earlier attempt. It saved no login and uploaded no user data. The desktop secret went directly from Windows Credential Manager to Secret Manager. The temporary deployment CLI account was revoked and its isolated profile verified empty.
+- The billing account is linked. Cloud Run has a USD 5 monthly gross spend cap for this project, a maximum of one instance, zero minimum, 256 MiB and a 15-second timeout. Separate supporting services are outside this cap. Only the Dockerfile, HTTP server and static pages entered the build context. Two Node tests passed. Both public pages and service health returned success. Malformed requests and a fictional invalid token were rejected on the deployed service.
+- [Automatic sync](docs/GOOGLE_CALENDAR.md#keep-devices-in-sync) uses one encrypted Drive app-data file per installation, cached file versions and vector clocks. Each device stores its own sync passphrase in the OS credential store when possible. Independent edits require an explicit choice of whole workspace. The app defers changes during active sessions, edits and dialogs. Automatic file transfers are limited to 8 MiB each and 64 MiB per device and account per local day. Manual backups are separate. Prior local workspace directories are retained when a remote copy is activated.
+- The release Windows build passed 76 tests, including simulated two-device sync, offline changes, conflicts, failed uploads, file and daily limits, tampering, older database column order and CPU and Vulkan transcription. Offscreen Windows checks exercised the setup dialog, relaunch, unlocking a separately protected vault, automatic upload of a later edit and disabling sync with fictional data. A separate installer extraction matched the desktop executable and passed account and manual backup checks using a simulated Drive service. No live Drive workspace upload, physical second-device transfer or native Linux test was performed in this pass.
+
+### 2026-12-17 · Device-only question banks
+
+- Automatic sync and new manual cloud backups omit the shared Question bank profile, its preparations, questions, answer history, variants, talking points and links. Personal preparation questions still sync, including those marked with the library tier. Models, downloaded audio and resource caches remain device-local. The first local workspace copy remains separate from cloud transfers.
+- Remote updates and manual restores in the app keep the receiving device’s imported library and source paths. A staging transaction remaps local identifiers to avoid collisions. Existing cloud backups were not deleted.
+- All 76 Windows tests passed. The simulated Drive test checks that adding a bank does not trigger an upload, a fresh manual backup excludes bank content, and incoming personal questions can coexist with a different local bank using overlapping IDs. No real Drive contents were accessed in this change.
+
+### 2026-12-17 · Google sign-in retry
+
+- **Settings → Account → Retry sign-in** starts a fresh OAuth request while Superday is waiting for Google in the browser. It preserves the original Drive and local-copy choices. The previous state and PKCE verifier expire immediately. Retry is unavailable once Superday has received the code or the attempt has been canceled.
+- The user reported an HTTP 500 after account selection, then success after restarting. The live service health check and a fictional invalid-token rejection succeeded. A signed-out request reached Google's sign-in redirect. The cause of Google's intermittent error was not established. No new real-account login was requested in the browser during this change.
+- All 77 Windows tests passed. The simulated OAuth test checked stale callbacks, scope preservation, a successful retry, cancellation and suppression during token exchange. An offscreen Windows test exercised the retry and cancel controls with an intercepted browser request.
+
+### 2026-12-17 · Sign in with Google and sync automatically
+
+- **Settings → Account** now starts sign-in and sync with one button. The official desktop client requests identity, email and Drive app data. Older sign-ins without a sync key or saved sync passphrase require one new sign-in. Calendar and Gmail remain optional per profile. Manual backups are under **Backups**.
+- The first account reserves the original local workspace on this device. A complete Drive listing and an empty account workspace are required before import. A new installation opens existing cloud work without adding guest data. Clearing or restoring a workspace does not reimport the original local data. Downloadable assets, including question banks and models, stay out of Drive.
+- With owner approval, the deployed sign-in service now verifies Google UserInfo after a successful PKCE code exchange and derives a per-account sync key using a dedicated Secret Manager secret pinned to version 1. Preserve the original secret and derivation inputs. The desktop checks the subject again and saves the key with the account credential. New snapshots use a distinct authenticated format. Existing passphrase-protected files retain their previous protection. The updated homepage and privacy notice explain the trust placed in Google account access and the sign-in service.
+- The service passed three local tests. Live checks confirmed the new privacy page, service limits, pinned secret version and rejection of invalid credentials on both token endpoints. The isolated deployment login was revoked and zero accounts remained. The user declined a live account check. No private workspace data was sent to Google during testing.
+- Windows passed all 78 tests including two simulated devices, offline first sign-in, a second account, mismatched identities and keys, backup restoration, private notes, conflict protection and CPU and Vulkan transcription. Offscreen checks used a fictional identity, in-memory Drive and fake credential storage to exercise setup-free sync, relaunch, later edits, restoration, legacy prompts and sign-out. No Linux build or physical second-device test was run for this update.
+
+### 2026-12-18 · Windows wake recovery, ChatGPT and UI responsiveness
+
+- Local and Google-linked workspaces keep separate ChatGPT sign-ins. A restored credential retains the host identifier used for its original registration. Sync now defers workspace switches while sign-in or token renewal is in progress. The account page identifies which workspace needs a ChatGPT connection.
+- A Windows sleep notification pauses an open session, saves pending notes and releases the audio streams. Wake returns to Live session. **Resume** reopens the original source and overlays. A missing source keeps capture paused. WASAPI processes a bounded batch per event-loop turn.
+- Pages and overlays load asynchronously. Starting a session or example reuses the existing question index. Whisper loads in the background while the existing speech queue buffers opening audio. Automatic sync encrypts and decrypts snapshots on workers and rechecks whether the app is idle before continuing.
+- In one paired offscreen run using the same example WAV, 358 bank questions, small.en and simulated audio, the Play Example handler took 1,750 ms before and 28 ms after. Starting a session after replay took 170 ms before and 12 ms after. These are individual UI handler timings. Audio driver startup, physical display latency and time to first transcription were not measured.
+- All 78 Windows tests passed, including CPU and Vulkan speech, credential persistence and sync cancellation. Separate checks used synthetic provider logins and injected Windows power events. A full sample queued during model load transcribed from its first words. Physical sleep, display-driver recovery, a real ChatGPT authorization and Linux were not tested.
+
+### 2026-12-18 · Sign-in feedback, provider icons and PDF preview
+
+- The ChatGPT callback waits for identity verification before displaying success. Cancellation and verification failure have separate messages. The page uses bundled assets and includes no account details or authorization parameters.
+- Settings uses **Model selection** and displays provider icons in white until setup. ChatGPT turns green on sign-in. Google shows its brand colors when the Superday account is signed in. Ollama turns amber when locally installed or reachable.
+- **Sign in with Google** is only for signed-out users. **Sync with Google Drive** lets an older login obtain its account key through one browser confirmation. Revoked connections offer **Reconnect Google Drive**. Working connections sync automatically.
+- The Windows installer and local build include `superday-pdf.exe`. It renders up to 32 pages using Windows.Data.Pdf. Each preview uses a temporary directory. Fit page, Fit width, zoom and extracted text are available on PDF resumes.
+- All 79 Windows tests passed, including CPU and Vulkan speech, two-page rendering, Google account matching, ChatGPT cancellation and a rejected code. Offscreen checks with the packaged runtime exercised provider states, Drive setup, PDF controls, switching documents and canceled preview cleanup. The success page was also inspected in a browser using a simulated response. No live account authorization, personal resume or Linux build was used for this update.
+
+### 2026-12-18 · Calendar at sign-in and pointer highlights
+
+- Superday sign-in requests read-only Calendar permission alongside Drive. The verified account supplies the default primary calendar to candidate profiles. Existing profile selections take precedence. Each profile can turn off the default locally. Skipping Calendar still permits Drive sync. Older logins can use **Allow Calendar** to approve access with the same Google account. Event creation and Gmail sending still require explicit, profile-specific grants.
+- The default calendar uses a temporary view of the account credential that omits the sync key. Refreshes preserve the verified subject. A profile can switch between the default and its extra saved accounts without copying the default into the keyring again.
+- A reusable Qt Quick rectangle draws a small fading highlight on nearby custom borders and dividers. Its nonblocking hover handler uses a 42-pixel margin. The drawing area is 84 by 84 logical pixels, with no repeating timer.
+- All 79 Windows tests passed. Synthetic account checks included partial consent, calendar listing without a new login, a second selected account, turning Calendar off and back on, and a write upgrade on one profile. Pointer, click and image checks ran with Qt software rendering and Windows Direct3D 11 on Intel UHD graphics at 125% scaling. The installer runtime passed the software-rendered UI checks. No live Google grant, real calendar data, cloud configuration changes or Linux test run were involved.
+
+### 2026-12-18 · Wider highlights and Recover clicks
+
+- The border highlight now fades over 84 logical pixels with 18% peak opacity. The canvas is limited to the edge bounds and at most 168 by 168 pixels. Window-wide dividers share pointer tracking with the surrounding layout so nearby cards can also light up.
+- In the minimized overlay, Qt placed a tooltip over Recover after 350 ms and intercepted the click. Header hints now appear only in the expanded overlay. Accessible names and the original button actions are unchanged.
+- All 79 Windows tests passed. With simulated audio, 48 clicks across the label, padding and edges passed in the full, compact and minimized layouts on each of Qt software rendering and Direct3D 11 at 125% scaling. The minimized bar expanded on recovery and pausing disabled the button. These checks exercised input handling without running speech recognition on live audio. Linux was not tested.
+
+### 2026-12-18 · Continuous calendar lines and button highlights
+
+- Each calendar row and column now draws one continuous line. The lines, frame and agenda divider use one pointer position for the month. The day cells still handle selection, keyboard focus and adding events.
+- The shared button background adds a rounded highlight and a tiled translucent texture only on hover. The 54 × 36 texture is bundled with both desktop targets. Regenerate it with `scripts/render-glass.cpp` if the button radius changes. There is no background blur or repeating animation for this effect.
+- All 79 Windows core tests passed. Qt software rendering and Windows Direct3D 11 at 125% each passed 216 pixel checks across the interior intersections of five- and six-week months. Hover checks covered selected and unselected tabs, Settings navigation and the calendar toolbar. The Linux build and packaging scripts passed Bash syntax checks. The current changes still need a native Linux build, tests and a Plasma check.
+
+### 2026-12-18 · Overlay feedback and paused example recovery
+
+- The button texture supplies grain only. Qt draws the rounded border and antialiases the pointer highlight. The texture no longer adds a second bright rim to the corners.
+- With Motion enabled, ready answers start with a readable prefix and reveal the remaining characters over a maximum configured duration of 120 ms. Streaming updates appear immediately. Loading bars now cover both the combined ChatGPT question check and standalone answer generation. While a previous answer remains on screen, smaller bars appear below it.
+- Recover keeps separate 15-second windows for example playback and device capture. Pausing playback preserves the example and its original end time. New live speech takes priority once there is at least half a second of device audio. Pausing the full session still clears both windows. A recovery already in progress blocks duplicate requests.
+- All 80 Windows core tests passed. Isolated Qt software and Direct3D 11 runs exercised simulated AI responses, interrupted reveals, Motion off, animated placeholders, paused WAV recovery, resume during recovery and full session pause. Each also passed all 48 Recover click locations. No live provider call, physical capture or native Linux run was used for these checks.
+
+### 2026-12-18 · Calendar access and compact Question Bank
+
+- Google permission changes refresh Calendar in the existing window when the verified account, workspace directory and managed sync key still match. Switching workspaces, applying a replacement workspace and changing a managed key still rebuild the UI. Explicit Calendar requests remember which profile started the request.
+- Opening the Calendar dialog or event editor automatically tries the system keyring. The first use can create a device key. An unavailable existing key and passphrase-only storage still require recovery through Privacy.
+- Question Bank uses a searchable Qt list model with fixed-height reusable rows. Clicking a row opens a single editor for the spoken answer, Wordsmith and approval. Imported question titles and detailed answers are preserved. Talk Track keeps its card editors and gets a separate list of questions.
+- All 81 Windows core tests passed. With 10,000 synthetic questions, both Qt software and Direct3D 11 instantiated 14 rows at the test window size and preserved the scroll position across tab changes. The isolated checks also covered a simulated OAuth callback, partial consent, profile changes, keyring failure and recovery, SQLite edits and a simulated Wordsmith reply. No live Google or AI requests or native Linux run were used for these checks.
+
+### 2026-12-18 · Live Session loading
+
+- While the visible Live Session page loads, a lightweight placeholder follows the two-column layout and respects the Motion setting. It disappears immediately on readiness or navigation away. Cached visits reuse the existing controls. A cancellable 32 ms timer lets the UI render before opening the audio preview.
+- All 81 Windows core tests passed. Isolated Qt software and Direct3D 11 checks covered a deliberately delayed load, the minimum window size, Motion off, tab changes during loading, cached returns and preview cancellation. Direct3D 11 also passed a normal first visit. These checks used simulated audio devices. Physical device timing and native Linux behavior remain unverified.
+
+### 2026-12-18 · Answer overlay corners and follow-up recording location
+
+- The first Windows corner fix set a rounded window region. The region checks passed, but a desktop screenshot revealed that the compositor still blurred the entire rectangle. The correction below supersedes this approach.
+- Development → Follow-up recordings now has a folder picker. The path is a local workspace preference excluded from Drive sync. A partial set is usable, and Run all requires all 13 clips. Changing folders clears the previous recording results. Canceling or choosing a folder without a recognized WAV retains the current selection.
+- All 81 Windows core tests passed. An isolated Direct3D 11 check read the native window regions at 100%, 125% and 150% scaling after resizing, opening settings, collapsing, expanding and toggling blur. A simulated picker exercised the QML controls with temporary WAVs, including a relocated Question 5 clip, refresh and workspace reopen. The actual interactive folder dialog, physical audio output and native Linux build remain untested.
+
+### 2026-12-18 · Windows compositor check for overlay corners
+
+- Windows now requests rounded corners from Desktop Window Manager and suppresses its extra border. Both overlay frames use an 8-pixel logical radius on Windows. When native rounding is unavailable the answer window uses the translucent Qt frame without native blur. Linux retains its 12-pixel radius and existing regional blur.
+- The previous build reproduced the square patch over a striped test window. With the updated build, Direct3D 11 desktop samples showed the stripes outside the answer curve and blur inside at 100%, 125% and 150% scaling. Checks covered the shared edge with Notes, blur off and back on, opacity, resizing, settings and compact mode. All 81 Windows core tests passed. A native Linux run and a Windows system without native rounding were not tested.
+
+### 2026-12-18 · Résumé names in live transcription
+
+- Local Whisper gets complete project and organization names from the selected résumé and finished Talk Track entries before individual capitalized words. The bounded prompt keeps its finance terms. Live transcript display, answer matching and Recover use a local spelling check that requires a matching context word and one clear candidate. Recover can join names across decoder segments. Typed practice questions and the original decoder text passed to optional transcript history are unchanged.
+- All 83 Windows tests passed. In an isolated workspace, the same synthetic question on small.en produced “Project Koji” without résumé context on both CPU and Vulkan. With the test résumé selected, both showed “Project Koki”, selected the saved Talk Track answer and recovered the corrected question. Simulated remote deltas and a final transcript also passed, as did switching résumés. No real interview recording, live cloud transcription or native Linux run was tested.

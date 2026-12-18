@@ -35,6 +35,24 @@
       }
     },
     {
+      "name": "windows-cpu",
+      "displayName": "Windows x64 with CPU Whisper (Release)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/builds/windows-cpu",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "GGML_NATIVE": "OFF",
+        "GGML_CUDA": "OFF",
+        "GGML_OPENMP": "OFF"
+      }
+    },
+    {
       "name": "windows-msvc",
       "displayName": "Windows MSVC and Qt 6",
       "generator": "Ninja",
@@ -51,12 +69,14 @@
     }
   ],
   "buildPresets": [
+    { "name": "windows-cpu", "configurePreset": "windows-cpu" },
     { "name": "linux-userspace", "configurePreset": "linux-userspace" },
     { "name": "linux-userspace-cuda", "configurePreset": "linux-userspace-cuda" },
     { "name": "linux-system", "configurePreset": "linux-system" },
     { "name": "windows-msvc", "configurePreset": "windows-msvc", "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" } }
   ],
   "testPresets": [
+    { "name": "windows-cpu", "configurePreset": "windows-cpu", "output": { "outputOnFailure": true } },
     { "name": "linux-userspace", "configurePreset": "linux-userspace", "output": { "outputOnFailure": true } },
     { "name": "linux-userspace-cuda", "configurePreset": "linux-userspace-cuda", "output": { "outputOnFailure": true } },
     { "name": "linux-system", "configurePreset": "linux-system", "output": { "outputOnFailure": true } },

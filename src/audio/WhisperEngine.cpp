@@ -1,14 +1,15 @@
 #include "audio/WhisperEngine.h"
 
 #include "platform/common/PlatformInfo.h"
-#include "transcription/TranscriptReconciler.h"
+#include "transcription/TranscriptVocabulary.h"
 
 #include <QDir>
 #include <QMutex>
-#include <QThread>
+#include <QFileInfo>
+#include "acceleration/GpuSession.h"
 
 #if defined(IC_HAVE_WHISPER)
-#include <whisper.h>
+#include "audio/WhisperDecode.h"
 #if defined(GGML_USE_CUDA)
 #include <ggml-backend.h>
 #endif
@@ -28,8 +29,7 @@ WhisperEngine::~WhisperEngine()
 
 QStringList WhisperEngine::catalog()
 {
-    return {QStringLiteral("tiny.en"), QStringLiteral("base.en"), QStringLiteral("small.en"),
-            QStringLiteral("medium.en"), QStringLiteral("large-v3-turbo")};
+    return {QStringLiteral("tiny.en"), QStringLiteral("base.en"), QStringLiteral("small.en")};
 }
 
 QString WhisperEngine::modelDirectory()
@@ -44,28 +44,35 @@ qint64 WhisperEngine::knownBaseEnglishBytes()
     return 147964211;
 }
 
-bool WhisperEngine::cudaBuilt()
+QString WhisperEngine::computeDescription() const
+{
+    return gpuLost_ ? QStringLiteral("CPU (GPU stopped responding)") : computeDescription_;
+}
+
+bool WhisperEngine::accelerationAvailable()
 {
 #if defined(IC_HAVE_WHISPER) && defined(GGML_USE_CUDA)
     return true;
+#elif defined(IC_HAVE_WHISPER)
+    return QFileInfo(GpuSession::executable()).isExecutable();
 #else
     return false;
 #endif
 }
 
-bool WhisperEngine::load(const QString &modelPath, QString *error, bool preferCuda)
+bool WhisperEngine::load(const QString &modelPath, QString *error, bool preferGpu)
 {
     if (error)
         error->clear();
 #if !defined(IC_HAVE_WHISPER)
     Q_UNUSED(modelPath);
-    Q_UNUSED(preferCuda);
+    Q_UNUSED(preferGpu);
     if (error)
         *error = QStringLiteral("whisper.cpp was not linked into this build.");
     return false;
 #else
     QMutexLocker lock(&mutex_);
-    if (context_ && path_ == modelPath && preferCuda_ == preferCuda)
+    if (loaded() && path_ == modelPath && preferGpu_ == preferGpu)
         return true;
     unload();
     if (modelPath.isEmpty()) {
@@ -77,7 +84,7 @@ bool WhisperEngine::load(const QString &modelPath, QString *error, bool preferCu
     auto params = whisper_context_default_params();
     QString compute = QStringLiteral("CPU");
 #if defined(GGML_USE_CUDA)
-    if (preferCuda) {
+    if (preferGpu) {
         const auto cuda = ggml_backend_reg_by_name("CUDA");
         compute = QStringLiteral("CPU (CUDA device unavailable)");
         int gpuIndex = 0;
@@ -98,26 +105,35 @@ bool WhisperEngine::load(const QString &modelPath, QString *error, bool preferCu
             ++gpuIndex;
         }
     }
+    accelerated_ = context_ != nullptr;
+#else
+    if (preferGpu && accelerationAvailable()) {
+        auto session = std::make_unique<GpuSession>();
+        if (session->start(modelPath, compute)) {
+            gpu_ = std::move(session);
+            accelerated_ = true;
+        }
+    }
 #endif
-    if (!context_) {
+    if (!context_ && !gpu_) {
         params.use_gpu = false;
         context_ = whisper_init_from_file_with_params(path.constData(), params);
     }
-    if (!context_) {
+    if (!context_ && !gpu_) {
         if (error)
             *error = QStringLiteral("Whisper could not open %1.").arg(modelPath);
         return false;
     }
     path_ = modelPath;
     computeDescription_ = compute;
-    preferCuda_ = preferCuda;
+    preferGpu_ = preferGpu;
     return true;
 #endif
 }
 
 bool WhisperEngine::loaded() const
 {
-    return context_ != nullptr;
+    return !path_.isEmpty();
 }
 
 void WhisperEngine::unload()
@@ -127,24 +143,29 @@ void WhisperEngine::unload()
         whisper_free(context_);
 #endif
     context_ = nullptr;
+    gpu_.reset();
+    accelerated_ = false;
+    gpuLost_ = false;
     path_.clear();
     computeDescription_.clear();
 }
 
 QString WhisperEngine::transcribe(const QVector<float> &samples16k, const QString &prompt, QString *error,
-                                  QStringList *decodedSegments, const std::atomic_bool *interrupt)
+                                  QStringList *decodedSegments, const std::atomic_bool *interrupt, Pass pass)
 {
     if (decodedSegments)
         decodedSegments->clear();
 #if !defined(IC_HAVE_WHISPER)
     Q_UNUSED(samples16k);
     Q_UNUSED(prompt);
+    Q_UNUSED(interrupt);
+    Q_UNUSED(pass);
     if (error)
         *error = QStringLiteral("whisper.cpp was not linked into this build.");
     return {};
 #else
     QMutexLocker lock(&mutex_);
-    if (!context_) {
+    if (!loaded()) {
         if (error)
             *error = QStringLiteral("Load a Whisper model before transcribing.");
         return {};
@@ -154,40 +175,35 @@ QString WhisperEngine::transcribe(const QVector<float> &samples16k, const QStrin
             *error = QStringLiteral("Not enough speech audio yet.");
         return {};
     }
-    auto params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-    params.print_progress = false;
-    params.print_realtime = false;
-    params.print_timestamps = false;
-    params.no_context = true;
-    params.no_timestamps = false;
-    params.single_segment = false;
-    params.temperature_inc = 0.0f;
-    params.language = "en";
-    const QByteArray promptBytes = (prompt.trimmed().isEmpty() ? TranscriptReconciler::promptFromText({}) : prompt).toUtf8();
-    params.initial_prompt = promptBytes.constData();
-    params.n_threads = qBound(2, QThread::idealThreadCount() / 2, 8);
-    if (interrupt) {
-        params.n_threads = 2;
-        params.abort_callback_user_data = const_cast<std::atomic_bool *>(interrupt);
-        params.abort_callback = [](void *flag) { return static_cast<std::atomic_bool *>(flag)->load(); };
+    const QByteArray promptBytes = (prompt.trimmed().isEmpty() ? TranscriptVocabulary().prompt() : prompt).toUtf8();
+    QStringList segments;
+    if (gpu_ && !gpu_->decode(samples16k, promptBytes, segments)) {
+        // Discard partial replies. Re-run this exact window and stay on CPU.
+        gpu_.reset();
+        gpuLost_ = true;
+        segments.clear();
+        emit accelerationLost();
     }
-    if (whisper_full(context_, params, samples16k.constData(), samples16k.size()) != 0) {
-        if (error)
-            *error = QStringLiteral("Whisper inference failed.");
-        return {};
-    }
-    QString text;
-    const int segments = whisper_full_n_segments(context_);
-    for (int i = 0; i < segments; ++i) {
-        const char *piece = whisper_full_get_segment_text(context_, i);
-        if (piece) {
-            const auto decoded = QString::fromUtf8(piece);
-            text += decoded;
-            if (decodedSegments && !decoded.trimmed().isEmpty())
-                decodedSegments->append(decoded.trimmed());
+    if (!gpu_) {
+        if (!context_) {
+            auto params = whisper_context_default_params();
+            params.use_gpu = false;
+            context_ = whisper_init_from_file_with_params(path_.toUtf8().constData(), params);
+        }
+        const bool quick = pass == Pass::Preview && !accelerated();
+        if (!context_ || !decodeSpeech(context_, samples16k, promptBytes, segments, quick,
+                                       interrupt, interrupt && pass == Pass::Full)) {
+            if (error)
+                *error = QStringLiteral("Whisper inference failed.");
+            return {};
         }
     }
-    return text.trimmed();
+    if (decodedSegments) {
+        for (const auto &piece : segments)
+            if (!piece.trimmed().isEmpty())
+                decodedSegments->append(piece.trimmed());
+    }
+    return segments.join(QString()).trimmed();
 #endif
 }
 

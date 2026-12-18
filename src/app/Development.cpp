@@ -11,6 +11,12 @@ namespace ic {
 namespace {
 constexpr int answerTimeoutMs = 35000;
 const QString zoomOnly = QStringLiteral("Zoom only");
+const QString folderKey = QStringLiteral("development.followUpsFolder");
+
+bool readableRecording(const QFileInfo &file)
+{
+    return file.isFile() && file.isReadable();
+}
 }
 
 Development::Development(Backend *backend)
@@ -37,9 +43,50 @@ Development::Development(Backend *backend)
 
 QString Development::folder() const
 {
+    const auto chosen = backend_->preference(folderKey);
+    if (!chosen.isEmpty())
+        return chosen;
     const auto root = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     const auto location = QDir(root).filePath("Questions/Follow-ups");
     return QDir(location).exists() ? location : QDir::home().filePath("Documents/Questions/Follow-ups");
+}
+
+void Development::chooseFolder()
+{
+    if (playing() || listening_)
+        return;
+    auto initial = folder();
+    if (!QDir(initial).exists())
+        initial = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    backend_->chooseLocalFiles({.title = QStringLiteral("Choose the Follow-ups folder"),
+                                .directory = initial, .selectFolder = true},
+                               [this](const QList<QUrl> &files) { setFolder(files.first().toLocalFile()); });
+}
+
+void Development::setFolder(const QString &path)
+{
+    if (playing() || listening_ || path.isEmpty())
+        return;
+    const auto root = QDir::cleanPath(path);
+    int found = 0;
+    for (const auto &test : clips_)
+        if (readableRecording(QFileInfo(test.recordingPath(root))))
+            ++found;
+    if (!found) {
+        backend_->setStatus("No recordings found. Choose the Follow-ups folder containing the Question subfolders.");
+        return;
+    }
+    const bool changed = root != folder();
+    if (!backend_->db_->setPreference(folderKey, root)) {
+        backend_->setStatus("Could not save the recordings folder.");
+        return;
+    }
+    if (changed) {
+        clipResults_.fill({});
+        emit folderChanged();
+    }
+    emit recordingsChanged();
+    backend_->setStatus(QStringLiteral("Found %1 of %2 follow-up recordings.").arg(found).arg(clips_.size()));
 }
 
 QVariantList Development::rows(const QVector<DevelopmentCase> &cases, const QVector<Result> &results) const
@@ -50,7 +97,7 @@ QVariantList Development::rows(const QVector<DevelopmentCase> &cases, const QVec
         const auto &test = cases[i];
         const auto &row = results[i];
         const QFileInfo file(test.recordingPath(root));
-        const bool available = !test.scenario || (file.isFile() && file.isReadable());
+        const bool available = !test.scenario || readableRecording(file);
         list.append(QVariantMap{{"source", test.source}, {"question", test.question},
             {"expected", test.expected}, {"scenario", test.scenario}, {"turn", test.turn},
             {"state", available ? row.state : QStringLiteral("Missing")}, {"available", available},
@@ -281,9 +328,10 @@ void Development::play(int first, int last)
     }
     if (first < 0 || first > last || last >= clips_.size())
         return;
+    const auto root = folder();
     for (int i = first; i <= last; ++i) {
-        const QFileInfo file(clips_[i].recordingPath(folder()));
-        if (!file.isFile() || !file.isReadable()) {
+        const QFileInfo file(clips_[i].recordingPath(root));
+        if (!readableRecording(file)) {
             backend_->setStatus("Missing recording: " + file.filePath());
             emit recordingsChanged();
             return;

@@ -13,7 +13,7 @@ Dialog {
     modal: true
     closePolicy: Popup.CloseOnEscape
     padding: 22
-    background: Rectangle { radius: 12; color: Theme.panel; border.color: Theme.line }
+    background: GlassEdge { radius: 12; color: Theme.panel; border.color: Theme.line }
     property double session: 0
     property var record: ({})
     property double editId: 0

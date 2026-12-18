@@ -87,7 +87,7 @@ struct Job {
             return;
         }
         if (p.kind == Final) {
-            // A local long question has one second of shared samples between frozen windows.
+            // A long question shares up to one second between frozen windows.
             // A remote completion can arrive out of order. Match only frames in its own range.
             auto begin = std::upper_bound(frames.begin(), frames.end(), p.first,
                                           [](qint64 n, const Frame &f) { return n < f.sample; });

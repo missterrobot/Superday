@@ -1,6 +1,7 @@
 #include "calendar/CalendarClient.h"
 #include "calendar/EventLinks.h"
 #include "calendar/ThankYou.h"
+#include "security/CredentialStore.h"
 #include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -20,6 +21,8 @@ namespace
 const QString scope = "https://www.googleapis.com/auth/calendar.events.owned.readonly";
 const QString writeScope = "https://www.googleapis.com/auth/calendar.events.owned";
 const QString sendScope = "https://www.googleapis.com/auth/gmail.send";
+const QString driveScope = "https://www.googleapis.com/auth/drive.appdata";
+const QString superdayClient = "539452296319-1iqt5qeiacq018s2pk1sapcpv2h51g48.apps.googleusercontent.com";
 const QString eventsUrl = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
 const QString dates = "id,status,start(date,dateTime,timeZone),end(date,dateTime,timeZone),recurringEventId,"
                       "originalStartTime(date,dateTime,timeZone)";
@@ -79,6 +82,25 @@ QJsonObject CalendarClient::parseConfig(const QByteArray &file)
     // Only import the app identity. No network destination comes from the file.
     return {{"client_id", id}, {"client_secret", secret}};
 }
+QJsonObject CalendarClient::desktopConfig()
+{
+    QString id = qEnvironmentVariable("SUPERDAY_GOOGLE_CLIENT_ID");
+#ifdef SUPERDAY_GOOGLE_CLIENT_ID
+    if (id.isEmpty())
+        id = QStringLiteral(SUPERDAY_GOOGLE_CLIENT_ID);
+#endif
+    const auto local = QJsonDocument::fromJson(CredentialStore::loadNamed("superday.google.client", nullptr).toUtf8()).object();
+    if (id.isEmpty())
+        id = local["client_id"].toString();
+    static const QRegularExpression valid("^[a-zA-Z0-9_-]+\\.apps\\.googleusercontent\\.com$");
+    if (!valid.match(id).hasMatch())
+        return {};
+    QString secret = qEnvironmentVariable("SUPERDAY_GOOGLE_CLIENT_SECRET");
+    if (secret.isEmpty() && id == local["client_id"].toString())
+        secret = local["client_secret"].toString();
+    return {{"client_id", id}, {"client_secret", secret}};
+}
+
 QVariantMap CalendarClient::event(const QJsonObject &obj, const QString &email)
 {
     const QString id = obj["id"].toString(), status = obj["status"].toString(),
@@ -161,6 +183,31 @@ void CalendarClient::restore(const QJsonObject &credentials)
     expires_ = 0;
     account_ = credentials;
 }
+QJsonObject CalendarClient::calendarConnection() const
+{
+    // The profile only needs a read-only view of the account. It must
+    // never receive the sync key or inherit Calendar write or Gmail grants.
+    QJsonObject view;
+    if (calendarEnabled()) {
+        for (const auto *key : {"client_id", "client_secret", "sub", "email", "refresh_token"})
+            if (account_.contains(key))
+                view.insert(key, account_.value(key));
+    }
+    return view;
+}
+void CalendarClient::renewCalendarConnection(const QJsonObject &previous, const QJsonObject &renewed)
+{
+    // A refresh during Calendar browsing may rotate the shared credential.
+    // Discard stale replies if the account or its token has already changed.
+    if (!calendarEnabled() || previous != calendarConnection() || renewed.value("sub") != subject()
+        || renewed.value("client_id") != account_.value("client_id")
+        || renewed.value("refresh_token").toString().isEmpty())
+        return;
+    if (renewed.value("refresh_token") != account_.value("refresh_token")) {
+        account_["refresh_token"] = renewed.value("refresh_token");
+        emit authenticated(account_);
+    }
+}
 void CalendarClient::fail(const QString &s, bool reconnect)
 {
     cancel();
@@ -173,13 +220,48 @@ void CalendarClient::fail(const QString &s, bool reconnect)
 }
 void CalendarClient::authorize(const QJsonObject &config, bool write, bool gmail)
 {
+    startAuthorization(config, write, gmail, false, false);
+}
+void CalendarClient::authorizeAccount(const QJsonObject &config, bool drive)
+{
+    startAuthorization(config, false, false, true, drive || driveEnabled());
+}
+void CalendarClient::retryAccount()
+{
+    // A Google error page may never redirect to us. Only restart while
+    // waiting for that redirect, never during a token exchange or refresh.
+    if (!waitingForAccount())
+        return;
+    // startAuthorization clears pending_ and creates a fresh listener, state
+    // and PKCE verifier. Retain only the original request's settings.
+    const auto request = pending_;
+    authorizeAccount(request, request.value("appData").toBool());
+}
+void CalendarClient::driveAccess(const std::function<void(const QString &)> &done)
+{
+    if (!driveEnabled() || !account_["identity"].toBool()) {
+        fail("Connect cloud storage first.");
+        return;
+    }
+    withToken([this, done] { done(access_); });
+}
+void CalendarClient::startAuthorization(const QJsonObject &config, bool write, bool gmail, bool identity, bool drive)
+{
     cancel();
     if (config.isEmpty() || !server_.listen(QHostAddress::LocalHost, 0))
     {
-        fail("Could not start Google sign-in. Check the desktop client file and local browser access.");
+        fail("Could not start Google sign-in. Check this build’s Google configuration and browser access.");
         return;
     }
-    pending_ = config;
+    pending_ = {{"client_id", config["client_id"]}, {"client_secret", config["client_secret"]}};
+    if (identity) {
+        pending_["identity"] = true;
+        pending_["appData"] = drive;
+        // Every official Drive login uses the same key service, including on
+        // developer machines. Never forward a local desktop secret to it.
+        if (drive && config.value("client_id").toString() == superdayClient)
+            pending_.remove("client_secret");
+    }
     // Preserve the user's existing grants on reconnect. Never infer mail consent
     // from Calendar access or from an unexpected extra scope in a token reply.
     write |= canCreate();
@@ -196,15 +278,25 @@ void CalendarClient::authorize(const QJsonObject &config, bool write, bool gmail
     redirect_ = QString("http://127.0.0.1:%1/").arg(server_.serverPort());
     const auto challenge = QCryptographicHash::hash(verifier_.toLatin1(), QCryptographicHash::Sha256)
                                .toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+    QString scopes = "openid email";
+    if (identity) {
+        if (drive)
+            scopes += " " + driveScope + " " + scope;
+    } else {
+        scopes += " " + (write ? writeScope : scope) + (gmail ? " " + sendScope : QString());
+    }
+    const bool reconnectAccount = connected();
     auto query = form({{"client_id", config["client_id"].toString()},
                        {"redirect_uri", redirect_},
                        {"response_type", "code"},
-                       {"scope", "openid email " + (write ? writeScope : scope) + (gmail ? " " + sendScope : QString())},
+                       {"scope", scopes},
                        {"state", state_},
                        {"code_challenge", QString::fromLatin1(challenge)},
                        {"code_challenge_method", "S256"},
                        {"access_type", "offline"},
-                       {"prompt", "select_account consent"}});
+                       {"prompt", reconnectAccount ? "consent" : "select_account consent"}});
+    if (reconnectAccount)
+        query += "&" + form({{"login_hint", subject()}});
     timeout_.start(300000);
     emit browserRequested(QUrl::fromEncoded("https://accounts.google.com/o/oauth2/v2/auth?" + query));
 }
@@ -243,6 +335,7 @@ void CalendarClient::callback()
                 fail("Google authorization was declined.");
                 return;
             }
+            emit authorizationReceived();
             exchange(code, [this] { emit authenticated(account_); });
         };
         connect(s, &QTcpSocket::readyRead, this, receive);
@@ -288,8 +381,9 @@ void CalendarClient::exchange(const QString &code, const std::function<void()> &
 {
     const bool login = !code.isEmpty();
     auto config = login ? pending_ : account_;
-    QList<QPair<QString, QString>> fields{{"client_id", config["client_id"].toString()},
-                                          {"client_secret", config["client_secret"].toString()}};
+    QList<QPair<QString, QString>> fields{{"client_id", config["client_id"].toString()}};
+    if (!config["client_secret"].toString().isEmpty())
+        fields.append({"client_secret", config["client_secret"].toString()});
     if (login)
         fields.append({{"grant_type", "authorization_code"},
                        {"code", code},
@@ -298,22 +392,48 @@ void CalendarClient::exchange(const QString &code, const std::function<void()> &
     else
         fields.append(
             {{"grant_type", "refresh_token"}, {"refresh_token", account_.value("refresh_token").toString()}});
-    request(QUrl("https://oauth2.googleapis.com/token"), form(fields),
-            [this, login, config, done](int http, const QJsonObject &result) mutable
+    // Only the official desktop client without a local developer credential
+    // uses the fixed Superday exchange. Never forward a custom client or secret.
+    const bool hosted = config["client_id"].toString() == superdayClient
+                        && config["client_secret"].toString().isEmpty();
+    const bool accountLogin = hosted && login && config.value("identity").toBool() && config.value("appData").toBool();
+    const QUrl endpoint(accountLogin ? "https://superday-login-539452296319.us-central1.run.app/account-token"
+                        : hosted ? "https://superday-login-539452296319.us-central1.run.app/token"
+                               : "https://oauth2.googleapis.com/token");
+    request(endpoint, form(fields),
+            [this, login, accountLogin, config, done](int http, const QJsonObject &result) mutable
             {
                 verifier_.clear();
                 state_.clear();
                 pending_ = {};
                 if (http != 200 || result["access_token"].toString().isEmpty())
                 {
-                    const bool invalid = result["error"] == "invalid_grant" || result["error"] == "invalid_client";
+                    if (result["error"] == "drive_required") {
+                        fail("Sign in again and allow Superday to save its own files in Google Drive.");
+                        return;
+                    }
+                    if (result["error"] == "invalid_client" ||
+                        result["error_description"].toString().contains("client_secret", Qt::CaseInsensitive)) {
+                        fail("Google rejected Superday’s desktop credentials. The app distributor needs to update the Google client configuration.", true);
+                        return;
+                    }
+                    const bool invalid = result["error"] == "invalid_grant";
                     fail(invalid ? "Google authorization expired or was revoked. Reconnect your Google account."
                                  : "Could not reach Google or verify the desktop client. Retry the connection.",
                          invalid);
                     return;
                 }
                 const auto scopes = result["scope"].toString().split(' ', Qt::SkipEmptyParts);
-                if ((login || !scopes.isEmpty()) && !scopes.contains(scope) && !scopes.contains(writeScope))
+                if (config["appData"].toBool() && (login || !scopes.isEmpty()) && !scopes.contains(driveScope)) {
+                    fail("Cloud storage permission was not granted. Your workspace is unchanged.", !login);
+                    return;
+                }
+                const bool calendarGranted = scopes.contains(scope) || scopes.contains(writeScope);
+                // Calendar is optional. Partial consent still gives the user
+                // their workspace. A refresh may omit unchanged scopes.
+                if (config["identity"].toBool() && (login || !scopes.isEmpty()))
+                    config["calendarRead"] = calendarGranted;
+                if (!config["identity"].toBool() && (login || !scopes.isEmpty()) && !calendarGranted)
                 {
                     fail("Calendar permission was not granted.", !login || !connected());
                     return;
@@ -335,6 +455,17 @@ void CalendarClient::exchange(const QString &code, const std::function<void()> &
                 if (!scopes.isEmpty() && !scopes.contains(writeScope))
                     config.remove("calendarWrite");
                 const auto access = result["access_token"].toString();
+                QString syncSubject;
+                if (accountLogin) {
+                    const auto key = result.value("sync_key").toString();
+                    syncSubject = result.value("sync_subject").toString();
+                    static const QRegularExpression validKey(QStringLiteral("^[0-9a-f]{64}\\z"));
+                    if (syncSubject.isEmpty() || !validKey.match(key).hasMatch()) {
+                        fail("Could not verify your workspace key. Sign in again.");
+                        return;
+                    }
+                    config["syncKey"] = key;
+                }
                 if (access.contains('\r') || access.contains('\n') ||
                     result["token_type"].toString().compare("Bearer", Qt::CaseInsensitive))
                 {
@@ -352,17 +483,16 @@ void CalendarClient::exchange(const QString &code, const std::function<void()> &
                 const auto expires = QDateTime::currentSecsSinceEpoch() + result["expires_in"].toInt() - 60;
                 request(
                     QUrl("https://openidconnect.googleapis.com/v1/userinfo"), {},
-                    [this, login, config, access, expires, done](int http, const QJsonObject &user) mutable
+                    [this, login, config, access, expires, done, syncSubject](int http, const QJsonObject &user) mutable
                     {
                         const auto sub = user["sub"].toString(), email = user["email"].toString();
                         if (http != 200 || sub.isEmpty() || !user["email_verified"].toBool() || email.isEmpty() ||
-                            (!subject().isEmpty() && subject() != sub))
+                            (!subject().isEmpty() && subject() != sub) || (!syncSubject.isEmpty() && syncSubject != sub))
                         {
                             access_.clear();
                             expires_ = 0;
                             fail(http == 200 && !subject().isEmpty() && !sub.isEmpty() && subject() != sub
-                                     ? "Select the same Google account to reconnect. For another address, "
-                                       "choose Add Google account in Settings → Google."
+                                     ? "Select the same Google account to reconnect. For another address, sign out first."
                                      : "Google could not verify your identity. Check sign-in and retry.",
                                  http == 401);
                             return;
@@ -562,7 +692,7 @@ void CalendarClient::loadSource(const QVariantMap &link)
     cancel();
     if (!connected() || link["subject"] != subject() || !safeId(link["id"].toString()))
     {
-        fail("In Settings → Google, select the account used to link this event.");
+        fail("In Settings → Account, select the Calendar account used to link this event.");
         return;
     }
     withToken([this, link] {

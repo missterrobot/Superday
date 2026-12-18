@@ -1,10 +1,17 @@
 #include "ai/ChatGptAuth.h"
+#include "app/QuestionBankModel.h"
+#include "account/WorkspaceBackup.h"
+#include "account/DriveBackup.h"
+#include "account/WorkspaceSync.h"
+#include "SyncFixture.h"
 #include "calendar/CalendarClient.h"
 #include "calendar/EventLinks.h"
 #include "calendar/ThankYou.h"
 #include "CalendarFixture.h"
 #include "ai/OllamaClient.h"
 #include "audio/AudioConvert.h"
+#include "audio/WhisperEngine.h"
+#include "acceleration/Protocol.h"
 #include "conversation/Conversation.h"
 #include "conversation/CalculationCheck.h"
 #include "conversation/TalkTrackTemplates.h"
@@ -19,14 +26,22 @@
 #include "persistence/TrackerStore.h"
 #include "persistence/TranscriptStore.h"
 #include "platform/common/OverlayLayout.h"
+#include "platform/common/PlatformInfo.h"
 #include "platform/windows/ZoomCapture.h"
 #include "retrieval/Retriever.h"
 #include "security/CredentialStore.h"
 #include "security/Redaction.h"
+#include "transcription/LiveWhisper.h"
+#include "transcription/RecoveryAudio.h"
 #include "transcription/TranscriptReconciler.h"
+#include "transcription/TranscriptVocabulary.h"
 #include "transcription/TranscriptWriter.h"
 
 #include <QSqlQuery>
+#include <QProcess>
+#include <QPdfWriter>
+#include <QPainter>
+#include <QUuid>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QUrlQuery>
@@ -39,6 +54,8 @@ private slots:
     void applicationCyclesAndQuestions();
     void profileSchedule();
     void interviewVaultRecovery();
+    void pausedExampleRecovery();
+    void compactQuestionBank();
     void interviewsAndFollowUps();
     void documentRoundTrip();
     void pdfText();
@@ -48,6 +65,12 @@ private slots:
     void retrievalAndApproval();
     void stabilizerHysteresis();
     void calendarSignIn();
+    void superdayAccount();
+    void retryGoogleSignIn();
+    void driveStorage();
+    void workspaceBackup();
+    void workspaceSync();
+    void accountKeySync();
     void googleAccounts();
     void thankYouMessages();
     void gmailSend();
@@ -68,6 +91,8 @@ private slots:
     void transcriptStorage();
     void transcriptWriter();
     void transcriptRevisions();
+    void resumeNameHints();
+    void contextualNameCorrection();
     void conversationReference();
     void liveSpeechKeepsSetupAndUnfinishedQuestions();
     void independentFinancialArithmetic();
@@ -82,11 +107,20 @@ private slots:
     void recoversNewestUnansweredQuestion();
     void refinementConstraints();
     void audioBufferAndConvert();
+    void accelerationProtocol();
+    void whisperEngineRouting();
+    void livePreviewScheduling();
+    void liveFinalContinuity();
     void windowsZoomSelection();
     void sessionOnlyKeyStatus();
     void secretsRedactedAndTranscriptDefault();
     void chatGptCallbackWaitsForMatchingBrowserRequest();
     void chatGptInferenceRequiresModel();
+    void chatGptQuickModel();
+#ifdef Q_OS_WIN
+    void windowsPdfPreview();
+    void windowsLoginPersistence();
+#endif
     void databaseDeletesProfile();
     void interviewMaterialsAndSessionNotes();
     void guestSessionWithoutPreparation();
@@ -387,6 +421,7 @@ void CoreTests::chatGptCallbackWaitsForMatchingBrowserRequest()
     QSignalSpy authorization(&auth, &ic::ChatGptAuth::browserAuthorizationRequested);
     QSignalSpy failed(&auth, &ic::ChatGptAuth::signInFailed);
     auth.startSignIn();
+    QVERIFY(auth.updatingCredentials());
     QCOMPARE(authorization.count(), 1);
     const QUrlQuery params(authorization.first().first().toUrl());
     const QUrl callback(params.queryItemValue(QStringLiteral("redirect_uri")));
@@ -409,9 +444,118 @@ void CoreTests::chatGptCallbackWaitsForMatchingBrowserRequest()
     QCOMPARE(failed.count(), 0);
     browser.write(state + " HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
     QTRY_COMPARE(failed.count(), 1);
-    QTRY_VERIFY(browser.bytesAvailable() > 0);
-    QVERIFY(browser.readAll().startsWith("HTTP/1.1 200"));
+    QTRY_COMPARE(browser.state(), QAbstractSocket::UnconnectedState);
+    const QByteArray cancelled = browser.readAll();
+    QVERIFY(cancelled.startsWith("HTTP/1.1 200"));
+    QVERIFY(cancelled.contains("Content-Type: text/html") && cancelled.contains("Cache-Control: no-store"));
+    QVERIFY(cancelled.contains("Content-Security-Policy: default-src 'none'"));
+    QVERIFY(cancelled.contains("<h1>Sign-in canceled</h1>"));
+    QVERIFY(!cancelled.contains(state) && !cancelled.contains("access_denied"));
     QVERIFY(!auth.account().signedIn);
+    QVERIFY(!auth.updatingCredentials());
+
+    // A returned code without a newly issued client ID fails locally.
+    // Receipt alone must never result in a success page.
+    auth.startSignIn();
+    const QUrlQuery next(authorization.last().first().toUrl());
+    const auto nonce = next.queryItemValue("state").toLatin1();
+    browser.connectToHost(QHostAddress::LocalHost, QUrl(next.queryItemValue("redirect_uri")).port());
+    QTRY_COMPARE(browser.state(), QAbstractSocket::ConnectedState);
+    browser.write("GET /auth/callback?code=private-test-code&state=" + nonce + " HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    QTRY_COMPARE(failed.count(), 2);
+    QTRY_COMPARE(browser.state(), QAbstractSocket::UnconnectedState);
+    const auto rejected = browser.readAll();
+    QVERIFY(rejected.contains("<h1>Sign-in failed</h1>") && !rejected.contains("ChatGPT connected"));
+    QVERIFY(!rejected.contains(nonce) && !rejected.contains("private-test-code"));
+    QVERIFY(!auth.account().signedIn && !auth.updatingCredentials());
+}
+
+#ifdef Q_OS_WIN
+void CoreTests::windowsPdfPreview()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto file = directory.filePath("Test resume 01.pdf");
+    {
+        QPdfWriter writer(file);
+        QPainter painter(&writer);
+        QVERIFY(painter.isActive());
+        painter.fillRect(painter.viewport(), Qt::blue);
+        QVERIFY(writer.newPage());
+        painter.fillRect(painter.viewport(), Qt::red);
+    }
+    QProcess preview;
+    preview.setWorkingDirectory(directory.path());
+    ic::startPdfPreview(&preview, file);
+    QVERIFY2(preview.waitForFinished(30000), qPrintable(preview.errorString()));
+    QCOMPARE(preview.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(preview.exitCode(), 0);
+    const QImage first(directory.filePath("page-0001.png")), second(directory.filePath("page-0002.png"));
+    QVERIFY(first.width() > 1000 && first.height() > first.width());
+    QCOMPARE(second.size(), first.size());
+    const auto center = first.rect().center();
+    QVERIFY(first.pixelColor(center).blue() > 200 && first.pixelColor(center).red() < 50);
+    QVERIFY(second.pixelColor(center).red() > 200 && second.pixelColor(center).blue() < 50);
+}
+
+void CoreTests::windowsLoginPersistence()
+{
+    using ic::CredentialStore;
+    const QUuid parentId(qEnvironmentVariable("SUPERDAY_TEST_LOGIN_ID"));
+    const auto id = (parentId.isNull() ? QUuid::createUuid() : parentId).toString();
+    const auto name = QStringLiteral("test-login-") + id;
+    const QString session = QStringLiteral(R"({"subject":"synthetic","access_token":"%1","refresh_token":"fake"})")
+                                .arg(QString(8200, QLatin1Char('x')));
+    QString error;
+    if (!parentId.isNull()) {
+        const auto saved = CredentialStore::loadNamed(name, &error);
+        QVERIFY(saved == session);
+        ic::ChatGptAuth restored;
+        restored.restore(saved.toUtf8());
+        QVERIFY(restored.account().signedIn);
+        return;
+    }
+    const auto cleanup = qScopeGuard([&] { CredentialStore::clearNamed(name, nullptr); });
+    auto save = [&](const QString &value) {
+        return CredentialStore::storeNamed(name, value, &error)
+            && !CredentialStore::namedSessionOnly(name);
+    };
+    const QString boundary(2560, QLatin1Char('a'));
+    QVERIFY2(save(boundary), qPrintable(error));
+    QCOMPARE(CredentialStore::loadNamed(name, &error), boundary);
+    const auto unicode = boundary.left(2559) + QChar(0x20ac);
+    QVERIFY2(save(unicode), qPrintable(error));
+    QCOMPARE(CredentialStore::loadNamed(name, &error), unicode);
+    QVERIFY2(save(session), qPrintable(error));
+    QProcess reader;
+    auto env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("SUPERDAY_TEST_LOGIN_ID"), id);
+    reader.setProcessEnvironment(env);
+    reader.start(QCoreApplication::applicationFilePath(), {QStringLiteral("windowsLoginPersistence")});
+    QVERIFY(reader.waitForFinished());
+    QCOMPARE(reader.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(reader.exitCode(), 0);
+    QVERIFY(CredentialStore::clearNamed(name, &error));
+    QVERIFY(CredentialStore::loadNamed(name, &error).isEmpty());
+    QVERIFY(error.isEmpty());
+}
+#endif
+
+void CoreTests::chatGptQuickModel()
+{
+    ic::ChatGptAuth device;
+    device.setHostId("urn:uuid:12345678-abcd-4321-8888-123456789abc");
+    device.restore(R"({"ext_agent_host_id":"urn:uuid:bbbbbbbb-abcd-4321-8888-123456789abc","subject":"test","access_token":"fixture"})");
+    QCOMPARE(device.hostId(),"urn:uuid:bbbbbbbb-abcd-4321-8888-123456789abc");
+    QVERIFY(!device.updatingCredentials());
+    device.disconnectAccount();
+    QVERIFY(!device.updatingCredentials());
+    using Auth = ic::ChatGptAuth;
+    QVERIFY(Auth::quickModel({}).isEmpty());
+    QCOMPARE(Auth::quickModel({{"large", "Astra"}, {"general", "Terra"}, {"other", "Sol"}}), "general");
+    QCOMPARE(Auth::quickModel({{"gpt-6.2-sol", "Sol"}, {"gpt-6-luna", "Luna"}, {"gpt-6.2-astra", "Astra"}}), "gpt-6-luna");
+    QCOMPARE(Auth::quickModel({{"", "Luna"}, {"a-mini", "Mini"}, {"b-mini", "Mini"}}), "a-mini");
+    QCOMPARE(Auth::quickModel({{"first", "Unknown"}, {"second", "Other"}}), "first");
 }
 
 void CoreTests::chatGptInferenceRequiresModel()
@@ -578,13 +722,60 @@ void CoreTests::retrievalAndApproval()
     QVERIFY(ic::RefinementValidator::figuresChanged(
         QStringLiteral("Assume that the EBITDA of the company grows at 10% annually."),
         QStringLiteral("Assume that the EBITDA of the company grows at 20% annually.")));
-    const QString prompt = ic::TranscriptReconciler::promptFromText(
-        QStringLiteral("Walk me through project Koki.\nExperience\nAnalyst at Northwind Capital."));
-    QVERIFY(prompt.contains(QStringLiteral("Koki")));
-    QVERIFY(prompt.contains(QStringLiteral("Northwind")));
-    QVERIFY(prompt.startsWith(QStringLiteral("Names: Koki")));
+    const ic::TranscriptVocabulary vocabulary(QStringLiteral("Project Koki"));
+    const auto corrected = talk.search(vocabulary.correctNames(QStringLiteral("Walk me through project Koji")));
+    QVERIFY(!corrected.isEmpty());
+    QCOMPARE(corrected.first().questionId, custom.id);
+}
+
+void CoreTests::resumeNameHints()
+{
+    QString resume;
+    for (int i = 0; i < 80; ++i)
+        resume += QStringLiteral("Heading%1 ").arg(i);
+    resume += QStringLiteral("\nExperience\nAnalyst at Northwind Capital.\nProject “Koki”");
+    const ic::TranscriptVocabulary vocabulary(resume, QStringLiteral("Walk me through project Koki.\nProject Aurora."));
+    const QString prompt = vocabulary.prompt();
+    QVERIFY(prompt.startsWith(QStringLiteral("Names: Project Koki, Northwind Capital, Project Aurora")));
+    QCOMPARE(prompt.count(QStringLiteral("Koki")), 1);
     QVERIFY(!prompt.contains(QStringLiteral("Walk")));
-    QVERIFY(!prompt.contains(QStringLiteral("Project")));
+    QVERIFY(prompt.size() <= 480);
+    QVERIFY(prompt.endsWith(ic::TranscriptVocabulary().prompt()));
+    QVERIFY(!ic::TranscriptVocabulary(QStringLiteral("Project management")).prompt().contains(QStringLiteral("Project")));
+}
+
+void CoreTests::contextualNameCorrection()
+{
+    const ic::TranscriptVocabulary names(QStringLiteral("Project Koki\nProject Management\nNorthwind Capital"),
+                                         QStringLiteral("Tell me about Project Aurora."));
+    QCOMPARE(names.correctNames(QStringLiteral("Walk me through project koji?")),
+             QStringLiteral("Walk me through Project Koki?"));
+    QCOMPARE(names.correctNames(QStringLiteral("Project Koji's $3.8M at Northwnd Capital, then Project Koji.")),
+             QStringLiteral("Project Koki's $3.8M at Northwind Capital, then Project Koki."));
+    QCOMPARE(names.correctNames(QStringLiteral("Project “Koji” and Project Aurorra at 10x EBITDA.")),
+             QStringLiteral("Project “Koki” and Project Aurora at 10x EBITDA."));
+    const auto joined = ic::TranscriptReconciler::stitch(QStringLiteral("Tell me about Project"), QStringLiteral("Koji?"));
+    QCOMPARE(names.correctNames(joined), QStringLiteral("Tell me about Project Koki?"));
+    const QStringList split{QStringLiteral("Tell me about Project"), QStringLiteral("Koji?")};
+    const QStringList expected{QStringLiteral("Tell me about Project Koki?")};
+    QCOMPARE(ic::QuestionRecognizer::recoveryQuestions(names.correctSegments(split)), expected);
+    QVERIFY(ic::QuestionRecognizer::recoveryQuestions(names.correctSegments(split), expected).isEmpty());
+    const QStringList separate{QStringLiteral("What was the project?"), QStringLiteral("Koji?")};
+    QCOMPARE(names.correctSegments(separate), separate);
+    const ic::TranscriptVocabulary late(QStringLiteral("Selected deal Project Koki—acquisition\nWorking Capital"));
+    QCOMPARE(late.correctNames(QStringLiteral("Project Koji, working capital")), QStringLiteral("Project Koki, working capital"));
+    for (const auto &text : {QStringLiteral("Koji from the project team explained the deal to Kofi."),
+                             QStringLiteral("Was it Project Mercury, Project Koji2, or Project Koji-3?"),
+                             QStringLiteral("Koji Capital. Project Management. Project costs fell 10%."),
+                             QStringLiteral("Project Koki or Project Ko? Operation Koji?")})
+        QCOMPARE(names.correctNames(text), text);
+
+    const QString heard = QStringLiteral("Was it Project Koji?");
+    const ic::TranscriptVocabulary ambiguous(QStringLiteral("Project Koki and Project Koni"));
+    QCOMPARE(ambiguous.correctNames(heard), heard);
+    const ic::TranscriptVocabulary exact(QStringLiteral("Project Koki and Project Koni"), QStringLiteral("Project Koji"));
+    QCOMPARE(exact.correctNames(heard), heard);
+    QCOMPARE(ic::TranscriptVocabulary().correctNames(heard), heard);
 }
 
 void CoreTests::stabilizerHysteresis()
@@ -626,6 +817,7 @@ void CoreTests::transcriptRevisions()
     QVERIFY(continued.endsWith(QStringLiteral("interest rate")));
     const QString next = QStringLiteral("What is the revolver commitment fee?");
     QCOMPARE(ic::TranscriptReconciler::stitch(revolver, next), revolver + QLatin1Char(' ') + next);
+    QCOMPARE(ic::TranscriptReconciler::stitch(revolver, revolver), revolver + QLatin1Char(' ') + revolver);
     QCOMPARE(ic::TranscriptReconciler::normalizeHeard(QStringLiteral("valued at 10x EBDA")),
              QStringLiteral("valued at 10x EBITDA"));
     const QString secondaries = QStringLiteral("What's your gross multiple and IRR?");
@@ -894,6 +1086,163 @@ void CoreTests::windowsZoomSelection()
     QCOMPARE(scan.decide(true, 0), Action::Wait);
 }
 
+void CoreTests::livePreviewScheduling()
+{
+    QVERIFY(ic::TranscriptReconciler::loopingPreview(
+        "Moving on. That is interesting. That is interesting, that is interesting. That is interesting. That"));
+    QVERIFY(!ic::TranscriptReconciler::loopingPreview(
+        "Ask not what your country can do for you, ask what you can do for your country."));
+    ic::LiveWhisper stream;
+    const QByteArray voice(3200, char(32)); // 100 ms at 16 kHz
+    const QByteArray quiet(3200, 0);
+    qint64 end = 0;
+    auto feed = [&](const QByteArray &pcm, int packets) {
+        for (int i = 0; i < packets; ++i)
+            stream.append(pcm, end += pcm.size() / 2);
+    };
+    feed(quiet, 30);
+    QVERIFY(!stream.active());
+    QVERIFY(!stream.take());
+    feed(voice, 8);
+    QVERIFY(!stream.take());
+    feed(voice, 1);
+    const auto first = stream.take();
+    QVERIFY(first && !first->final);
+    QVERIFY(stream.acceptPreview("Ignore that. What are the three primary drivers?"));
+    QVERIFY(!stream.acceptPreview("Ignore that."));
+    QVERIFY(stream.acceptPreview("Ignore that. What are the three main drivers of returns?"));
+    QCOMPARE(first->firstSample, 48000 - 4000); // quarter-second lead-in
+    QCOMPARE(first->samples.size(), 4000 + 14400);
+    QVERIFY(!stream.take());
+
+    // A slower machine skips intermediate snapshots instead of queueing them.
+    feed(voice, 20);
+    stream.previewFinished(2000);
+    QVERIFY(!stream.take());
+    feed(voice, 12);
+    const auto latest = stream.take();
+    QVERIFY(latest && !latest->final);
+    QCOMPARE(latest->endSample, end);
+    feed(voice, 2);
+    feed(quiet, 3);
+    const auto tail = stream.take();
+    QVERIFY(tail && !tail->final);
+    feed(quiet, 16);
+    QVERIFY(!stream.take());
+    feed(quiet, 1);
+    QVERIFY(!stream.active());
+    const auto final = stream.take();
+    QVERIFY(final && final->final && final->endpoint);
+    QCOMPARE(final->firstSample, first->firstSample);
+    QCOMPARE(final->endSample, end);
+    QCOMPARE(final->samples.size(), end - first->firstSample);
+    QVERIFY(stream.acceptPreview("New question."));
+    stream.finish();
+    QVERIFY(!stream.take());
+}
+
+void CoreTests::liveFinalContinuity()
+{
+    ic::LiveWhisper stream;
+    qint64 end = 0;
+    // A slow worker is still busy when the next question starts.
+    for (int i = 0; i < 260; ++i)
+        stream.append(QByteArray(3200, char(10 + i % 60)), end += 1600);
+    // 128 samples per packet. No rounding the endpoint to packet count.
+    for (int i = 0; i < 250; ++i)
+        stream.append(QByteArray(256, 0), end += 128);
+    const auto boundary = end;
+    stream.append(QByteArray(32000, char(32)), end += 16000);
+    const auto a = stream.take();
+    const auto b = stream.take();
+    QVERIFY(a && b && a->final && b->final && !a->endpoint && b->endpoint);
+    QCOMPARE(a->firstSample, 0);
+    QCOMPARE(a->endSample, 24 * 16000);
+    QCOMPARE(b->firstSample, 23 * 16000);
+    QCOMPARE(a->samples.last(16000), b->samples.first(16000));
+    QCOMPARE(b->endSample, boundary);
+    const auto preview = stream.take();
+    QVERIFY(preview && !preview->final);
+    QCOMPARE(preview->firstSample, boundary);
+    stream.finish(); // source stops sending PCM
+    const auto stopped = stream.take();
+    QVERIFY(stopped && stopped->endpoint);
+    QCOMPARE(stopped->endSample, end);
+    stream.append(QByteArray(6400, char(20)), end += 3200);
+    stream.finish();
+    const auto brief = stream.take();
+    QVERIFY(brief && brief->endpoint);
+    QCOMPARE(brief->samples.size(), 3200);
+    stream.append(QByteArray(32000, char(24)), end += 16000);
+    stream.finish();
+    stream.reset();
+    QVERIFY(!stream.take());
+    QVERIFY(!stream.active());
+
+    // A short pause near the limit can separate windows, but not questions.
+    for (int i = 0; i < 205; ++i)
+        stream.append(QByteArray(3200, char(20)), end += 1600);
+    stream.append(QByteArray(9600, 0), end += 4800); // 300 ms between clauses
+    const auto resumeAt = end;
+    stream.append(QByteArray(3200, char(45)), end += 1600);
+    stream.finish();
+    const auto clause = stream.take();
+    const auto reply = stream.take();
+    QVERIFY(clause && clause->final && !clause->endpoint);
+    QVERIFY(reply && reply->endpoint);
+    QCOMPARE(clause->endSample, resumeAt);
+    QCOMPARE(reply->firstSample, resumeAt - 4000);
+    QCOMPARE(reply->samples.at(3999), 0.f);
+    QVERIFY(reply->samples.at(4000) > 0.f);
+}
+
+void CoreTests::accelerationProtocol()
+{
+    using namespace ic::acceleration;
+    const auto frameBytes = frame(QByteArray("a\0b", 3));
+    QCOMPARE(packetSize(frameBytes.left(8)), 3u);
+    QCOMPARE(packetSize(frameBytes.left(7)), 0u);
+    QByteArray badVersion = frameBytes.left(8);
+    badVersion[3] = char(0);
+    QCOMPARE(packetSize(badVersion), 0u);
+    QCOMPARE(packetSize(QByteArray::fromHex("53444101ffffffff")), 0u);
+}
+
+void CoreTests::whisperEngineRouting()
+{
+    ic::WhisperEngine engine;
+    QString error;
+    QVERIFY(!engine.load({}, &error, false));
+    QVERIFY(!engine.loaded());
+    QVERIFY(!engine.accelerated());
+    const QString model = qEnvironmentVariable("SUPERDAY_TEST_MODEL");
+    if (model.isEmpty())
+        return; // Optional real-model test, never download a model in CI.
+    QFile recording(qEnvironmentVariable("SUPERDAY_TEST_WAV"));
+    QVERIFY(recording.open(QIODevice::ReadOnly));
+    const auto wav = recording.readAll();
+    const auto offset = wav.indexOf("data");
+    QVERIFY(wav.startsWith("RIFF") && offset > 0 && wav.size() >= offset + 8 + 32000);
+    // The bundled whisper.cpp samples/jfk.wav is 16 kHz mono PCM16.
+    const auto pcm = wav.mid(offset + 8);
+    QVector<float> samples(pcm.size() / 2);
+    for (int i = 0; i < samples.size(); ++i)
+        samples[i] = reinterpret_cast<const qint16 *>(pcm.constData())[i] / 32768.f;
+    const bool expectGpu = qEnvironmentVariableIntValue("SUPERDAY_EXPECT_GPU") != 0;
+    for (bool automatic : {true, false}) {
+        QVERIFY2(engine.load(model, &error, automatic), qPrintable(error));
+        qInfo() << engine.computeDescription();
+        QCOMPARE(engine.accelerated(), automatic && expectGpu);
+        QStringList segments;
+        const auto text = engine.transcribe(samples, {}, &error, &segments);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY(!segments.isEmpty());
+        QVERIFY(text.contains("fellow Americans", Qt::CaseInsensitive));
+        QVERIFY(text.contains("do for your country", Qt::CaseInsensitive));
+        QCOMPARE(engine.accelerated(), automatic && expectGpu);
+    }
+}
+
 void CoreTests::audioBufferAndConvert()
 {
     QByteArray stereo;
@@ -925,6 +1274,85 @@ void CoreTests::audioBufferAndConvert()
     buffer.clear();
     QCOMPARE(buffer.size(), 0);
     QCOMPARE(snapshot, QByteArray("aabbbb"));
+}
+
+void CoreTests::compactQuestionBank()
+{
+    ic::QuestionBankModel bank;
+    QSignalSpy resets(&bank, &QAbstractItemModel::modelReset);
+    ic::QuestionRecord first;
+    first.id = 1;
+    first.answerId = 17;
+    first.tier = "library";
+    first.canonical = "Tell me about your background.";
+    first.category = "Experience";
+    first.spoken = "I worked in education.";
+    first.detailed = "Additional context.";
+    first.approved = false;
+    auto second = first;
+    second.id = 2;
+    second.answerId = 18;
+    second.canonical = "Why this role?";
+    second.category = "Motivation";
+    second.spoken = "I like research.";
+    second.approved = true;
+    auto talk = first;
+    talk.id = 3;
+    talk.tier = "talk_track";
+    bank.replace({first, second, talk});
+    QCOMPARE(bank.rowCount(), 2);
+    QCOMPARE(bank.data(bank.index(0), ic::QuestionBankModel::QuestionId).toLongLong(), second.id);
+    QVERIFY(!bank.roleNames().values().contains("spoken"));
+    QVERIFY(bank.entry(talk.id).isEmpty());
+    bank.replace({first, second});
+    QCOMPARE(resets.count(), 1);
+    for (const auto &term : {" BACKground ", "EDUCAtion", "experience"}) {
+        bank.search(term);
+        QCOMPARE(bank.rowCount(), 1);
+        QCOMPARE(bank.data(bank.index(0), ic::QuestionBankModel::Title).toString(), first.canonical);
+        QCOMPARE(bank.entry(second.id)["answerId"].toLongLong(), second.answerId);
+    }
+    bank.search("research");
+    second.spoken = "New answer";
+    bank.replace({first, second});
+    QCOMPARE(bank.rowCount(), 0);
+    QCOMPARE(bank.entry(second.id)["spoken"].toString(), second.spoken);
+    QCOMPARE(bank.entry(second.id)["detailed"].toString(), second.detailed);
+    bank.search({});
+    QCOMPARE(bank.rowCount(), 2);
+    bank.replace({});
+    QVERIFY(bank.entry(first.id).isEmpty());
+}
+
+void CoreTests::pausedExampleRecovery()
+{
+    ic::RecoveryAudio recent;
+    recent.appendExample(QByteArray(15998, 'a'), 7999);
+    QVERIFY(!recent.available());
+    recent.appendExample(QByteArray(2, 'a'), 8000);
+    QVERIFY(recent.available());
+
+    // A long pause with a silent device preserves the original timestamp.
+    recent.appendDevice(QByteArray(16 * 32000, '\0'), false);
+    const auto held = recent.snapshot(264000);
+    QCOMPARE(held.audio, QByteArray(16000, 'a'));
+    QCOMPARE(held.endSample, 8000);
+    recent.appendDevice(QByteArray(16000, 'b'), true);
+    const auto live = recent.snapshot(272000);
+    QCOMPARE(live.audio.size(), 15 * 32000);
+    QVERIFY(live.audio.endsWith(QByteArray(16000, 'b')));
+    QVERIFY(!live.audio.contains('a'));
+    QCOMPARE(live.endSample, 272000);
+
+    recent.appendExample(QByteArray(2000, 'c'), 273000);
+    QCOMPARE(recent.snapshot(273000).audio, held.audio + QByteArray(2000, 'c'));
+    recent.appendDevice(QByteArray(8000, 'd'), true);
+    QCOMPARE(recent.snapshot(277000).endSample, 273000);
+    recent.appendDevice(QByteArray(8000, 'd'), true);
+    QCOMPARE(recent.snapshot(281000).audio, QByteArray(16000, 'd'));
+    recent.clear();
+    QVERIFY(!recent.available());
+    QVERIFY(recent.snapshot(281000).audio.isEmpty());
 }
 
 void CoreTests::secretsRedactedAndTranscriptDefault()
@@ -1525,6 +1953,9 @@ void CoreTests::interviewVaultRecovery()
     }
     ic::Database db(file);
     ic::TrackerStore store(db);
+    // Automatic Calendar setup must never replace a passphrase-only vault.
+    QVERIFY(!store.vault.open(true));
+    QVERIFY(!store.vault.unlocked());
     QVERIFY(!store.vault.usePassphrase("An incorrect passphrase"));
     QVERIFY(store.vault.usePassphrase(password));
     QCOMPARE(store.vault.read(sealed, "session"), QByteArray("Test"));
@@ -1654,6 +2085,552 @@ void CoreTests::interviewsAndFollowUps()
     store.deleteMeeting(profile, app, meetingId);
     QCOMPARE(store.meetings(profile, app).size(), 3);
     QCOMPARE(store.tasks(profile).size(), 1);
+}
+
+void CoreTests::retryGoogleSignIn()
+{
+    fixture::Network network;
+    ic::CalendarClient client(&network);
+    QSignalSpy browser(&client, &ic::CalendarClient::browserRequested);
+    QSignalSpy received(&client, &ic::CalendarClient::authorizationReceived);
+    QSignalSpy auth(&client, &ic::CalendarClient::authenticated);
+    QSignalSpy errors(&client, &ic::CalendarClient::failed);
+    const QJsonObject config{{"client_id", "desktop.apps.googleusercontent.com"}};
+    client.retryAccount();
+    QVERIFY(browser.isEmpty());
+    client.authorizeAccount(config, true);
+    QVERIFY(client.waitingForAccount());
+    QCOMPARE(browser.size(), 1);
+    const QUrlQuery old(browser.takeFirst().first().toUrl());
+    client.retryAccount();
+    QVERIFY(client.waitingForAccount());
+    QCOMPARE(browser.size(), 1);
+    const QUrlQuery current(browser.takeFirst().first().toUrl());
+    for (const auto &field : {"scope","client_id","access_type","prompt","code_challenge_method"})
+        QCOMPARE(current.queryItemValue(field), old.queryItemValue(field));
+    QVERIFY(current.queryItemValue("scope", QUrl::FullyDecoded).contains("drive.appdata"));
+    QVERIFY(current.queryItemValue("scope", QUrl::FullyDecoded).contains("calendar.events.owned.readonly"));
+    QVERIFY(current.queryItemValue("state") != old.queryItemValue("state"));
+    QVERIFY(current.queryItemValue("code_challenge") != old.queryItemValue("code_challenge"));
+    const QUrl callback(current.queryItemValue("redirect_uri", QUrl::FullyDecoded));
+    auto send = [&](const QUrlQuery &request) {
+        QTcpSocket socket;
+        socket.connectToHost(callback.host(), callback.port());
+        QVERIFY(socket.waitForConnected(1000));
+        socket.write("GET /?code=sample&state=" + request.queryItemValue("state").toUtf8()
+                     + " HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        socket.flush();
+        QTRY_VERIFY(socket.bytesAvailable() > 0);
+    };
+    send(old); // The previous tab must fail even if the port is reused.
+    QVERIFY(client.waitingForAccount());
+    QVERIFY(received.isEmpty() && network.calls.isEmpty());
+    auto token = fixture::token();
+    token["scope"] = current.queryItemValue("scope", QUrl::FullyDecoded);
+    network.queue(token);
+    network.queue(fixture::identity());
+    connect(&client, &ic::CalendarClient::authorizationReceived, &client, [&] {
+        QVERIFY(!client.waitingForAccount());
+        client.retryAccount();
+    });
+    send(current);
+    QTRY_COMPARE(auth.size(), 1);
+    QCOMPARE(received.size(), 1);
+    QVERIFY(browser.isEmpty() && errors.isEmpty());
+    QVERIFY(client.driveEnabled());
+    client.restore({});
+    client.authorizeAccount(config, false);
+    client.retryAccount();
+    QCOMPARE(browser.size(), 2);
+    QCOMPARE(QUrlQuery(browser.last().first().toUrl()).queryItemValue("scope", QUrl::FullyDecoded), "openid email");
+    client.cancel();
+    client.retryAccount();
+    QCOMPARE(browser.size(), 2);
+    QVERIFY(!client.waitingForAccount());
+}
+
+void CoreTests::superdayAccount()
+{
+    fixture::Network network;
+    ic::CalendarClient client(&network);
+    QSignalSpy browser(&client, &ic::CalendarClient::browserRequested);
+    QSignalSpy auth(&client, &ic::CalendarClient::authenticated);
+    QSignalSpy failed(&client, &ic::CalendarClient::failed);
+    QJsonObject config{{"client_id", "desktop.apps.googleusercontent.com"}};
+    QString key, keyOwner;
+    auto login = [&](bool drive, bool grant, bool correct, bool allowCalendar = true) {
+        const QString previous = client.subject();
+        client.authorizeAccount(config, drive);
+        QCOMPARE(browser.size(), 1);
+        const QUrlQuery query(browser.takeFirst().first().toUrl());
+        QCOMPARE(query.queryItemValue("login_hint"), previous);
+        QCOMPARE(query.queryItemValue("prompt", QUrl::FullyDecoded), previous.isEmpty() ? "select_account consent" : "consent");
+        const QString scopes = "openid email" + (drive ? QString(" https://www.googleapis.com/auth/drive.appdata"
+                                                               " https://www.googleapis.com/auth/calendar.events.owned.readonly") : QString());
+        QCOMPARE(query.queryItemValue("scope", QUrl::FullyDecoded), scopes);
+        QCOMPARE(query.queryItemValue("code_challenge_method"), "S256");
+        auto reply = fixture::token();
+        reply["scope"] = grant ? scopes : QString("openid email");
+        if (drive && grant && !allowCalendar)
+            reply["scope"] = "openid email https://www.googleapis.com/auth/drive.appdata";
+        if (!key.isEmpty()) {
+            reply["sync_key"] = key;
+            reply["sync_subject"] = keyOwner;
+        }
+        network.queue(reply);
+        auto identity = fixture::identity();
+        if (!correct)
+            identity["sub"] = "another-user";
+        if ((!drive || grant) && (key.isEmpty() || key.size() == 64))
+            network.queue(identity);
+        auto callback = QUrl(query.queryItemValue("redirect_uri", QUrl::FullyDecoded));
+        QTcpSocket socket;
+        socket.connectToHost(callback.host(), callback.port());
+        QVERIFY(socket.waitForConnected(1000));
+        socket.write("GET /?code=sample&state=" + query.queryItemValue("state").toUtf8() + " HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        socket.flush();
+        QTRY_VERIFY(socket.bytesAvailable() > 0);
+    };
+    login(false, true, true);
+    QTRY_COMPARE(auth.size(), 1);
+    QCOMPARE(network.calls.first().request.url().host(), "oauth2.googleapis.com");
+    QVERIFY(!network.calls.first().body.contains("client_secret"));
+    QVERIFY(client.connected() && !client.driveEnabled() && !client.canSend() && !client.canCreate());
+    QVERIFY(client.calendarConnection().isEmpty());
+    login(true, false, true);
+    QTRY_COMPARE(failed.size(), 1);
+    QVERIFY(!client.driveEnabled());
+    login(true, true, false);
+    QTRY_COMPARE(failed.size(), 2);
+    QCOMPARE(client.subject(), "example-id");
+    login(true, true, true);
+    QTRY_COMPARE(auth.size(), 2);
+    QVERIFY(client.driveEnabled());
+    bool received = false;
+    client.driveAccess([&](const QString &access) { received = access == "fictional-access"; });
+    QVERIFY(received);
+
+    // A clean installation uses the public broker for both code and refresh
+    // grants. The app must never send it any supplied developer credential.
+    const QUrl broker("https://superday-login-539452296319.us-central1.run.app/token");
+    config["client_id"] = "539452296319-1iqt5qeiacq018s2pk1sapcpv2h51g48.apps.googleusercontent.com";
+    config["client_secret"] = "fixture-only";
+    network.calls.clear();
+    client.restore({});
+    key = "malformed";
+    keyOwner = "example-id";
+    login(true, true, true);
+    QTRY_COMPARE(failed.size(), 3);
+    QVERIFY(!client.connected() && client.syncKey().isEmpty());
+    key = QString(64, 'a');
+    keyOwner = "mismatched";
+    login(true, true, true);
+    QTRY_COMPARE(failed.size(), 4);
+    QVERIFY(!client.connected() && client.syncKey().isEmpty());
+    keyOwner = "example-id";
+    network.calls.clear();
+    login(true, true, true);
+    QTRY_COMPARE(auth.size(), 3);
+    QCOMPARE(client.syncKey(), key);
+    QCOMPARE(network.calls.first().request.url(), broker.resolved(QUrl("/account-token")));
+    QVERIFY(network.calls.first().body.contains("code_verifier="));
+    QVERIFY(!network.calls.first().body.contains("client_secret"));
+    QVERIFY(network.calls.first().request.rawHeader("Authorization").isEmpty());
+    auto saved = auth.last().first().toJsonObject();
+    client.restore(saved);
+    QVERIFY(client.calendarEnabled());
+    const auto calendar = client.calendarConnection();
+    QCOMPARE(calendar["sub"].toString(), client.subject());
+    QVERIFY(!calendar.contains("syncKey") && !calendar.contains("appData") && !calendar.contains("identity"));
+    ic::CalendarClient reader(&network);
+    reader.restore(calendar);
+    QVERIFY(reader.connected() && !reader.canSend() && !reader.canCreate() && !reader.driveEnabled());
+    QSignalSpy listed(&reader, &ic::CalendarClient::listed);
+    QSignalSpy prompts(&reader, &ic::CalendarClient::browserRequested);
+    network.queue(fixture::token());
+    network.queue(fixture::identity());
+    network.queue({{"items", QJsonArray{}}});
+    reader.list();
+    QTRY_COMPARE(listed.size(), 1);
+    QVERIFY(prompts.isEmpty());
+    QVERIFY(network.calls.last().request.url().path().endsWith("/primary/events"));
+    auto rotated = calendar;
+    rotated["refresh_token"] = "rotated";
+    client.renewCalendarConnection(calendar, rotated);
+    QCOMPARE(client.calendarConnection()["refresh_token"].toString(), "rotated");
+    client.renewCalendarConnection(calendar, calendar);
+    QCOMPARE(client.calendarConnection()["refresh_token"].toString(), "rotated");
+    QCOMPARE(client.syncKey(), key);
+    client.restore(saved);
+    auto renewed = fixture::token();
+    renewed["scope"] = "openid email https://www.googleapis.com/auth/drive.appdata";
+    network.queue(renewed);
+    network.queue(fixture::identity());
+    network.calls.clear();
+    received = false;
+    client.driveAccess([&](const QString &access) { received = access == "fictional-access"; });
+    QTRY_VERIFY(received);
+    QCOMPARE(network.calls.first().request.url(), broker);
+    QVERIFY(client.driveEnabled() && !client.calendarEnabled());
+    QCOMPARE(client.syncKey(), key);
+    QVERIFY(!network.calls.first().body.contains(key.toUtf8()));
+    QVERIFY(network.calls.first().body.contains("grant_type=refresh_token"));
+    QVERIFY(!network.calls.first().body.contains("client_secret"));
+    saved["client_secret"] = "fixture-only";
+    client.restore(saved);
+    network.queue(renewed);
+    network.queue(fixture::identity());
+    network.calls.clear();
+    received = false;
+    client.driveAccess([&](const QString &access) { received = access == "fictional-access"; });
+    QTRY_VERIFY(received);
+    QCOMPARE(network.calls.first().request.url().host(), "oauth2.googleapis.com");
+    QVERIFY(network.calls.first().body.contains("client_secret=fixture-only"));
+    client.restore({});
+    login(true, true, true, false);
+    QTRY_VERIFY(client.connected());
+    QVERIFY(client.driveEnabled() && client.syncKey() == key);
+    QVERIFY(!client.calendarEnabled() && client.calendarConnection().isEmpty());
+}
+
+void CoreTests::driveStorage()
+{
+    fixture::Network net;
+    ic::DriveBackup drive(&net);
+    QSignalSpy uploaded(&drive, &ic::DriveBackup::uploaded);
+    QSignalSpy failed(&drive, &ic::DriveBackup::failed);
+    QSignalSpy listed(&drive, &ic::DriveBackup::listed);
+    QSignalSpy downloaded(&drive, &ic::DriveBackup::downloaded);
+    const QByteArray blob = "SUPERDAY1-test";
+    drive.upload("test", "unencrypted");
+    QCOMPARE(failed.size(), 1);
+    QVERIFY(net.calls.isEmpty());
+    net.nextLocation = "https://example.org/upload/drive/v3/files?upload_id=evil";
+    net.queue({});
+    drive.upload("test", blob);
+    QTRY_COMPARE(failed.size(), 2);
+    QCOMPARE(net.calls.size(), 1);
+    net.nextLocation = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=sample";
+    net.queue({});
+    net.queue({{"id", "sample"}, {"size", QString::number(blob.size())}});
+    drive.upload("test", blob);
+    QTRY_COMPARE(uploaded.size(), 1);
+    QCOMPARE(net.calls[2].method, QNetworkAccessManager::PutOperation);
+    QCOMPARE(net.calls[2].body, blob);
+    QVERIFY(net.calls[1].body.contains("appDataFolder"));
+    net.queue({{"files", QJsonArray{QJsonObject{{"id","sample"}, {"size","14"}, {"createdTime","2026-12-01T00:00:00Z"}}}}});
+    drive.list("test");
+    QTRY_COMPARE(listed.size(), 1);
+    QCOMPARE(listed.first().first().toList().size(), 1);
+    QCOMPARE(QUrlQuery(net.calls.last().request.url()).queryItemValue("spaces"), "appDataFolder");
+    net.responses.append({200, blob});
+    drive.download("test", "sample");
+    QTRY_COMPARE(downloaded.size(), 1);
+    QCOMPARE(downloaded.first().first().toByteArray(), blob);
+    drive.download("test", "../bad");
+    QCOMPARE(failed.size(), 3);
+    net.queue({}, 403);
+    drive.list("test");
+    QTRY_COMPARE(failed.size(), 4);
+}
+
+void CoreTests::accountKeySync()
+{
+    using namespace ic;
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto guest = dir.filePath("guest");
+    const auto alice = dir.filePath("alice"), bob = dir.filePath("bob");
+    const QString key(64, 'c');
+    const auto file = [](const QString &root) {return WorkspaceBackup::current(root) + "/interview-copilot.sqlite";};
+    {
+        Database source(guest + "/interview-copilot.sqlite");
+        QVERIFY(source.createProfile("Local work"));
+    }
+    fixture::Drive remote;
+    const auto run = [&](const QString &root, const QString &subject, const QString &local, QString secret) {
+        Database db(file(root));
+        InterviewVault vault(db);
+        WorkspaceSync sync(&remote);
+        sync.configure(db, vault, root, subject, local);
+        QSignalSpy done(&sync, &WorkspaceSync::finished), applied(&sync, &WorkspaceSync::applied);
+        sync.start("fake", secret, []{ return true; }, {}, true);
+        QElapsedTimer timer;
+        timer.start();
+        while (done.isEmpty() && applied.isEmpty() && timer.elapsed() < 12000)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        if (!applied.isEmpty()) return QString("applied");
+        if (sync.needsLegacyKey()) return QString("legacy");
+        return done.isEmpty() ? QString("timeout") : done.first().first().toString();
+    };
+    remote.offline=true;
+    QVERIFY(run(alice,"account",guest,key).contains("Drive"));
+    QVERIFY(Database(file(alice)).profiles().isEmpty());
+    remote.offline=false;
+    QCOMPARE(run(alice,"account",guest,key),"applied");
+    QCOMPARE(remote.uploads,0);
+    QCOMPARE(Database(file(alice)).profiles().size(),1);
+    QCOMPARE(run(alice,"account",guest,key),"Up to date");
+    QCOMPARE(remote.uploads,1);
+    const auto data = remote.files.first();
+    QVERIFY(data.startsWith("SUPERDAY2") && !data.contains("Local work") && !data.contains(key.toUtf8()));
+    const auto otherGuest = dir.filePath("second-guest");
+    {
+        Database second(otherGuest + "/interview-copilot.sqlite");
+        QVERIFY(second.createProfile("Other local work"));
+    }
+    QVERIFY(run(bob,"account",otherGuest,QString(64, 'd')).contains("Cannot verify"));
+    QVERIFY(Database(file(bob)).profiles().isEmpty());
+    QCOMPARE(run(bob,"account",otherGuest,key),"applied");
+    QCOMPARE(Database(file(alice)).profiles(),Database(file(bob)).profiles());
+    QCOMPARE(run(bob,"account",otherGuest,key),"Up to date");
+    QCOMPARE(remote.uploads,1);
+    QString error;
+    {
+        Database device(file(bob));
+        InterviewVault vault(device);
+        QVERIFY(vault.usePassphrase("original storage password"));
+        const auto note = vault.seal("private note","notes");
+        const auto backup = WorkspaceBackup::createSync(device,vault,"account",key,{},error,true);
+        QVERIFY(backup.startsWith("SUPERDAY2"));
+        QVERIFY(!WorkspaceBackup::restore(backup,bob,"account",QString(64,'d'),error,&device,true));
+        QVERIFY(WorkspaceBackup::restore(backup,bob,"account",key,error,&device,true));
+        Database restored(file(bob));
+        QCOMPARE(restored.preference("sync.device"),device.preference("sync.device"));
+        QCOMPARE(restored.preference("sync.traffic"),device.preference("sync.traffic"));
+        QCOMPARE(restored.preference("sync.firstCheck"),"done");
+        QVERIFY(restored.preference("sync.state").isEmpty());
+        InterviewVault recovered(restored);
+        QVERIFY(recovered.usePassphrase(key));
+        QCOMPARE(recovered.read(note,"notes"),"private note");
+    }
+    QVERIFY(run(bob,"account",otherGuest,key).contains("Both devices"));
+    QCOMPARE(remote.uploads,1);
+    QVERIFY(WorkspaceBackup::openSync(data,"someone-else",key,error,true).isEmpty());
+    QVERIFY(WorkspaceBackup::openSync(data,"account",key,error,false).isEmpty());
+    Database one(file(alice));
+    InterviewVault first(one);
+    const auto old = WorkspaceBackup::createSync(one,first,"account","original passphrase",{{QStringLiteral("legacy"),true}},error);
+    QVERIFY(!old.isEmpty());
+    remote.files["1"] = old;
+    ++remote.versions["1"];
+    QCOMPARE(run(dir.filePath("old"),"account",otherGuest,key),"legacy");
+    QCOMPARE(remote.uploads,1);
+    remote.files.clear();
+    QCOMPARE(run(dir.filePath("unrelated"),"second",guest,key),"Up to date");
+    QCOMPARE(remote.uploads,1);
+    QCOMPARE(Database(guest + "/interview-copilot.sqlite").profiles().size(),1);
+}
+
+void CoreTests::workspaceSync()
+{
+    using namespace ic;
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    fixture::Drive remote;
+    const QString alice = tmp.filePath("A"), bob = tmp.filePath("B");
+    const QString phrase = "fixture encryption phrase";
+    const auto file = [](const QString &root) { return WorkspaceBackup::current(root) + "/interview-copilot.sqlite"; };
+    const auto run = [](WorkspaceSync &sync, const QString &password, const QString &choice = QString()) {
+        QSignalSpy done(&sync, &WorkspaceSync::finished), applied(&sync, &WorkspaceSync::applied);
+        sync.start("fake", password, []{ return true; }, choice);
+        QElapsedTimer timer;
+        timer.start();
+        while (done.isEmpty() && applied.isEmpty() && timer.elapsed() < 20000)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        if (!applied.isEmpty()) return QString("applied");
+        return done.isEmpty() ? QString("timeout") : done.first().first().toString();
+    };
+    Database one(file(alice));
+    InterviewVault first(one);
+    const auto candidate = one.createProfile("Fictional candidate");
+    QVERIFY(candidate);
+    auto addQuestion = [](Database &db, qint64 profile, const QString &text, bool bank) {
+        const auto prep = db.createPreparation(profile, 0, 0);
+        if (!prep || (bank && !db.setPreference("library.preparationId", QString::number(prep))))
+            return qint64(0);
+        QuestionRecord record;
+        record.preparationId = prep;
+        record.canonical = text;
+        record.tier = "library";
+        record.spoken = text + " answer";
+        record.variants = {text + " variant"};
+        record.talkingPoints = {text + " point"};
+        return db.upsertQuestion(record) ? prep : qint64(0);
+    };
+    const auto personal = addQuestion(one, candidate, "Personal question", false);
+    QVERIFY(personal);
+    WorkspaceSync a(&remote);
+    a.configure(one, first, alice, "testaccount");
+    // Keyboard or session activity during background encryption must prevent
+    // a late upload. Canceling a pending operation invalidates its worker too.
+    {
+        QSignalSpy paused(&a, &WorkspaceSync::finished);
+        int checks = 0;
+        a.start("fake", phrase, [&checks] { return ++checks <= 2; });
+        QTRY_VERIFY_WITH_TIMEOUT(!paused.isEmpty(), 10000);
+        QVERIFY(paused.first().first().toString().contains("paused"));
+        QCOMPARE(remote.uploads, 0);
+        bool canceled = false;
+        checks = 0;
+        a.start("fake", phrase, [&] {
+            if (++checks == 2)
+                QTimer::singleShot(0, &a, [&] { a.cancel(); canceled = true; });
+            return true;
+        });
+        QTRY_VERIFY(canceled);
+    }
+    QCOMPARE(run(a, phrase), "Up to date");
+    QCOMPARE(remote.uploads, 1);
+    QVERIFY(!remote.files.first().contains("Fictional candidate"));
+    QVERIFY(addQuestion(one, one.createProfile("Question bank"), "Alice download", true));
+    QCOMPARE(run(a, phrase), "Up to date");
+    QCOMPARE(remote.uploads, 1);
+    QString archiveError;
+    const auto manual = WorkspaceBackup::create(one, first, "testaccount", phrase, archiveError);
+    const auto manualRoot = tmp.filePath("manual");
+    QVERIFY2(WorkspaceBackup::restore(manual, manualRoot, "testaccount", phrase, archiveError), qPrintable(archiveError));
+    Database manualDb(file(manualRoot));
+    QVERIFY(manualDb.preference("library.preparationId").isEmpty());
+    QCOMPARE(manualDb.questionsForPreparation(personal).size(), 1);
+    QSqlQuery count(manualDb.sql());
+    for (const auto name : {"questions", "question_variants", "prepared_answers", "talking_points"}) {
+        QVERIFY(count.exec(QString("SELECT count(*) FROM ") + name) && count.next());
+        QCOMPARE(count.value(0).toInt(), 1);
+    }
+    const auto initialTransfers = remote.transfers;
+    QCOMPARE(run(a, phrase), "Up to date");
+    QCOMPARE(remote.transfers, initialTransfers);
+    QCOMPARE(remote.uploads, 1);
+    {
+        Database two(file(bob));
+        InterviewVault second(two);
+        WorkspaceSync b(&remote);
+        b.configure(two, second, bob, "testaccount");
+        QVERIFY(addQuestion(two, two.createProfile("Question bank"), "Bob download", true));
+        QVERIFY(two.setPreference("whisper.compute","cpu"));
+        QVERIFY(two.setPreference("sync.traffic", QDate::currentDate().toString(Qt::ISODate) + "/67108864"));
+        QVERIFY(run(b, phrase).contains("64 MiB"));
+        QCOMPARE(remote.transfers, initialTransfers);
+        QVERIFY(two.setPreference("sync.traffic",""));
+        QVERIFY(run(b, "another test passphrase").contains("passphrase"));
+        QVERIFY(two.profiles().isEmpty());
+        QCOMPARE(run(b, phrase), "applied");
+    }
+    Database two(file(bob));
+    InterviewVault second(two);
+    WorkspaceSync b(&remote);
+    b.configure(two, second, bob, "testaccount");
+    QCOMPARE(two.profiles().size(), 1);
+    const auto localPrep = two.preference("library.preparationId").toLongLong();
+    QVERIFY(localPrep && localPrep != personal);
+    const auto localBank = two.questionsForPreparation(localPrep);
+    QCOMPARE(localBank.size(), 1);
+    QCOMPARE(localBank.first().canonical, "Bob download");
+    QCOMPARE(localBank.first().spoken, "Bob download answer");
+    QCOMPARE(two.questionsForPreparation(personal).size(), 1);
+    QCOMPARE(two.questionsForPreparation(personal).first().canonical, "Personal question");
+    QCOMPARE(two.preference("whisper.compute"), "cpu");
+    QCOMPARE(run(b, phrase), "Up to date");
+    QVERIFY(two.createProfile("Offline edit"));
+    remote.offline = true;
+    QVERIFY(run(b, phrase).contains("Drive"));
+    remote.offline = false;
+    QCOMPARE(run(b, phrase), "Up to date");
+    QCOMPARE(remote.files.size(), 2);
+    QVERIFY(one.createProfile("Keep me"));
+    QVERIFY(run(a, phrase).contains("Both devices"));
+    QCOMPARE(remote.uploads, 2);
+    QVERIFY(!a.conflicts().isEmpty());
+    remote.failWrite = true;
+    QVERIFY(run(a, phrase, "here").contains("Drive"));
+    remote.failWrite = false;
+    QVERIFY(run(a, phrase).contains("Both devices"));
+    QCOMPARE(run(a, phrase, "here"), "Up to date");
+    QCOMPARE(remote.files.size(), 2);
+    QCOMPARE(run(b, phrase), "applied");
+    Database reloaded(file(bob));
+    QCOMPARE(reloaded.profiles(), one.profiles());
+    const auto oldFile = file(alice);
+    remote.files["1"][0] ^= 1;
+    ++remote.versions["1"];
+    QVERIFY(run(a, phrase).contains("passphrase"));
+    QCOMPARE(file(alice), oldFile);
+    remote.files["1"] = QByteArray(WorkspaceSync::maxTransfer + 1, 'x');
+    ++remote.versions["1"];
+    QVERIFY(run(a, phrase).contains("oversized"));
+}
+
+void CoreTests::workspaceBackup()
+{
+    using namespace ic::WorkspaceBackup;
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    ic::Database source(tmp.filePath("local.sqlite"));
+    const auto loaded = ic::loadExampleInterview(source, tmp.filePath("examples"));
+    QVERIFY(loaded.profileId && loaded.jobId && loaded.preparationId && loaded.resumeId);
+    ic::TrackerStore original(source);
+    auto &vault = original.vault;
+    QVERIFY(vault.usePassphrase("original local phrase"));
+    const auto opportunity = original.track(loaded.profileId, loaded.jobId);
+    QVERIFY(original.saveMeeting(loaded.profileId, opportunity, {
+        {"notes", "synthetic private note"}, {"round", "Case"}, {"status", "Scheduled"},
+        {"when", QDateTime::currentSecsSinceEpoch() + 3600}}));
+    QVERIFY(source.saveInterviewMaterials(loaded.profileId, loaded.jobId, "My intro", {"Sample question?"}, "My outro"));
+    const auto session = source.startSession(loaded.preparationId, false);
+    QVERIFY(source.saveCallNotes(session, loaded.profileId, loaded.jobId, "sample call notes"));
+    QVERIFY(source.finishSession(session));
+    QVERIFY(source.setPreference("never.upload", "fixture-only"));
+    QVERIFY(source.setPreference("workspace.profileId", QString::number(loaded.profileId)));
+    QSqlQuery q(source.sql());
+    QVERIFY(q.exec("INSERT INTO transcript_segments(session_id,source,text,interim,created_at) VALUES(1,'local','private audio',0,'now')"));
+    // A pre-migration database can have columns appended in a different order.
+    QVERIFY(q.exec("ALTER TABLE interview_preparations RENAME TO old_preparations"));
+    QVERIFY(q.exec("CREATE TABLE interview_preparations AS SELECT id,profile_id,job_id,status,target_library_size,"
+                   "completed_batches,total_batches,usage_json,created_at,updated_at,resume_id,resume_checksum,job_revision,application_id "
+                   "FROM old_preparations"));
+    QString error;
+    const QString subject = "synthetic-owner", phrase = "test only backup password";
+    auto blob = create(source, vault, subject, phrase, error);
+    QVERIFY2(!blob.isEmpty(), qPrintable(error));
+    QVERIFY(!blob.contains("sample call notes"));
+    const auto root = accountRoot(tmp.path(), subject);
+    QVERIFY(root != accountRoot(tmp.path(), "different"));
+    QVERIFY(!restore(blob, root, "someone-else", phrase, error));
+    QVERIFY(!restore(blob, root, subject, "wrong password here", error));
+    auto damaged = blob;
+    damaged[damaged.size() - 1] ^= 1;
+    QVERIFY(!restore(damaged, root, subject, phrase, error));
+    QVERIFY(!QFileInfo::exists(root + "/current"));
+    QVERIFY2(restore(blob, root, subject, phrase, error), qPrintable(error));
+    const auto path = current(root);
+    ic::Database restored(path + "/interview-copilot.sqlite");
+    QVERIFY(restored.isOpen());
+    bool empty = false;
+    const auto before = fingerprint(source, empty, error);
+    QVERIFY(!empty && !before.isEmpty());
+    QCOMPARE(fingerprint(restored, empty, error), before);
+    QCOMPARE(restored.profiles().size(), source.profiles().size());
+    QCOMPARE(restored.jobs().size(), source.jobs().size());
+    QCOMPARE(restored.interviewMaterials(loaded.profileId, loaded.jobId), source.interviewMaterials(loaded.profileId, loaded.jobId));
+    QCOMPARE(restored.questionsForPreparation(loaded.preparationId).size(), source.questionsForPreparation(loaded.preparationId).size());
+    QCOMPARE(restored.callNotes(loaded.profileId, loaded.jobId), source.callNotes(loaded.profileId, loaded.jobId));
+    QVERIFY(restored.preference("never.upload").isEmpty());
+    QSqlQuery check(restored.sql());
+    QVERIFY(check.exec("SELECT * FROM transcript_segments") && !check.next());
+    QVERIFY(check.exec("SELECT resume_id FROM interview_preparations") && check.next());
+    QCOMPARE(check.value(0).toLongLong(), loaded.resumeId);
+    const auto resume = restored.resume(loaded.resumeId)["storedPath"].toString();
+    QVERIFY(resume.startsWith(path + "/resumes/") && QFileInfo::exists(resume));
+    ic::TrackerStore second(restored);
+    QVERIFY(second.vault.usePassphrase(phrase));
+    const auto meetings = second.meetings(loaded.profileId, opportunity);
+    QCOMPARE(meetings.size(), 1);
+    QCOMPARE(meetings.first().toMap()["notes"].toString(), "synthetic private note");
+    QVERIFY(!restore(damaged, root, subject, phrase, error));
+    QCOMPARE(current(root), path);
+    QVERIFY2(copyLocal(source, root, error), qPrintable(error));
+    QVERIFY(current(root) != path && QFileInfo::exists(resume));
 }
 
 void CoreTests::calendarSignIn()
@@ -1813,6 +2790,9 @@ void CoreTests::googleAccounts()
         QVERIFY_EXCEPTION_THROWN(store.removeCalendarSlot(other, legacy), ic::TrackerError);
         QVERIFY_EXCEPTION_THROWN(store.addCalendarSlot(other, second), ic::TrackerError);
         QVERIFY(store.calendarSlot(other).isEmpty());
+        store.selectCalendarSlot(profile, {});
+        QVERIFY(store.calendarSlot(profile).isEmpty());
+        QCOMPARE(store.calendarSlots(profile), QStringList({legacy, second}));
         store.selectCalendarSlot(profile, legacy);
     }
     {

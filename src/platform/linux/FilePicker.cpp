@@ -19,7 +19,13 @@ void pickLocalFiles(QObject *owner, const FilePickerOptions &options, FilePicker
 
     const QString patterns = options.patterns.join(QLatin1Char(' '));
     QStringList args{QStringLiteral("--title"), options.title};
-    if (useKde) {
+    if (options.selectFolder) {
+        if (useKde)
+            args << QStringLiteral("--getexistingdirectory") << options.directory;
+        else
+            args << QStringLiteral("--file-selection") << QStringLiteral("--directory")
+                 << QStringLiteral("--filename=") + QDir(options.directory).absolutePath() + QLatin1Char('/');
+    } else if (useKde) {
         if (options.multiple)
             args << QStringLiteral("--multiple") << QStringLiteral("--separate-output");
         args << (options.save ? QStringLiteral("--getsavefilename") : QStringLiteral("--getopenfilename")) << options.directory

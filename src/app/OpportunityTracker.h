@@ -33,6 +33,7 @@ class OpportunityTracker : public QObject
     Q_INVOKABLE void cancelSuggestions();
     Q_INVOKABLE bool review(const QVariantList &items, bool dismiss);
     Q_INVOKABLE bool unlock(const QString &phrase);
+    Q_INVOKABLE bool ensureStorage();
     Q_INVOKABLE qint64 saveMeeting(const QVariantMap &meeting);
     Q_INVOKABLE bool changeItem(qint64 key, const QString &action);
     Q_INVOKABLE bool meetingState(qint64 id, const QString &state, qint64 end);

@@ -7,8 +7,6 @@ ColumnLayout {
     id: root
     Layout.fillWidth: true
     Layout.fillHeight: true
-    property string tier: "talk_track"
-    property string heading: "Questions"
     property bool drafting: false
     property string query: ""
     property var pendingEdits: ({})
@@ -18,9 +16,8 @@ ColumnLayout {
     readonly property string workspaceKey: [backend.profileId, backend.resumeId, backend.jobId,backend.tracker.view.current?.id || 0].join("/")
     property string formerWorkspace: ""
     property var localEdits: ({})
-    readonly property int focusQuestion: tier==="talk_track" ? backend.tracker.focusId : 0
+    readonly property int focusQuestion: backend.tracker.focusId
     readonly property int columnCount: questionList.usableWidth >= 1000 ? 2 : 1
-    signal manageSourcesRequested
     spacing: Theme.sectionGap
 
     onWorkspaceKeyChanged: {
@@ -93,9 +90,7 @@ ColumnLayout {
 
     function visibleQuestions() {
         const needle = query.trim().toLowerCase()
-        const rows = backend.questions.filter(function(question) {
-            if (question.tier !== root.tier)
-                return false
+        const rows = backend.talkTrackQuestions.filter(function(question) {
             if (root.focusQuestion) return question.id===root.focusQuestion
             if (!needle.length)
                 return true
@@ -135,10 +130,9 @@ ColumnLayout {
         })
     }
 
-    function saveQuestion(id, answerId, question, answer, detailed) {
+    function saveQuestion(id, question, answer) {
         keepPlace(function() {
-            const saved = root.tier === "talk_track" ? backend.saveTalkTrack(id, question, answer)
-                                                     : backend.saveAnswer(answerId, answer, detailed)
+            const saved = backend.saveTalkTrack(id, question, answer)
             if (saved) {
                 root.storeEdit(String(id), null)
                 if (root.draftTarget === id)
@@ -239,7 +233,7 @@ ColumnLayout {
             policy: ScrollBar.AsNeeded
             interactive: true
         }
-        background: Rectangle {
+        background: GlassEdge {
             color: Qt.rgba(1, 1, 1, 0.04)
             border.width: 1
             border.color: pane.borderColor
@@ -345,9 +339,8 @@ ColumnLayout {
 
     PageHeading {
         objectName: "questionsPageHeading"
-        title: root.heading
-        description: root.tier === "library" ? "Imported backup questions. Custom Talk Track answers take priority."
-                     : backend.canGenerate ? "Questions and answers for " + backend.jobTitle + "."
+        title: "Talk Track"
+        description: backend.canGenerate ? "Questions and answers for " + backend.jobTitle + "."
                      : "Choose a candidate, resume, and opportunity in Workspace › Notes & setup."
         Layout.fillWidth: true
         Layout.leftMargin: Theme.pagePad
@@ -363,7 +356,7 @@ ColumnLayout {
     TextField {
         id: searchBox
         visible: !root.focusQuestion
-        placeholderText: root.tier === "talk_track" ? "Search talk track" : "Search question bank"
+        placeholderText: "Search talk track"
         Layout.fillWidth: true
         Layout.leftMargin: Theme.pagePad
         Layout.rightMargin: Theme.pagePad
@@ -376,10 +369,8 @@ ColumnLayout {
     Connections {
         target: backend.tracker
         function onFocusChanged() {
-            if (root.tier==="talk_track") {
-                searchBox.clear()
-                questionList.positionViewAtBeginning()
-            }
+            searchBox.clear()
+            questionList.positionViewAtBeginning()
         }
     }
     Connections {
@@ -408,7 +399,6 @@ ColumnLayout {
         }
     }
     Flow {
-        visible: root.tier === "talk_track"
         Layout.fillWidth: true
         Layout.leftMargin: Theme.pagePad
         Layout.rightMargin: Theme.pagePad
@@ -448,12 +438,6 @@ ColumnLayout {
             enabled: backend.canGenerate
             onClicked: importDialog.open()
         }
-    }
-    AppButton {
-        visible: root.tier === "library"
-        text: "Manage bank sources"
-        Layout.leftMargin: Theme.pagePad
-        onClicked: root.manageSourcesRequested()
     }
 
     Dialog {
@@ -550,9 +534,9 @@ ColumnLayout {
         model: root.questionPairs()
         header: Item {
             width: questionList.usableWidth
-            height: root.tier === "talk_track" && root.drafting ? form.implicitHeight + 28 + questionList.spacing : 0
-            Rectangle {
-                visible: root.tier === "talk_track" && root.drafting
+            height: root.drafting ? form.implicitHeight + 28 + questionList.spacing : 0
+            GlassEdge {
+                visible: root.drafting
                 width: parent.width
                 height: form.implicitHeight + 28
                 color: Theme.panel
@@ -658,7 +642,7 @@ ColumnLayout {
         }
     }
 
-    component QuestionCard: Rectangle {
+    component QuestionCard: GlassEdge {
         id: questionCard
         required property var modelData
         readonly property string editKey: String(modelData.id)
@@ -703,18 +687,8 @@ ColumnLayout {
                     font.bold: true
                 }
             }
-            Label {
-                visible: root.tier !== "talk_track"
-                text: modelData.canonical
-                color: approved ? Theme.text : Theme.muted
-                font.pixelSize: Theme.fontSection
-                font.bold: true
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-            }
             TextArea {
                 id: questionEdit
-                visible: root.tier === "talk_track"
                 text: questionCard.question
                 textFormat: TextEdit.PlainText
                 readOnly: questionCard.rewriting
@@ -726,7 +700,7 @@ ColumnLayout {
                 selectByMouse: true
                 onTextChanged: if (text !== questionCard.question)
                     root.editText(questionCard.editKey, "question", text, modelData.canonical)
-                background: Rectangle {
+                background: GlassEdge {
                     color: approved ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, 0.03)
                     border.width: 1
                     border.color: approved ? Theme.good : Theme.line
@@ -735,7 +709,7 @@ ColumnLayout {
             }
             AnswerEditor {
                 id: spokenEdit
-                placeholderText: root.tier === "talk_track" ? (modelData.templateHint || "Add your answer or rough notes for ChatGPT") : ""
+                placeholderText: modelData.templateHint || "Add your answer or rough notes for ChatGPT"
                 text: questionCard.answer
                 textColor: approved ? Theme.text : Theme.muted
                 borderColor: approved ? Theme.good : Theme.line
@@ -756,8 +730,7 @@ ColumnLayout {
                 AppButton {
                     text: "Save"
                     enabled: !questionCard.rewriting
-                    onClicked: root.saveQuestion(modelData.id, modelData.answerId, questionEdit.text,
-                                                 spokenEdit.text, modelData.detailed)
+                    onClicked: root.saveQuestion(modelData.id, questionEdit.text, spokenEdit.text)
                 }
                 AppButton {
                     text: questionCard.rewriting ? "Rewriting…" : "Wordsmith"
@@ -770,7 +743,6 @@ ColumnLayout {
                     onClicked: root.cancelEdit(questionCard.editKey, modelData.spoken)
                 }
                 AppButton {
-                    visible: root.tier === "talk_track"
                     text: "Draft with ChatGPT"
                     ToolTip.visible: hovered
                     ToolTip.text: "ChatGPT uses your answer notes, résumé and opportunity to draft, then reviews the result in a second request."
@@ -781,14 +753,13 @@ ColumnLayout {
                     }
                 }
                 AppButton {
-                    visible: root.tier === "talk_track"
                     text: "Delete"
                     onClicked: root.deleteQuestion(modelData.id, modelData.canonical, modelData.spoken)
                 }
             }
             InlineDraft {
                 id: savedQuestionPreview
-                visible: root.tier === "talk_track" && root.draftTarget === modelData.id
+                visible: root.draftTarget === modelData.id
                          && root.requestedQuestion === questionEdit.text
                 onAccepted: {
                     root.useSuggestion(questionCard.editKey, text, spokenEdit.text, modelData.spoken)

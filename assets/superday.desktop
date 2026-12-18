@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Superday
+Type=Application
+Exec=superday
+Icon=superday
+Terminal=false
+Categories=Office;

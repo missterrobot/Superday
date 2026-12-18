@@ -72,7 +72,7 @@ void SpeechHistory::warn(const QString &message)
 QStringList SpeechHistory::microphones() const { return mic_ ? mic_->devices() : QStringList{}; }
 void SpeechHistory::refreshDevices()
 {
-    if (mic_ && !active())
+    if (mic_ && (!active() || paused()))
         mic_->refreshDevices();
 }
 QString SpeechHistory::status() const

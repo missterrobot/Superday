@@ -1,6 +1,7 @@
 #include "ai/ChatGptAuth.h"
 
 #include <QCryptographicHash>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkReply>
@@ -9,6 +10,7 @@
 #include <QRegularExpression>
 #include <QTcpSocket>
 #include <QUrlQuery>
+#include <QUuid>
 
 #include <openssl/bn.h>
 #include <openssl/evp.h>
@@ -119,7 +121,10 @@ QString requestFailure(const QString &operation, QNetworkReply *reply, const QBy
 
 void sendCallbackPage(QTcpSocket *socket, const QByteArray &status, const QByteArray &message)
 {
-    socket->write("HTTP/1.1 " + status + "\r\nContent-Type: text/plain; charset=utf-8\r\n"
+    socket->write("HTTP/1.1 " + status + "\r\nContent-Type: text/html; charset=utf-8\r\n"
+                  "Content-Security-Policy: default-src 'none'; img-src data:; style-src 'unsafe-inline'; "
+                  "base-uri 'none'; frame-ancestors 'none'; form-action 'none'\r\n"
+                  "X-Content-Type-Options: nosniff\r\n"
                   "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\nContent-Length: "
                   + QByteArray::number(message.size()) + "\r\n\r\n" + message);
     socket->disconnectFromHost();
@@ -131,19 +136,31 @@ ChatGptAuth::ChatGptAuth(QObject *parent)
     : QObject(parent)
 {
     server_.setProxy(QNetworkProxy::NoProxy);
+    connect(this, &ChatGptAuth::signInFailed, this, [this] {
+        pendingNonce_.clear();
+        finishBrowser(BrowserResult::Failed);
+    });
     callbackTimeout_.setSingleShot(true);
     connect(&callbackTimeout_, &QTimer::timeout, this, [this] {
+        const bool verifying = pendingState_.isEmpty();
         server_.close();
         pendingState_.clear();
-        emit signInFailed(QStringLiteral("The browser did not return to Superday. Retry sign-in with the app open."));
+        emit signInFailed(verifying ? QStringLiteral("ChatGPT sign-in verification timed out. Please try again.")
+                                    : QStringLiteral("The browser did not return to Superday. Retry sign-in with the app open."));
     });
     connect(&server_, &QTcpServer::newConnection, this, [this] {
         auto *socket = server_.nextPendingConnection();
         if (!socket)
             return;
         connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
-        QTimer::singleShot(10000, socket, [socket] { socket->abort(); });
+        socket->setReadBufferSize(16384);
+        QTimer::singleShot(10000, socket, [this, socket] {
+            if (callbackSocket_ != socket && socket->state() == QAbstractSocket::ConnectedState)
+                socket->abort();
+        });
         connect(socket, &QTcpSocket::readyRead, this, [this, socket] {
+            if (callbackSocket_ == socket)
+                return;
             constexpr qint64 maxHeaderBytes = 16384;
             const auto request = socket->peek(maxHeaderBytes);
             if (!request.contains("\r\n\r\n")) {
@@ -169,7 +186,9 @@ ChatGptAuth::ChatGptAuth(QObject *parent)
             callbackTimeout_.stop();
             const auto error = query.queryItemValue(QStringLiteral("error"));
             if (!error.isEmpty()) {
-                sendCallbackPage(socket, "200 OK", "ChatGPT authorization did not complete. Return to Superday.");
+                callbackSocket_ = socket;
+                if (error == QStringLiteral("access_denied"))
+                    finishBrowser(BrowserResult::Cancelled);
                 emit signInFailed(error == QStringLiteral("access_denied")
                                       ? QStringLiteral("ChatGPT authorization was declined or cancelled.")
                                       : QStringLiteral("ChatGPT authorization did not complete."));
@@ -181,10 +200,42 @@ ChatGptAuth::ChatGptAuth(QObject *parent)
                 emit signInFailed(QStringLiteral("ChatGPT did not return an authorization code."));
                 return;
             }
-            sendCallbackPage(socket, "200 OK", "Superday received the browser response. Return to the app to check sign-in.");
+            // A code is not a verified login. Keep this one response pending
+            // while the token exchange and identity checks complete.
+            callbackSocket_ = socket;
+            callbackTimeout_.start(90000);
             exchangeCode(code, query.queryItemValue(QStringLiteral("client_id")));
         });
     });
+}
+
+void ChatGptAuth::finishBrowser(BrowserResult result)
+{
+    callbackTimeout_.stop();
+    auto *socket = callbackSocket_.data();
+    callbackSocket_.clear();
+    if (!socket || socket->state() != QAbstractSocket::ConnectedState)
+        return;
+
+    // Only local assets and fixed strings go into this page. Never echo
+    // authorization parameters, account details or provider error messages.
+    const bool success = result == BrowserResult::Connected;
+    const bool cancelled = result == BrowserResult::Cancelled;
+    const QByteArray title = success ? "ChatGPT connected" : cancelled ? "Sign-in canceled" : "Sign-in failed";
+    const QByteArray message = success ? "You can close this tab and return to Superday."
+                                       : "Return to Superday to try connecting ChatGPT again.";
+    QFile html(QStringLiteral(":/chatgpt-result.html"));
+    QFile logo(QStringLiteral(":/superday.png"));
+    if (!html.open(QIODevice::ReadOnly) || !logo.open(QIODevice::ReadOnly)) {
+        sendCallbackPage(socket, "200 OK", title + ". " + message);
+        return;
+    }
+    auto page = html.readAll();
+    page.replace("{{title}}", title).replace("{{message}}", message)
+        .replace("{{tone}}", success ? "success" : "warning")
+        .replace("{{symbol}}", success ? "M5 12l4 4L19 6" : "M6 6l12 12M6 18L18 6")
+        .replace("{{logo}}", logo.readAll().toBase64());
+    sendCallbackPage(socket, "200 OK", page);
 }
 
 void ChatGptAuth::setHostId(const QString &hostId)
@@ -204,6 +255,11 @@ void ChatGptAuth::restore(const QByteArray &storedJson)
     account_.email = obj.value(QStringLiteral("email")).toString();
     account_.subject = obj.value(QStringLiteral("subject")).toString();
     account_.signedIn = !account_.subject.isEmpty() && !accessToken_.isEmpty();
+    // A restored backup may have a new database. A dynamic registration
+    // belongs to its original host ID, saved in the same workspace credential.
+    const auto savedHost = obj.value("ext_agent_host_id").toString();
+    if (account_.signedIn && savedHost.startsWith("urn:uuid:") && !QUuid(savedHost.mid(9)).isNull())
+        hostId_ = savedHost;
     account_.scopes.clear();
     for (const auto &scope : obj.value(QStringLiteral("scopes")).toArray())
         account_.scopes.push_back(scope.toString());
@@ -234,7 +290,7 @@ QByteArray ChatGptAuth::credentialJson() const
 void ChatGptAuth::disconnectAccount()
 {
     server_.close();
-    callbackTimeout_.stop();
+    finishBrowser(BrowserResult::Cancelled);
     pendingState_.clear();
     pendingNonce_.clear();
     accessToken_.clear();
@@ -257,7 +313,7 @@ void ChatGptAuth::startSignIn()
 void ChatGptAuth::beginAuthorization(bool freshRegistration)
 {
     server_.close();
-    callbackTimeout_.stop();
+    finishBrowser(BrowserResult::Cancelled);
     pendingState_.clear();
     pendingNonce_.clear();
     if (!server_.listen(QHostAddress::LocalHost, 0)) {
@@ -366,7 +422,9 @@ void ChatGptAuth::acceptTokenResponse(const QJsonObject &token, const QString &n
     const QString kid = header.value(QStringLiteral("kid")).toString();
     const QByteArray signingInput = (parts.at(0) + QLatin1Char('.') + parts.at(1)).toUtf8();
     const QByteArray signature = fromBase64Url(parts.at(2));
-    auto *jwksReply = network_.get(QNetworkRequest(QUrl(QStringLiteral("https://auth.openai.com/.well-known/openid-configuration"))));
+    QNetworkRequest discoveryRequest(QUrl(QStringLiteral("https://auth.openai.com/.well-known/openid-configuration")));
+    discoveryRequest.setTransferTimeout(30000);
+    auto *jwksReply = network_.get(discoveryRequest);
     connect(jwksReply, &QNetworkReply::finished, this, [=, this] {
         const auto discovery = QJsonDocument::fromJson(jwksReply->readAll()).object();
         jwksReply->deleteLater();
@@ -377,7 +435,9 @@ void ChatGptAuth::acceptTokenResponse(const QJsonObject &token, const QString &n
             emit signInFailed(QStringLiteral("OpenAI did not publish a signing-key address."));
             return;
         }
-        auto *keysReply = network_.get(QNetworkRequest(QUrl(jwksUrl)));
+        QNetworkRequest keysRequest{QUrl(jwksUrl)};
+        keysRequest.setTransferTimeout(30000);
+        auto *keysReply = network_.get(keysRequest);
         connect(keysReply, &QNetworkReply::finished, this, [=, this] {
             const auto keys = QJsonDocument::fromJson(keysReply->readAll()).object().value(QStringLiteral("keys")).toArray();
             keysReply->deleteLater();
@@ -398,6 +458,10 @@ void ChatGptAuth::acceptTokenResponse(const QJsonObject &token, const QString &n
                 return;
             }
             const QString subject = payload.value(QStringLiteral("sub")).toString();
+            if (subject.isEmpty()) {
+                emit signInFailed(QStringLiteral("ChatGPT did not identify the signed-in account."));
+                return;
+            }
             if (!account_.subject.isEmpty() && account_.subject != subject) {
                 emit signInFailed(QStringLiteral("This sign-in belongs to a different ChatGPT account."));
                 return;
@@ -417,7 +481,9 @@ void ChatGptAuth::acceptTokenResponse(const QJsonObject &token, const QString &n
                 account_.error = QStringLiteral("Signed in, but ChatGPT plan inference is not granted.");
             else
                 account_.error.clear();
+            pendingNonce_.clear();
             emit credentialBlobChanged(credentialJson());
+            finishBrowser(BrowserResult::Connected);
             emit accountChanged();
         });
     });
@@ -466,7 +532,7 @@ void ChatGptAuth::refresh(const std::function<void(bool, QString)> &done)
             return;
         }
         accessToken_ = renewedAccess;
-        if (token.contains(QStringLiteral("refresh_token")))
+        if (!token.value(QStringLiteral("refresh_token")).toString().isEmpty())
             refreshToken_ = token.value(QStringLiteral("refresh_token")).toString();
         if (token.contains(QStringLiteral("id_token")))
             idToken_ = token.value(QStringLiteral("id_token")).toString();
@@ -500,21 +566,70 @@ void ChatGptAuth::ensureAccess(const std::function<void(bool, QString)> &done)
         done(true, {});
 }
 
-void ChatGptAuth::listModels(const std::function<void(QList<QPair<QString, QString>>, QString)> &done)
+QString ChatGptAuth::quickModel(const Models &models)
 {
-    ensureAccess([this, done](bool ok, const QString &error) {
+    // Only pick IDs actually returned by this account. Break ties in service order.
+    const auto rank = [](const QString &name) {
+        static const QRegularExpression separator(QStringLiteral("[^a-z0-9]+"));
+        const auto words = name.toLower().split(separator, Qt::SkipEmptyParts);
+        if (words.contains("pro") || words.contains("thinking") || words.contains("astra"))
+            return 6;
+        if (words.contains("luna")) return 0;
+        if (words.contains("nano")) return 1;
+        if (words.contains("mini") || words.contains("instant") || words.contains("fast")) return 2;
+        if (words.contains("terra")) return 3;
+        if (words.contains("sol")) return 4;
+        return 5;
+    };
+    QString best;
+    int bestRank = 7;
+    for (const auto &[slug, label] : models) {
+        if (slug.trimmed().isEmpty())
+            continue;
+        const int score = rank(slug + QLatin1Char(' ') + label);
+        if (score < bestRank) {
+            bestRank = score;
+            best = slug;
+        }
+    }
+    return best;
+}
+
+void ChatGptAuth::listModels(const std::function<void(Models, QString)> &done)
+{
+    listModelsAttempt(done, true);
+}
+
+void ChatGptAuth::listModelsAttempt(const std::function<void(Models, QString)> &done, bool retry)
+{
+    const auto subject = account_.subject;
+    ensureAccess([this, done, subject, retry](bool ok, const QString &error) {
         if (!ok) {
             done({}, error);
+            return;
+        }
+        if (account_.subject != subject) {
+            done({}, QStringLiteral("ChatGPT account changed."));
             return;
         }
         QNetworkRequest request(QUrl(QStringLiteral("https://api.openai.com/v1/models")));
         request.setRawHeader("Authorization", QByteArray("Bearer ") + accessToken_.toUtf8());
         request.setTransferTimeout(30000);
         auto *reply = network_.get(request);
-        connect(reply, &QNetworkReply::finished, this, [reply, done] {
+        connect(reply, &QNetworkReply::finished, this, [this, reply, done, retry, subject, sentToken = accessToken_] {
             const auto body = reply->readAll();
             const bool failed = reply->error() != QNetworkReply::NoError;
             reply->deleteLater();
+            if (account_.subject != subject) {
+                done({}, QStringLiteral("ChatGPT account changed."));
+                return;
+            }
+            if (retry && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 401) {
+                if (sentToken == accessToken_)
+                    accessExpires_ = QDateTime::currentDateTimeUtc().addSecs(-1);
+                listModelsAttempt(done, false);
+                return;
+            }
             if (failed) {
                 done({}, requestFailure(QStringLiteral("ChatGPT model discovery failed"), reply, body));
                 return;
@@ -525,8 +640,10 @@ void ChatGptAuth::listModels(const std::function<void(QList<QPair<QString, QStri
                 const auto model = value.toObject();
                 if (model.value(QStringLiteral("visibility")).toString() != QStringLiteral("list"))
                     continue;
-                models.push_back({model.value(QStringLiteral("slug")).toString(),
-                                   model.value(QStringLiteral("display_name")).toString()});
+                const auto slug = model.value(QStringLiteral("slug")).toString().trimmed();
+                const auto name = model.value(QStringLiteral("display_name")).toString().trimmed();
+                if (!slug.isEmpty())
+                    models.push_back({slug, name.isEmpty() ? slug : name});
             }
             if (models.isEmpty())
                 done({}, QStringLiteral("No ChatGPT models were listed for this account."));

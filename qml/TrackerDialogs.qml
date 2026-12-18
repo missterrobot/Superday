@@ -20,7 +20,7 @@ Dialog {
     modal: true
     padding: 24
     closePolicy: Popup.CloseOnEscape
-    background: Rectangle { color: Theme.panel; radius: 14; border.color: Theme.line }
+    background: GlassEdge { color: Theme.panel; radius: 14; border.color: Theme.line }
     function begin(kind,heading,item) {
         context=current.id || 0
         mode=kind
@@ -103,7 +103,7 @@ Dialog {
         wrapMode: TextEdit.Wrap
         font.pixelSize: 13
         selectByMouse: true
-        background: Rectangle { color: Theme.surface; border.color: Theme.line; radius: 6 }
+        background: GlassEdge { color: Theme.surface; border.color: Theme.line; radius: 6 }
     }
     contentItem: ColumnLayout {
         spacing: 16

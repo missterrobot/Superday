@@ -213,10 +213,11 @@ void OpenAiClient::startTranscription(const QStringList &keywords, const QString
     sessionReady_ = false;
     QNetworkRequest request(QUrl(QStringLiteral("wss://api.openai.com/v1/realtime?intent=transcription")));
     request.setRawHeader("Authorization", QByteArray("Bearer ") + apiKey_.toUtf8());
-    socket_.open(request);
-    connect(&socket_, &QWebSocket::connected, this, [this, keywords, prompt] {
+    disconnect(pendingSessionUpdate_);
+    pendingSessionUpdate_ = connect(&socket_, &QWebSocket::connected, this, [this, keywords, prompt] {
         sendSessionUpdate(keywords, prompt);
     }, Qt::SingleShotConnection);
+    socket_.open(request);
 }
 
 void OpenAiClient::appendAudioPcm16(const QByteArray &pcm16le24k)
@@ -240,6 +241,7 @@ void OpenAiClient::commitAudio()
 
 void OpenAiClient::stopTranscription()
 {
+    disconnect(pendingSessionUpdate_);
     sessionReady_ = false;
     if (socket_.state() != QAbstractSocket::UnconnectedState)
         socket_.abort();

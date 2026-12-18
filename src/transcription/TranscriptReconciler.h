@@ -22,9 +22,9 @@ public:
     void reset();
     static QString stitch(const QString &prior, const QString &window);
     static QString normalizeHeard(const QString &text);
+    static bool loopingPreview(const QString &text);
     static QString trimRepeatedTail(const QString &text);
     static QString figureConflict(const QString &primary, const QString &alternate);
-    static QString promptFromText(const QString &text);
 
 private:
     QHash<QString, QString> partials_;

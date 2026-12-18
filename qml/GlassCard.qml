@@ -10,7 +10,7 @@ Item {
     property bool highlighted: false
     implicitHeight: fill ? 220 : inner.implicitHeight + Theme.cardPad * 2
 
-    Rectangle {
+    GlassEdge {
         anchors.fill: parent
         radius: Theme.radius
         color: card.highlighted ? Theme.accentSurface : Theme.panel

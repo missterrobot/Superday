@@ -131,6 +131,38 @@ bool InterviewVault::usePassphrase(const QString &phrase)
     return install(key, salt + wrapped);
 }
 
+std::function<QByteArray()> InterviewVault::backupRecoveryTask(const QString &phrase) const
+{
+    if (!unlocked() || phrase.size() < 12)
+        return {};
+    auto key = std::shared_ptr<QByteArray>(new QByteArray(key_.constData(), key_.size()), [](QByteArray *bytes) {
+        OPENSSL_cleanse(bytes->data(), bytes->size());
+        delete bytes;
+    });
+    return [key, phrase] {
+        const auto salt = randomBytes(16);
+        auto derived = derive(phrase, salt);
+        const auto wrapped = cryptRecord(true, derived, *key, check);
+        OPENSSL_cleanse(derived.data(), derived.size());
+        return salt.size() == 16 && wrapped.size() == 60 ? salt + wrapped : QByteArray{};
+    };
+}
+
+QByteArray InterviewVault::protectBackup(bool encrypt, const QByteArray &data, const QString &phrase, const QString &subject,
+                                         bool accountKey)
+{
+    const QByteArray header(accountKey ? "SUPERDAY2" : "SUPERDAY1");
+    if (phrase.size() < 12 || subject.isEmpty() || (!encrypt && (!data.startsWith(header) || data.size() <= 53)))
+        return {};
+    const auto salt = encrypt ? randomBytes(16) : data.mid(header.size(), 16);
+    if (salt.size() != 16)
+        return {};
+    auto key = derive(phrase, salt);
+    const auto result = cryptRecord(encrypt, key, encrypt ? data : data.mid(header.size() + 16), header + subject.toUtf8());
+    OPENSSL_cleanse(key.data(), key.size());
+    return encrypt && !result.isEmpty() ? header + salt + result : result;
+}
+
 QByteArray InterviewVault::seal(const QByteArray &plain, const QByteArray &purpose) const
 {
     return cryptRecord(true, key_, plain, purpose);

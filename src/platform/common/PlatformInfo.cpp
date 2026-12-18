@@ -1,6 +1,9 @@
 #include "platform/common/PlatformInfo.h"
 
 #include <QGuiApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QProcess>
 #include <QLibrary>
 #include <QPainterPath>
 #include <QRegion>
@@ -11,6 +14,7 @@
 #include <utility>
 
 #if defined(Q_OS_WIN)
+#include <QAbstractNativeEventFilter>
 #include <QTimer>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -19,15 +23,114 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <dwmapi.h>
 #include <shellapi.h>
 #endif
 
 namespace ic {
 
+#ifdef Q_OS_WIN
+namespace {
+class PowerEvents final : public QObject, public QAbstractNativeEventFilter {
+public:
+    PowerEvents(QObject *owner, std::function<void(bool)> notify)
+        : QObject(owner), notify_(std::move(notify))
+    {
+        QCoreApplication::instance()->installNativeEventFilter(this);
+        // A driver or Modern Standby transition can leave us without one
+        // half of the broadcast pair. Compare uptime with awake time so a
+        // busy GUI thread or wall-clock adjustment cannot look like sleep.
+        slept_ = sleptMilliseconds();
+        auto *check = new QTimer(this);
+        connect(check, &QTimer::timeout, this, [this] {
+            const auto now = sleptMilliseconds();
+            const bool missed = slept_ && now && *now > *slept_ + 2000;
+            slept_ = now;
+            if (!queued_ && (missed || (asleep_ && GetTickCount64() - suspendedAt_ >= 5000))) {
+                asleep_ = false;
+                notify_(false);
+            }
+        });
+        check->start(2500);
+    }
+    ~PowerEvents() override { QCoreApplication::instance()->removeNativeEventFilter(this); }
+    bool nativeEventFilter(const QByteArray &type, void *message, qintptr *) override
+    {
+        if (type != "windows_generic_MSG") return false;
+        const auto *m = static_cast<const MSG *>(message);
+        if (m->message != WM_POWERBROADCAST) return false;
+        // The same broadcast can reach the main window and both overlays.
+        // Never destroy a window while Windows is dispatching to it.
+        if (m->wParam == PBT_APMSUSPEND && !asleep_) {
+            asleep_ = true;
+            suspendedAt_ = GetTickCount64();
+            notify_(true);
+        } else if (m->wParam == PBT_APMRESUMEAUTOMATIC ||
+                   (asleep_ && m->wParam == PBT_APMRESUMESUSPEND)) {
+            asleep_ = false;
+            if (!queued_) {
+                queued_ = true;
+                QTimer::singleShot(0, this, [this] {
+                    queued_ = false;
+                    slept_ = sleptMilliseconds();
+                    if (!asleep_) notify_(false);
+                });
+            }
+        }
+        return false;
+    }
+private:
+    static std::optional<qint64> sleptMilliseconds()
+    {
+        ULONGLONG awake = 0;
+        if (!QueryUnbiasedInterruptTime(&awake)) return {};
+        return qint64(GetTickCount64()) - qint64(awake / 10000);
+    }
+    std::function<void(bool)> notify_;
+    std::optional<qint64> slept_;
+    ULONGLONG suspendedAt_ = 0;
+    bool asleep_ = false, queued_ = false;
+};
+} // namespace
+#endif
+
+void watchSystemSleep(QObject *owner, std::function<void(bool)> changed)
+{
+#ifdef Q_OS_WIN
+    new PowerEvents(owner, std::move(changed));
+#else
+    Q_UNUSED(owner);
+    Q_UNUSED(changed);
+#endif
+}
+
 QString appDataDirectory()
 {
     static const QString directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     return directory;
+}
+
+bool hasLocalOllama()
+{
+#ifdef Q_OS_WIN
+    const QString local = qEnvironmentVariable("LOCALAPPDATA");
+    const QString programs = qEnvironmentVariable("ProgramFiles");
+    if ((!local.isEmpty() && QFileInfo(local + "/Programs/Ollama/ollama.exe").isExecutable())
+        || (!programs.isEmpty() && QFileInfo(programs + "/Ollama/ollama.exe").isExecutable()))
+        return true;
+#endif
+    return !QStandardPaths::findExecutable(QStringLiteral("ollama")).isEmpty();
+}
+
+void startPdfPreview(QProcess *process, const QString &path)
+{
+#ifdef Q_OS_WIN
+    process->start(QCoreApplication::applicationDirPath() + QStringLiteral("/superday-pdf.exe"),
+                   {QDir::toNativeSeparators(path)});
+#else
+    process->start(QStringLiteral("pdftocairo"), {QStringLiteral("-png"), QStringLiteral("-r"),
+                                                 QStringLiteral("120"), path, QStringLiteral("page")});
+#endif
 }
 
 QString platformSummary()
@@ -132,6 +235,15 @@ void requestWindowKeepAbove(QWindow *window, bool enabled, KeepAboveResult done)
     done(std::nullopt, QStringLiteral("Use your window manager's keep-above control on this Wayland session."));
 }
 
+int overlayCornerRadius()
+{
+#if defined(Q_OS_WIN)
+    return 8; // Match DWMWCP_ROUND in device-independent pixels.
+#else
+    return 12;
+#endif
+}
+
 bool requestWindowBlur(QWindow *window, bool enabled, const QRect &area, int cornerRadius)
 {
 #if defined(Q_OS_LINUX) && defined(__GXX_ABI_VERSION)
@@ -183,13 +295,29 @@ bool requestWindowBlur(QWindow *window, bool enabled, const QRect &area, int cor
         void *data;
         SIZE_T size;
     };
+    // A window region clips Qt's drawing but the compositor still blurs the
+    // rectangle behind it. Ask DWM to round the backdrop itself. If it cannot,
+    // keep just the translucent QML frame, as in the Notes window.
+    const auto corners = [hwnd](DWM_WINDOW_CORNER_PREFERENCE preference) {
+        return DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &preference, sizeof(preference));
+    };
+    if (enabled && (window->visibility() == QWindow::Maximized || window->visibility() == QWindow::FullScreen
+                    || FAILED(corners(DWMWCP_ROUND))))
+        enabled = false;
+    if (enabled) {
+        const COLORREF border = DWMWA_COLOR_NONE; // QML draws the single outline.
+        DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border, sizeof(border));
+    }
     AccentPolicy accent{};
     accent.state = enabled ? 3 : 0;
     accent.color = 0x20FFFFFF;
     CompositionData data{19, &accent, sizeof(accent)};
     Q_UNUSED(area);
     Q_UNUSED(cornerRadius);
-    return setComposition(hwnd, &data) == TRUE;
+    const bool active = setComposition(hwnd, &data) == TRUE && enabled;
+    if (!active)
+        corners(DWMWCP_DEFAULT);
+    return active;
 #else
     Q_UNUSED(window);
     Q_UNUSED(enabled);

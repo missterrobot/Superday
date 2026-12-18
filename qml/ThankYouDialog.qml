@@ -12,7 +12,7 @@ Dialog {
     modal: true
     padding: 22
     closePolicy: sending ? Popup.NoAutoClose : Popup.CloseOnEscape
-    background: Rectangle { color: Theme.panel; radius: 15; border.color: Theme.line }
+    background: GlassEdge { color: Theme.panel; radius: 15; border.color: Theme.line }
 
     readonly property var service: backend.calendar
     readonly property var tracker: backend.tracker
@@ -123,12 +123,12 @@ Dialog {
     component Field: TextField {
         Layout.minimumWidth:0; Layout.fillWidth:true
         font.pixelSize:14; implicitHeight:36; selectByMouse:true
-        background: Rectangle { color:Theme.surface; radius:6; border.color:parent.activeFocus ? Theme.accent : Theme.line }
+        background: GlassEdge { color:Theme.surface; radius:6; border.color:parent.activeFocus ? Theme.accent : Theme.line }
     }
     component Action: AppButton {
         font.pixelSize:12; implicitHeight:32; leftPadding:10; rightPadding:10
     }
-    component Rule: Rectangle { Layout.fillWidth:true; implicitHeight:1; color:Theme.line }
+    component Rule: GlassEdge { Layout.fillWidth:true; implicitHeight:1; color:Theme.line }
 
     contentItem: ColumnLayout {
         id: content
@@ -223,7 +223,7 @@ Dialog {
                     font.pixelSize:14; color:Theme.text; padding:14
                     textFormat:TextEdit.PlainText; wrapMode:TextEdit.Wrap; selectByMouse:true
                     onTextChanged: if (activeFocus && mail.visible) mail.custom=true
-                    background: Rectangle { radius:9; color:Theme.surface; border.color:message.activeFocus ? Theme.accent : Theme.line }
+                    background: GlassEdge { radius:9; color:Theme.surface; border.color:message.activeFocus ? Theme.accent : Theme.line }
                 }
                 Rectangle {
                     visible:!mail.editing

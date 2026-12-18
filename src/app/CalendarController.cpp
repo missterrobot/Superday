@@ -4,13 +4,15 @@
 #include "calendar/ThankYou.h"
 #include "platform/common/InterviewKey.h"
 #include <QDesktopServices>
-#include <QFile>
 #include <QJsonDocument>
-#include <QStandardPaths>
 #include <QUuid>
 #include <utility>
 namespace ic
 {
+namespace {
+// This entry lives only in memory. It never names a keyring item or a database slot.
+const QString superdaySlot = QStringLiteral("superday");
+}
 CalendarController::CalendarController(Backend *owner) : QObject(owner), b(owner) {}
 TrackerStore &CalendarController::store()
 {
@@ -19,6 +21,23 @@ TrackerStore &CalendarController::store()
 void CalendarController::initialize()
 {
     connect(&b->tracker_, &OpportunityTracker::changed, this, &CalendarController::workspace);
+    connect(&b->account_, &AccountController::credentialsUpdated, this, [this](bool reauthorized, qint64 requested) {
+        const bool requestedHere = requested && requested == profile_ && usable();
+        if (requestedHere && b->account_.calendarEnabled() && b->preference(calendarPreference()) == "off"
+            && !b->db_->setPreference(calendarPreference(), "on")) {
+            setState("Could not save this profile’s Calendar preference.");
+            return;
+        }
+        updateSuperdayCalendar(reauthorized);
+        if (requestedHere && !b->account_.calendarEnabled())
+            setState("Calendar access was not granted.");
+        else if (reauthorized && usingSuperday() && !busy())
+            setState("Using your Superday calendar.");
+        else
+            emit changed();
+        if (reauthorized)
+            workspace();
+    });
     const auto openBrowser = [this](const QUrl &url) {
         if (!QDesktopServices::openUrl(url)) {
             client_.cancel();
@@ -77,6 +96,17 @@ void CalendarController::initialize()
     connect(&client_, &CalendarClient::authenticated, this,
             [this](const QJsonObject &account)
             {
+                if (usingSuperday()) {
+                    if (operation_ != "login") {
+                        if (!b->account_.reconnecting())
+                            b->account_.identity_.renewCalendarConnection(accounts_.value(slot_).credentials, account);
+                        return;
+                    }
+                    // Explicit write/Gmail upgrades have their own profile
+                    // credential. Never overwrite the account's Drive token.
+                    accounts_.remove(superdaySlot);
+                    slot_ = "google-calendar-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+                }
                 saveAccount(slot_, account);
                 if (operation_ == "login")
                 {
@@ -183,6 +213,10 @@ void CalendarController::initialize()
 }
 void CalendarController::setState(const QString &message, const QString &activity)
 {
+    // Drive may have finished refreshing the shared token during a Calendar
+    // request. Keep the request alive, then pick up the new token when idle.
+    if (activity.isEmpty() && usingSuperday() && !client_.matchesConnection(accounts_.value(slot_).credentials))
+        client_.restore(accounts_.value(slot_).credentials);
     operation_ = activity;
     status_ = message;
     emit changed();
@@ -225,6 +259,47 @@ bool CalendarController::usable() const
 {
     return profile_ && profile_ == b->profileId_ && app_ == b->tracker_.app_ && !b->sessionOpen();
 }
+bool CalendarController::usingSuperday() const
+{
+    return slot_ == superdaySlot;
+}
+QString CalendarController::calendarPreference() const
+{
+    return QStringLiteral("calendar.superday.%1").arg(profile_);
+}
+void CalendarController::updateSuperdayCalendar(bool reauthorized)
+{
+    if (!profile_)
+        return;
+    auto view = b->account_.identity_.calendarConnection();
+    if (b->preference(calendarPreference()) == "off")
+        view = {};
+    for (auto it = accounts_.cbegin(); !view.isEmpty() && it != accounts_.cend(); ++it) {
+        if (it.key() != superdaySlot && it.value().credentials["sub"] == view["sub"])
+            view = {};
+    }
+    if (view.isEmpty()) {
+        accounts_.remove(superdaySlot);
+        if (usingSuperday()) {
+            cancel();
+            client_.restore({});
+            slot_.clear();
+            reconnect_ = autoCheck_ = false;
+        }
+        return;
+    }
+    auto &entry = accounts_[superdaySlot];
+    if (!reauthorized && entry.credentials == view)
+        return;
+    entry = Account{view, !b->account_.temporary()};
+    if (slot_.isEmpty() || usingSuperday()) {
+        slot_ = superdaySlot;
+        if (!busy())
+            client_.restore(view);
+        reconnect_ = false;
+        autoCheck_ = true;
+    }
+}
 void CalendarController::workspace()
 {
     if (b->sessionOpen())
@@ -262,6 +337,7 @@ void CalendarController::workspace()
                     if (!autoCheck_)
                         warning_ = "Unlock your system keyring and reopen Superday to restore the active Google account.";
                 }
+                updateSuperdayCalendar();
             }
             catch (const TrackerError &)
             {
@@ -288,6 +364,7 @@ QVariantList CalendarController::accounts() const
     for (auto it = accounts_.cbegin(); it != accounts_.cend(); ++it) {
         const auto &a = it.value();
         const QVariantMap row{{"id", it.key()}, {"email", a.credentials["email"].toString()},
+                              {"superday", it.key() == superdaySlot},
                               {"active", it.key() == slot_}, {"stored", a.stored && !a.unsaved},
                               {"reconnect", a.reconnect}, {"write", a.credentials["calendarWrite"].toBool()},
                               {"send", a.credentials["gmailSend"].toBool()}};
@@ -346,7 +423,9 @@ void CalendarController::useAccount(const QString &id)
         return;
     }
     try {
-        if (account.stored)
+        if (id == superdaySlot)
+            store().selectCalendarSlot(profile_, {});
+        else if (account.stored)
             store().selectCalendarSlot(profile_, id);
         activate(id);
     } catch (const TrackerError &e) {
@@ -398,7 +477,7 @@ void CalendarController::removeAccount(const QString &id, bool revoke)
     if (busy() || !usable() || !accounts_.contains(id))
         return;
     if (revoke) {
-        if (id != slot_ || !client_.connected())
+        if (id == superdaySlot || id != slot_ || !client_.connected())
             return;
         discardMailReview();
         clearResults();
@@ -407,8 +486,15 @@ void CalendarController::removeAccount(const QString &id, bool revoke)
         return;
     }
     try {
-        if (accounts_.value(id).stored && !forgetSlot(profile_, id))
+        const auto subject = accounts_.value(id).credentials.value("sub").toString();
+        if (id != superdaySlot && accounts_.value(id).stored && !forgetSlot(profile_, id))
             return;
+        if (!subject.isEmpty() && subject == b->account_.identity_.subject()
+            && !b->db_->setPreference(calendarPreference(), "off")) {
+            setState("Could not save this profile’s Calendar preference.");
+            if (id == superdaySlot)
+                return;
+        }
     } catch (const TrackerError &e) {
         setState(e.message);
         return;
@@ -420,6 +506,10 @@ void CalendarController::removeAccount(const QString &id, bool revoke)
         slot_.clear();
         warning_.clear();
         reconnect_ = autoCheck_ = false;
+        if (accounts_.contains(superdaySlot)) {
+            activate(superdaySlot);
+            return;
+        }
     }
     setState("Disconnected. Local interviews and other Google accounts are unchanged.");
 }
@@ -429,12 +519,37 @@ void CalendarController::disconnectCalendar(bool revoke)
     removeAccount(slot_, revoke);
 }
 
+void CalendarController::useSuperdayCalendar()
+{
+    if (!usable() || busy() || b->account_.busy() || !b->account_.identity_.connected())
+        return;
+    if (!b->account_.calendarEnabled() || (usingSuperday() && reconnect_)) {
+        b->account_.beginSignIn(profile_);
+        return;
+    }
+    if (!b->db_->setPreference(calendarPreference(), "on")) {
+        setState("Could not save this profile’s Calendar preference.");
+        return;
+    }
+    updateSuperdayCalendar();
+    if (!usingSuperday()) {
+        useAccount(superdaySlot);
+        return;
+    }
+    setState("Using your Superday calendar.");
+    workspace();
+}
+
 void CalendarController::signIn(bool write, bool gmail)
 {
     if (!usable() || busy())
         return;
     discardMailReview();
     clearResults();
+    if (!write && !gmail && b->account_.identity_.connected() && (usingSuperday() || accounts_.isEmpty())) {
+        useSuperdayCalendar();
+        return;
+    }
     if (client_.connected())
     {
         setState("Complete sign-in in your browser.", "login");
@@ -443,76 +558,43 @@ void CalendarController::signIn(bool write, bool gmail)
     }
     if (saved())
     {
-        setState("Unlock your system keyring to reconnect, or add a different account in Settings → Google.");
+        setState("Unlock your system keyring to reconnect, or add a different account in Settings → Account.");
         return;
     }
     if (!accounts_.isEmpty()) {
-        setState("Choose a linked account in Settings → Google first.");
+        setState("Choose a linked account in Settings → Account first.");
         return;
     }
-    pickClient(write, gmail);
+    startAdding(CalendarClient::desktopConfig(), write, gmail);
 }
 
-void CalendarController::addAccount(bool chooseClient)
+void CalendarController::addAccount()
 {
     if (!usable() || busy())
         return;
     discardMailReview();
     clearResults();
-    if (!chooseClient) {
-        auto config = accounts_.value(slot_).credentials;
-        for (const auto &a : std::as_const(accounts_)) {
-            if (!config.isEmpty())
-                break;
+    auto config = CalendarClient::desktopConfig();
+    // Older connections can still supply the registered desktop client.
+    for (const auto &a : std::as_const(accounts_)) {
+        if (!a.credentials.isEmpty() && (config.isEmpty() || a.credentials["client_id"] == config["client_id"])) {
             config = a.credentials;
-        }
-        if (!config.isEmpty()) {
-            startAdding(config, false, false);
-            return;
+            break;
         }
     }
-    pickClient(false, false);
+    startAdding(config, false, false);
 }
 
 void CalendarController::startAdding(const QJsonObject &config, bool write, bool gmail)
 {
+    if (config.isEmpty()) {
+        setState("Google sign-in is unavailable in this build.");
+        return;
+    }
     setState("Choose a Google account in your browser and review the permissions.", "add");
     linking_.authorize({{"client_id", config["client_id"]}, {"client_secret", config["client_secret"]}}, write, gmail);
 }
 
-void CalendarController::pickClient(bool write, bool gmail)
-{
-    const int serial = ++serial_;
-    setState("Select the Google Desktop app JSON file.", "picker");
-    pickLocalFiles(this,
-                   {"Choose Google desktop client",
-                    QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
-                    "Google desktop client",
-                    {"*.json"}},
-                   [this, serial, write, gmail](const QList<QUrl> &urls, const QString &error)
-                   {
-                       if (serial != serial_ || !usable())
-                           return;
-                       if (urls.isEmpty())
-                       {
-                           setState(error);
-                           return;
-                       }
-                       QFile file(urls.first().toLocalFile());
-                       if (!file.open(QFile::ReadOnly) || file.size() > 64 * 1024)
-                       {
-                           setState("Could not read the desktop client file.");
-                           return;
-                       }
-                       const auto cfg = CalendarClient::parseConfig(file.read(65536));
-                       if (cfg.isEmpty())
-                       {
-                           setState("Select a Google OAuth client JSON downloaded for a Desktop app.");
-                           return;
-                       }
-                       startAdding(cfg, write, gmail);
-                   });
-}
 QVariantMap CalendarController::reviewMail(qint64 id, const QString &to, const QString &subject, const QString &body)
 {
     discardMailReview();
@@ -632,7 +714,7 @@ bool CalendarController::ready()
         setState("Connect Google Calendar first.");
         return false;
     }
-    if (!store().vault.unlocked())
+    if (!b->tracker_.ensureStorage())
     {
         setState("Unlock interview storage in Privacy first.");
         return false;

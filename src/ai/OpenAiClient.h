@@ -47,6 +47,7 @@ private:
 
     QNetworkAccessManager network_;
     QWebSocket socket_;
+    QMetaObject::Connection pendingSessionUpdate_;
     QString apiKey_;
     bool sessionReady_ = false;
     QByteArray pendingAudio_;

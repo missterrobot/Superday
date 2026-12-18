@@ -12,7 +12,7 @@ Dialog {
     modal: true
     padding: 24
     closePolicy: dirty || service.busy ? Popup.NoAutoClose : Popup.CloseOnEscape
-    background: Rectangle { color: Theme.panel; radius: Theme.radius; border.color: Theme.line }
+    background: GlassEdge { color: Theme.panel; radius: Theme.radius; border.color: Theme.line }
 
     readonly property var service: backend.debrief
     readonly property var record: service.view
@@ -84,7 +84,7 @@ Dialog {
         implicitHeight: 24
         onClicked: panel.cite(sourceId)
     }
-    component Rule: Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
+    component Rule: GlassEdge { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
     component Field: TextArea {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
@@ -95,7 +95,7 @@ Dialog {
         color: Theme.text
         placeholderTextColor: Theme.muted
         padding: 12
-        background: Rectangle { color: Theme.surface; radius: 8; border.color: parent.activeFocus ? Theme.accent : Theme.line }
+        background: GlassEdge { color: Theme.surface; radius: 8; border.color: parent.activeFocus ? Theme.accent : Theme.line }
     }
     contentItem: ColumnLayout {
         spacing: 14
@@ -315,6 +315,6 @@ Dialog {
         title: panel.note.label || "Source"
         standardButtons: Dialog.Close
         contentItem: Copy { text: panel.note.text || ""; color: Theme.text; font.pixelSize: 14 }
-        background: Rectangle { color: Theme.panelAlt; radius: 10; border.color: Theme.line }
+        background: GlassEdge { color: Theme.panelAlt; radius: 10; border.color: Theme.line }
     }
 }

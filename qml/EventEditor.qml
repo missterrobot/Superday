@@ -12,7 +12,7 @@ Dialog {
     padding: 22
     modal: true
     closePolicy: Popup.CloseOnEscape
-    background: Rectangle { color: Theme.panel; radius: 15; border.color: Theme.line }
+    background: GlassEdge { color: Theme.panel; radius: 15; border.color: Theme.line }
     readonly property var service: backend.calendar
     readonly property var tracker: backend.tracker
     readonly property var current: tracker.view.current || ({})
@@ -49,6 +49,7 @@ Dialog {
         })
     }
     function show(item, wasPast) {
+        tracker.ensureStorage()
         original = item
         profile = backend.profileId
         context = current.id || 0
@@ -148,10 +149,10 @@ Dialog {
         Layout.fillWidth: true; Layout.minimumWidth: 0
         selectByMouse: true; font.pixelSize: 14; implicitHeight: 36
         onActiveFocusChanged: if (activeFocus) selectAll()
-        background: Rectangle { color: Theme.surface; radius: 6; border.color: parent.activeFocus ? Theme.accent : Theme.line }
+        background: GlassEdge { color: Theme.surface; radius: 6; border.color: parent.activeFocus ? Theme.accent : Theme.line }
     }
     component Action: AppButton { font.pixelSize: 12; implicitHeight: 31; leftPadding: 10; rightPadding: 10 }
-    component Rule: Rectangle { Layout.fillWidth:true; implicitHeight:1; color:Theme.line }
+    component Rule: GlassEdge { Layout.fillWidth:true; implicitHeight:1; color:Theme.line }
     contentItem: ColumnLayout {
         id: layout
         spacing: 11
@@ -302,7 +303,7 @@ Dialog {
                     Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.minimumHeight: 80
                     placeholderText:"Private notes"; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap
                     font.pixelSize: 13; selectByMouse: true
-                    background: Rectangle { color: Theme.surface; border.color: Theme.line; radius: 6 }
+                    background: GlassEdge { color: Theme.surface; border.color: Theme.line; radius: 6 }
                 }
                 Copy {
                     visible: editor.wantPost

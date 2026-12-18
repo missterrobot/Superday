@@ -39,10 +39,10 @@ Window {
     property point dragAnchor
     property bool manualDrag: false
     property var screens: []
-    property string shownAnswer: ""
+    property int revealedCharacters: 0
 
     readonly property bool tight: compact || height < 330
-    readonly property int frameRadius: 12
+    readonly property int frameRadius: backend.overlayFrameRadius
     readonly property real defaultOpacity: 0.65
     readonly property real unblurredMinimumOpacity: 0.74
     readonly property string currentAnswer: backend.liveAnswer || backend.refinedAnswer || backend.preparedAnswer
@@ -59,15 +59,23 @@ Window {
         : backend.sessionOpen || backend.examplePlayback === "playing" || backend.sessionState === "listening" || backend.sessionState === "speech"
             ? (backend.audioDevice === "Zoom only" ? "Zoom only" : "Listening") : "Practice"
     readonly property bool captureActive: captureStatus === "Listening" || captureStatus === "Zoom only" || captureStatus === "Transcribing"
-    readonly property bool animateOutput: animations && backend.refining
-        && backend.answerSource === "generated" && !showingPreviousDuringRecovery
-    readonly property bool typing: animateOutput && shownAnswer !== answer
+    // ChatGPT can decide and answer in one call. Other providers may stream a reply.
+    readonly property bool waitingForAnswer: backend.checkingQuestion
+        || (backend.refining && !currentAnswer.length)
+    readonly property string shownAnswer: {
+        if (!reveal.running)
+            return answer
+        let end = revealedCharacters
+        const last = answer.charCodeAt(end - 1)
+        if (last >= 0xd800 && last <= 0xdbff)
+            ++end
+        return answer.slice(0, end)
+    }
     readonly property string answerStatus: backend.recoveryStatus
         || (showingPreviousDuringRecovery && backend.liveAnswerError ? backend.liveAnswerError : "")
         || (backend.checkingQuestion ? "Checking question" : "")
         || (backend.refining
         ? (backend.preparedAnswer.length ? "Refining answer" : answer.length ? "Writing answer" : "Thinking")
-        : typing ? "Writing answer"
         : answer.length ? (backend.collecting ? "Last answer" : "Answer ready")
         : backend.liveQuestion.length ? "Answer unavailable" : "Waiting for a question")
     readonly property string answerSourceLabel: !answer.length ? ""
@@ -75,7 +83,7 @@ Window {
         : backend.answerSource === "generated" ? "AI"
         : backend.answerSource === "edited" ? "Adapted"
         : backend.answerSource === "talk_track" ? "Talk Track" : "Question Bank"
-    readonly property color statusColor: backend.refining || typing ? Theme.accent
+    readonly property color statusColor: backend.refining || backend.checkingQuestion ? Theme.accent
         : backend.verificationWarning ? Theme.warn : answer.length ? Theme.good : backend.liveAnswerError.length ? Theme.danger : Theme.muted
     readonly property string transcriptLine: backend.transcript.replace(/\s+/g, " ").trim()
     readonly property color frameColor: Qt.rgba(0.105, 0.098, 0.092, frameAlpha)
@@ -100,7 +108,6 @@ Window {
         animations = backend.preference("overlay.animations", "1") !== "0"
         blurRequested = backend.preference("overlay.blur", "1") !== "0"
         ready = true
-        shownAnswer = answer
         blurUpdate.restart()
     }
 
@@ -116,12 +123,19 @@ Window {
     }
 
     function updateText() {
-        if (!animateOutput || !answer.length) {
-            shownAnswer = answer
+        if (!ready)
             return
-        }
-        if (!answer.startsWith(shownAnswer))
-            shownAnswer = ""
+        reveal.stop()
+        // Already-streaming text and previous answers should never queue behind a reveal.
+        if (!animations || !visible || barOnly || settingsOpen || answer.length <= 10
+                || showingPreviousDuringRecovery || backend.checkingQuestion
+                || (backend.refining && backend.liveAnswer.length))
+            return
+        revealedCharacters = Math.min(36, Math.max(8, Math.ceil(answer.length / 4)))
+        reveal.from = revealedCharacters
+        reveal.to = answer.length
+        reveal.duration = Math.min(120, 2 * answer.length)
+        reveal.start()
     }
 
     function preferredArea() {
@@ -184,7 +198,7 @@ Window {
         }
     }
     onAnswerChanged: updateText()
-    onAnimateOutputChanged: updateText()
+    onAnimationsChanged: if (ready && !animations) reveal.stop()
     onAnswerKeyChanged: {
         if (ready) {
             expanded = ""
@@ -233,15 +247,11 @@ Window {
             }
         }
     }
-    Timer {
-        interval: 26
-        repeat: true
-        running: overlay.typing
-        onTriggered: {
-            const remaining = overlay.answer.length - overlay.shownAnswer.length
-            const step = Math.max(2, Math.ceil(remaining / 10))
-            overlay.shownAnswer = overlay.answer.slice(0, overlay.shownAnswer.length + step)
-        }
+    NumberAnimation {
+        id: reveal
+        target: overlay
+        property: "revealedCharacters"
+        easing.type: Easing.OutQuad
     }
 
     component CopyableText: TextEdit {
@@ -287,7 +297,8 @@ Window {
         bottomPadding: 1
         font.pixelSize: 15
         quiet: true
-        ToolTip.visible: visible && hovered
+        // In the 44 px bar Qt places the tooltip over the button and it eats clicks.
+        ToolTip.visible: !overlay.barOnly && visible && hovered
         ToolTip.text: hint
         ToolTip.delay: 350
     }
@@ -324,7 +335,7 @@ Window {
         }
     }
 
-    Rectangle {
+    GlassEdge {
         anchors.fill: parent
         radius: overlay.frameRadius
         objectName: "questionFrame"
@@ -650,7 +661,7 @@ Window {
                     }
                 }
 
-                Rectangle {
+                GlassEdge {
                     id: answerCard
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -710,7 +721,7 @@ Window {
                         ProgressBar {
                             id: processing
                             Accessible.name: overlay.answerStatus
-                            opacity: backend.recoveringQuestion || backend.refining || overlay.typing ? 1 : 0
+                            opacity: backend.recoveringQuestion || (backend.refining && !overlay.waitingForAnswer) ? 1 : 0
                             indeterminate: true
                             Layout.fillWidth: true
                             Layout.preferredHeight: 2
@@ -740,10 +751,13 @@ Window {
                         Item {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
+                            clip: true
                             ReadingPane {
                                 id: answerPane
                                 objectName: "answerPane"
                                 anchors.fill: parent
+                                visible: !skeleton.visible || skeleton.withPrevious
+                                anchors.bottomMargin: skeleton.visible && skeleton.withPrevious ? skeleton.height + 4 : 0
                                 contentHeight: answerText.implicitHeight
                                 CopyableText {
                                     id: answerText
@@ -758,16 +772,19 @@ Window {
                             Column {
                                 id: skeleton
                                 objectName: "answerSkeleton"
-                                visible: backend.refining && !overlay.shownAnswer.length
+                                readonly property bool withPrevious: overlay.shownAnswer.length > 0
+                                visible: overlay.waitingForAnswer
+                                y: withPrevious ? Math.min(answerPane.contentHeight + 12,
+                                                           Math.max(0, parent.height - height)) : 0
                                 width: parent.width
-                                spacing: 9
-                                topPadding: 6
+                                spacing: withPrevious ? 4 : 9
+                                topPadding: withPrevious ? 0 : 6
                                 Repeater {
-                                    model: [0.92, 0.79, 0.55]
+                                    model: skeleton.withPrevious ? [0.55, 0.38] : [0.92, 0.79, 0.55]
                                     Rectangle {
                                         required property real modelData
                                         width: skeleton.width * modelData
-                                        height: 7
+                                        height: skeleton.withPrevious ? 5 : 7
                                         radius: 4
                                         color: Theme.accent
                                         opacity: 0.23

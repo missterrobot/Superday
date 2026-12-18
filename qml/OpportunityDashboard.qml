@@ -151,12 +151,12 @@ Flickable {
         Layout.fillWidth: true
         spacing: 9
     }
-    component Rule: Rectangle {
+    component Rule: GlassEdge {
         Layout.fillWidth: true
         color: Theme.line
         implicitHeight: 1
     }
-    component Tile: Rectangle {
+    component Tile: GlassEdge {
         default property alias childrenInside: inside.data
         property bool activeTile: false
         signal activated()
@@ -645,7 +645,7 @@ Flickable {
         height: Math.min(detailLayout.implicitHeight+44,parent.height-48)
         modal: true
         padding: 22
-        background: Rectangle { radius: 14; color: Theme.surface; border.color: Theme.line }
+        background: GlassEdge { radius: 14; color: Theme.surface; border.color: Theme.line }
         contentItem: ColumnLayout {
             id: detailLayout
             spacing: 14

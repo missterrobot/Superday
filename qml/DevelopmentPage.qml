@@ -5,14 +5,20 @@ import QtQuick.Layouts
 PageFrame {
     id: page
     title: "Development"
-    blurb: "Test the live answer against saved responses and the follow-up answer key."
+    property bool recordingsTab: false
     readonly property var tests: backend.development
+    readonly property var clips: tests.recordings
+    readonly property int missing: clips.filter(clip => !clip.available).length
     readonly property bool busy: tests.listening || tests.playing
     property int scriptDetail: -1
     property int clipDetail: -1
 
     Component.onCompleted: tests.refresh()
     onVisibleChanged: if (visible && tests && !busy) tests.refresh()
+    Connections {
+        target: page.tests
+        function onFolderChanged() { page.clipDetail = -1 }
+    }
 
     function score(rows) {
         return rows.filter(r => r.state === "Passed").length + " / " + rows.length + " passed"
@@ -75,7 +81,7 @@ PageFrame {
         Selectable { text: result.expected; color: Theme.live; Layout.bottomMargin: 8 }
     }
 
-    component Rule: Rectangle {
+    component Rule: GlassEdge {
         Layout.fillWidth: true
         implicitHeight: 1
         color: Theme.line
@@ -83,11 +89,13 @@ PageFrame {
 
     RowLayout {
         Layout.fillWidth: true
-        AppButton { text: "Zoom script"; quiet: true; onClicked: page.contentY = 0 }
-        AppButton {
+        ActionButton { text: "Zoom script"; symbol: "notes"; selected: !page.recordingsTab; onClicked: page.recordingsTab = false }
+        ActionButton {
+            objectName: "followUpRecordings"
             text: "Follow-up recordings"
-            quiet: true
-            onClicked: page.contentY = Math.max(0, Math.min(page.contentHeight - page.height, playback.mapToItem(page.contentItem, 0, 0).y - 8))
+            symbol: "wave"
+            selected: page.recordingsTab
+            onClicked: page.recordingsTab = true
         }
         Item { Layout.fillWidth: true }
         AppButton {
@@ -98,6 +106,7 @@ PageFrame {
     }
 
     GlassCard {
+        visible: !page.recordingsTab
         Layout.fillWidth: true
         RowLayout {
             Layout.fillWidth: true
@@ -112,7 +121,7 @@ PageFrame {
             }
         }
         Hint {
-            text: "Get permission to transcribe and use AI. Ask your friend to read one question at a time and wait for each result. Only the questions are copied."
+            text: "Get permission to transcribe and use AI. Read one question at a time."
         }
         Hint {
             visible: tests.listening
@@ -161,41 +170,55 @@ PageFrame {
                 Details { visible: page.scriptDetail === index; result: modelData }
             }
         }
-        Hint {
-            text: "A pass requires the full question or a saved variant, the expected answer source and a correct answer without Recover. Shared questions use the Talk Track. Click a result for details."
-        }
     }
 
     GlassCard {
         id: playback
+        visible: page.recordingsTab
         Layout.fillWidth: true
         RowLayout {
             Layout.fillWidth: true
             Label { text: "Follow-up recordings"; color: Theme.text; font.bold: true; font.pixelSize: Theme.fontSection }
-            Hint { text: page.score(tests.recordings); color: Theme.good }
-            AppButton { text: "Refresh files"; enabled: !page.busy; onClicked: tests.refresh() }
+            Hint {
+                text: page.missing ? page.missing + " missing" : page.score(page.clips)
+                color: page.missing ? Theme.warn : Theme.good
+            }
             AppButton {
-                text: tests.playing ? "Stop playback" : "Run all " + tests.recordings.length
+                text: tests.playing ? "Stop playback" : "Run all " + page.clips.length
                 prominent: true
                 mark: tests.playing ? "" : "play"
-                enabled: !tests.listening && !backend.sessionOpen
-                onClicked: tests.playing ? tests.stop() : tests.play(0, tests.recordings.length - 1)
+                enabled: tests.playing || (!tests.listening && !backend.sessionOpen && !page.missing)
+                onClicked: tests.playing ? tests.stop() : tests.play(0, page.clips.length - 1)
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Selectable { text: page.tests.folder; color: Theme.muted; font.pixelSize: Theme.fontSmall }
+            ActionButton {
+                objectName: "chooseFollowUpsFolder"
+                text: "Choose folder"
+                symbol: "folder"
+                enabled: !page.busy
+                onClicked: page.tests.chooseFolder()
+            }
+            ActionButton {
+                symbol: "refresh"
+                hint: "Refresh files"
+                enabled: !page.busy
+                onClicked: page.tests.refresh()
             }
         }
         Hint {
-            text: "Play clip runs one WAV on its own. Run through plays the opener and each follow-up up to that row. Each folder starts fresh. Playback goes directly to Whisper and your speakers."
+            text: "Run through plays the clips in order up to the selected row. Audio goes to Whisper and your speakers."
         }
-        Hint {
-            text: "Each clip waits up to 35 seconds for an answer. Figures and key assumptions are checked locally. A warning beside a checkmark flags uncertain audio."
-        }
-        Selectable { text: tests.folder; color: Theme.muted; font.pixelSize: Theme.fontSmall }
         Hint {
             visible: tests.playing || backend.sessionOpen
             text: backend.sessionOpen ? "Stop the live session before playing recordings." : tests.progress
             color: Theme.accent
         }
         Repeater {
-            model: tests.recordings
+            model: page.clips
             delegate: ColumnLayout {
                 required property var modelData
                 required property int index

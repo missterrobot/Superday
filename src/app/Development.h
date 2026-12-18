@@ -15,7 +15,7 @@ class Development : public QObject {
     Q_PROPERTY(QString unmatched READ unmatched NOTIFY scriptChanged)
     Q_PROPERTY(bool playing READ playing NOTIFY recordingsChanged)
     Q_PROPERTY(QString progress READ progress NOTIFY recordingsChanged)
-    Q_PROPERTY(QString folder READ folder CONSTANT)
+    Q_PROPERTY(QString folder READ folder NOTIFY folderChanged)
 public:
     explicit Development(Backend *backend);
     QVariantList script() const;
@@ -25,6 +25,7 @@ public:
     bool playing() const { return current_ >= 0; }
     QString progress() const;
     QString folder() const;
+    Q_INVOKABLE void chooseFolder();
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void copyScript();
     Q_INVOKABLE void resetResults();
@@ -39,6 +40,7 @@ public:
 signals:
     void scriptChanged();
     void recordingsChanged();
+    void folderChanged();
 
 private:
     struct Result {
@@ -68,6 +70,7 @@ private:
     int current_ = -1;
     int last_ = -1;
     QTimer deadline_;
+    void setFolder(const QString &path);
     void startClip();
     void finishClip();
     void observeAnswer();

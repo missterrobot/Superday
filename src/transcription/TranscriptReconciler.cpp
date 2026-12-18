@@ -61,7 +61,10 @@ QString TranscriptReconciler::stitch(const QString &prior, const QString &window
         return windowWords.join(QLatin1Char(' '));
     // These windows have different audio origins and a short shared boundary.
     // Keep the frozen prefix even if Whisper revises punctuation at that boundary.
-    const int limit = qMin(priorWords.size(), windowWords.size());
+    // At most one second is shared. A whole repeated sentence is new speech,
+    // even if the speaker repeated it verbatim in consecutive windows.
+    constexpr int maxOverlapWords = 8;
+    const int limit = qMin(maxOverlapWords, int(qMin(priorWords.size(), windowWords.size())));
     for (int count = limit; count > 0; --count) {
         bool matches = true;
         for (int i = 0; i < count; ++i) {
@@ -88,6 +91,23 @@ QString TranscriptReconciler::normalizeHeard(const QString &text)
     out.replace(QRegularExpression(QStringLiteral("\\bebida\\b"), QRegularExpression::CaseInsensitiveOption),
                 QStringLiteral("EBITDA"));
     return out;
+}
+
+bool TranscriptReconciler::loopingPreview(const QString &text)
+{
+    // A partial decode may repeat a phrase and then end partway through it.
+    // Suppress that preview only. Never edit or remove words in a final pass.
+    static const QRegularExpression separator(QStringLiteral(R"([^\p{L}\p{N}]+)"));
+    const auto words = text.toCaseFolded().split(separator, Qt::SkipEmptyParts);
+    for (int span = 1; span * 4 <= words.size(); ++span) {
+        int matched = 0;
+        for (int i = span; i < words.size(); ++i) {
+            matched = words[i] == words[i - span] ? matched + 1 : 0;
+            if (matched >= 3 * span)
+                return true;
+        }
+    }
+    return false;
 }
 
 QString TranscriptReconciler::trimRepeatedTail(const QString &text)
@@ -144,48 +164,6 @@ QString TranscriptReconciler::figureConflict(const QString &primary, const QStri
                          QString::number(b[i].second, 'g', 12), a[i].first);
     }
     return conflicts.mid(0, 3).join(QStringLiteral(", "));
-}
-
-QString TranscriptReconciler::promptFromText(const QString &text)
-{
-    static const QStringList blocked{
-        QStringLiteral("The"), QStringLiteral("This"), QStringLiteral("That"), QStringLiteral("And"),
-        QStringLiteral("For"), QStringLiteral("With"), QStringLiteral("From"), QStringLiteral("Your"),
-        QStringLiteral("What"), QStringLiteral("When"), QStringLiteral("Where"), QStringLiteral("Why"),
-        QStringLiteral("How"), QStringLiteral("Can"), QStringLiteral("Could"), QStringLiteral("Would"),
-        QStringLiteral("Should"), QStringLiteral("Walk"), QStringLiteral("Through"), QStringLiteral("Project"),
-        QStringLiteral("Tell"), QStringLiteral("About"), QStringLiteral("Describe"), QStringLiteral("Please"),
-        QStringLiteral("Experience"), QStringLiteral("Education"), QStringLiteral("Skills"), QStringLiteral("Summary"),
-        QStringLiteral("Work"), QStringLiteral("Role"), QStringLiteral("Company"), QStringLiteral("University"),
-        QStringLiteral("College"), QStringLiteral("School"), QStringLiteral("January"), QStringLiteral("February"),
-        QStringLiteral("March"), QStringLiteral("April"), QStringLiteral("May"), QStringLiteral("June"),
-        QStringLiteral("July"), QStringLiteral("August"), QStringLiteral("September"), QStringLiteral("October"),
-        QStringLiteral("November"), QStringLiteral("December"), QStringLiteral("Inc"), QStringLiteral("LLC"),
-        QStringLiteral("Ltd"),
-    };
-    QStringList names;
-    static const QRegularExpression word(QStringLiteral("[A-Za-z][A-Za-z0-9'’]{1,}"));
-    auto matches = word.globalMatch(text);
-    while (matches.hasNext()) {
-        const QString token = matches.next().captured();
-        if (!token.at(0).isUpper() || token.size() < 3 || blocked.contains(token))
-            continue;
-        bool seen = false;
-        for (const auto &name : names) {
-            if (name.compare(token, Qt::CaseInsensitive) == 0) {
-                seen = true;
-                break;
-            }
-        }
-        if (!seen)
-            names.push_back(token);
-        if (names.size() == 40)
-            break;
-    }
-    const QString finance = QStringLiteral("Private equity interview. EBITDA, LBO, enterprise value, M&A, multiple, capex.");
-    if (names.isEmpty())
-        return finance;
-    return (QStringLiteral("Names: ") + names.join(QStringLiteral(", ")) + QStringLiteral(". ") + finance).left(480);
 }
 
 }  // namespace ic

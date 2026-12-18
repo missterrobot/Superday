@@ -1,4 +1,8 @@
 add_library(superday_core STATIC
+    app/QuestionBankModel.cpp
+    account/DriveBackup.cpp
+    account/WorkspaceBackup.cpp
+    account/WorkspaceSync.cpp
     persistence/Database.cpp
     calendar/CalendarClient.cpp
     calendar/EventLinks.cpp
@@ -21,6 +25,9 @@ add_library(superday_core STATIC
     conversation/CalculationCheck.cpp
     development/DevelopmentChecks.cpp
     transcription/TranscriptReconciler.cpp
+    transcription/TranscriptVocabulary.cpp
+    transcription/LiveWhisper.cpp
+    acceleration/GpuSession.cpp
     audio/AudioConvert.cpp
     ai/OpenAiClient.cpp
     ai/Pricing.cpp
@@ -33,6 +40,14 @@ add_library(superday_core STATIC
 )
 
 target_include_directories(superday_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# Desktop clients identify the app publicly. Never put secrets in this target.
+set(SUPERDAY_GOOGLE_CLIENT_ID "539452296319-1iqt5qeiacq018s2pk1sapcpv2h51g48.apps.googleusercontent.com" CACHE STRING "Public Google Desktop OAuth client ID")
+if(SUPERDAY_GOOGLE_CLIENT_ID)
+    if(NOT SUPERDAY_GOOGLE_CLIENT_ID MATCHES "^[a-zA-Z0-9_-]+[.]apps[.]googleusercontent[.]com$")
+        message(FATAL_ERROR "Expected a Google Desktop client ID")
+    endif()
+    target_compile_definitions(superday_core PRIVATE SUPERDAY_GOOGLE_CLIENT_ID="${SUPERDAY_GOOGLE_CLIENT_ID}")
+endif()
 if(UNIX AND NOT APPLE)
     target_include_directories(superday_core PRIVATE
         "${CMAKE_SOURCE_DIR}/.deps/root/usr/include"
@@ -55,6 +70,7 @@ endif()
 target_link_libraries(superday_core
     PUBLIC
         Qt6::Core
+        Qt6::Concurrent
         Qt6::Gui
         Qt6::Sql
         Qt6::Network
@@ -86,6 +102,7 @@ endif()
 
 qt_add_executable(superday
     app/main.cpp
+    app/AccountController.cpp
     app/Backend.cpp
     app/BackendAi.cpp
     app/BackendNotes.cpp
@@ -158,11 +175,45 @@ set_source_files_properties(../qml/ThankYouDialog.qml PROPERTIES QT_RESOURCE_ALI
 set_source_files_properties(../qml/DebriefDialog.qml PROPERTIES QT_RESOURCE_ALIAS DebriefDialog.qml)
 set_source_files_properties(../qml/RoundBriefDialog.qml PROPERTIES QT_RESOURCE_ALIAS RoundBriefDialog.qml)
 set_source_files_properties(../qml/TranscriptDialog.qml PROPERTIES QT_RESOURCE_ALIAS TranscriptDialog.qml)
+set(SUPERDAY_UI
+    GlassEdge ButtonSurface Glyph ActionButton StateBadge PanelTitle SettingsNav SettingsPicker LiveSession LiveSessionSkeleton QuestionBank
+    RoutingSettings ModelList DiagnosticsPage StatusStrip)
+foreach(component IN LISTS SUPERDAY_UI)
+    list(APPEND SUPERDAY_UI_FILES ../qml/${component}.qml)
+    set_source_files_properties(../qml/${component}.qml PROPERTIES QT_RESOURCE_ALIAS ${component}.qml)
+endforeach()
+
+qt_add_resources(superday_core "signin" PREFIX "/" BASE "../assets" FILES
+    ../assets/superday.png
+    ../assets/chatgpt-result.html)
+qt_add_resources(superday "identity" PREFIX "/" BASE "../assets" FILES
+    ../assets/button-glass.png
+    ../assets/brands/ollama.svg
+    ../assets/brands/chatgpt.svg
+    ../assets/brands/google.svg)
+
+# Render the same paths in software and hardware Qt Quick backends.
+function(provider_icon source variant color)
+    set(svg "${CMAKE_CURRENT_SOURCE_DIR}/../assets/brands/${source}.svg")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${svg}")
+    file(READ "${svg}" content)
+    string(REGEX REPLACE "fill=\"#[a-fA-F0-9]+\"" "fill=\"${color}\"" content "${content}")
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/brands/${variant}.svg" "${content}")
+endfunction()
+provider_icon(chatgpt chatgpt-connected "#10a37f")
+provider_icon(ollama ollama-installed "#efbb7f")
+provider_icon(google google-white "#ffffff")
+qt_add_resources(superday "provider_states" PREFIX "/brands" BASE "${CMAKE_CURRENT_BINARY_DIR}/brands" FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/brands/chatgpt-connected.svg"
+    "${CMAKE_CURRENT_BINARY_DIR}/brands/ollama-installed.svg"
+    "${CMAKE_CURRENT_BINARY_DIR}/brands/google-white.svg")
+
 qt_add_qml_module(superday
     URI Superday
     VERSION 1.0
     NO_CACHEGEN
     QML_FILES
+        ${SUPERDAY_UI_FILES}
         ../qml/Main.qml
         ../qml/InterviewCalendar.qml
         ../qml/InterviewRoles.qml
@@ -211,10 +262,50 @@ if(NOT WIN32 AND EXISTS "${IC_STAGE}/include/pulse/pulseaudio.h")
 endif()
 
 if(WIN32)
-    target_link_libraries(superday PRIVATE ole32 oleaut32 uuid winmm comdlg32 mmdevapi shell32)
+    enable_language(RC)
+    # Build against Windows' own metadata. No separate PDF runtime to install.
+    file(TO_CMAKE_PATH "$ENV{SystemRoot}" windows_root)
+    set(framework "${windows_root}/Microsoft.NET")
+    set(winmd "${windows_root}/System32/WinMetadata")
+    set(pdf_refs "")
+    foreach(assembly System.Runtime System.Runtime.WindowsRuntime System.Runtime.InteropServices.WindowsRuntime)
+        file(GLOB dll "${framework}/assembly/GAC_MSIL/${assembly}/v4.0_*/${assembly}.dll")
+        if(NOT dll)
+            message(FATAL_ERROR "Missing .NET Framework assembly ${assembly} for Windows PDF preview")
+        endif()
+        list(GET dll 0 dll)
+        file(TO_NATIVE_PATH "${dll}" dll)
+        list(APPEND pdf_refs "/reference:${dll}")
+    endforeach()
+    foreach(namespace Foundation Storage Data Graphics)
+        file(TO_NATIVE_PATH "${winmd}/Windows.${namespace}.winmd" metadata)
+        list(APPEND pdf_refs "/reference:${metadata}")
+    endforeach()
+    set(pdf_helper "${CMAKE_CURRENT_BINARY_DIR}/pdf/superday-pdf.exe")
+    file(TO_NATIVE_PATH "${pdf_helper}" pdf_output)
+    file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/platform/windows/PdfPreview.cs" pdf_source)
+    add_custom_command(OUTPUT "${pdf_helper}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/pdf"
+        COMMAND "${framework}/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe /optimize+
+                "/out:${pdf_output}" ${pdf_refs} "${pdf_source}"
+        DEPENDS platform/windows/PdfPreview.cs VERBATIM)
+    add_custom_target(superday_pdf
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${pdf_helper}" "$<TARGET_FILE_DIR:superday>"
+        DEPENDS "${pdf_helper}" VERBATIM)
+    add_dependencies(superday superday_pdf)
+    install(PROGRAMS "${pdf_helper}" DESTINATION bin)
+    target_sources(superday PRIVATE platform/windows/Superday.rc)
+    set_source_files_properties(platform/windows/Superday.rc PROPERTIES
+        OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/assets/superday.ico")
+    target_include_directories(superday PRIVATE "${CMAKE_SOURCE_DIR}/assets")
+    target_link_libraries(superday PRIVATE ole32 oleaut32 uuid winmm comdlg32 mmdevapi shell32 dwmapi)
     set_target_properties(superday PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
 
 target_include_directories(superday PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 install(TARGETS superday RUNTIME DESTINATION bin)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    install(FILES ../assets/superday.png DESTINATION share/icons/hicolor/512x512/apps)
+    install(FILES ../assets/superday.desktop DESTINATION share/applications)
+endif()

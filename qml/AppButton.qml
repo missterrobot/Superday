@@ -31,14 +31,16 @@ Button {
         verticalAlignment: Text.AlignVCenter
     }
 
-    background: Rectangle {
-        radius: Theme.buttonRadius
+    background: ButtonSurface {
+        hovered: control.enabled && control.hovered
         color: control.prominent ? (control.down ? "#d4a16c" : control.hovered ? "#f7cc9b" : Theme.accent)
              : control.selected ? Theme.accentSurface
              : control.down || control.hovered ? Theme.panelAlt
              : control.quiet ? "transparent" : Theme.panel
-        border.width: control.visualFocus || (!control.quiet && !control.prominent) ? 1 : 0
-        border.color: control.visualFocus || control.selected ? Theme.accent : Theme.line
+        border.width: control.visualFocus || hovered || (!control.quiet && !control.prominent) ? 1 : 0
+        border.color: control.visualFocus ? Theme.accent
+                    : control.quiet || control.prominent ? "#18fff3e1"
+                    : control.selected ? Theme.accent : Theme.line
         Behavior on color { ColorAnimation { duration: 100 } }
         Rectangle {
             anchors.fill: parent

@@ -158,7 +158,7 @@ ColumnLayout {
                 font.pixelSize: 16
                 placeholderText: prep.asking ? "Write a question for the interviewer…"
                     : prep.section === "intro" ? "Introduce yourself in your own words…" : "How would you like to close the conversation?"
-                background: Rectangle { radius: 8; color: Theme.bg; border.color: editor.activeFocus ? Theme.accent : Theme.line }
+                background: GlassEdge { radius: 8; color: Theme.bg; border.color: editor.activeFocus ? Theme.accent : Theme.line }
                 onTextChanged: if (!prep.failed) prep.notice = ""
             }
         }

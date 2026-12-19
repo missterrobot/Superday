@@ -57,7 +57,8 @@ QString bestName(const QStringList &names, const QString &heard)
 
 TranscriptVocabulary::TranscriptVocabulary(const QString &resume, const QString &talkTrack)
 {
-    const QString finance = QStringLiteral("Private equity interview. EBITDA, LBO, enterprise value, M&A, multiple, capex.");
+    const QString finance = QStringLiteral("Private equity interview. EBITDA, LBO, enterprise value, M&A, "
+                                           "accretive or dilutive, PIK interest, DCF, WACC, multiple, capex.");
     prompt_ = finance;
     if (resume.isEmpty() && talkTrack.isEmpty())
         return;

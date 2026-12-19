@@ -60,6 +60,7 @@ public:
 private:
     QVector<QuestionRecord> questions_;
     QHash<QString, qsizetype> savedAnswers_;
+    QHash<QString, qsizetype> spokenVariants_;
     QHash<qint64, QVector<float>> embeddings_;
     QHash<qint64, QVector<float>> semantic_;
     double lexicalWeight_ = 0.25;

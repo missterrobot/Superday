@@ -451,7 +451,7 @@ private:
     void finishModelDownload(const QString &key, bool success);
     void reloadQuestions();
     RetrievalHit savedAnswerFor(const QString &speech) const;
-    void handleUtterance(const QString &text, bool commit, qint64 endSample = -1);
+    void handleUtterance(const QString &text, bool commit, qint64 endSample = -1, bool example = false);
     void applyUtterance(const QString &text, bool commit, const QVector<float> &queryEmbedding, bool allowModel,
                         bool recovered = false, qint64 endSample = -1, const QString &decidedAnswer = {});
     bool usesChatGptQuestionCheck() const;
@@ -690,6 +690,7 @@ private:
     bool chatgptRefreshing_ = false;
     QTimer *replayTimer_ = nullptr;
     QString examplePlayback_ = QStringLiteral("stopped");
+    bool replayQuestionList_ = false;
     QByteArray replayPcm_;
     int replayOffset_ = 0;
     int replayRate_ = 16000;

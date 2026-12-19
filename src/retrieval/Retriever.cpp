@@ -30,6 +30,36 @@ const QStringList kScaffold = {
     QStringLiteral("are"), QStringLiteral("was"), QStringLiteral("were"), QStringLiteral("is"),
 };
 
+// A second, conservative lookup for spoken equivalents. Keep the entire
+// request, including direction, assumptions, extra asks and numeric terms.
+QString spokenVariant(QString key)
+{
+    static const QRegularExpression preamble(
+        R"(^(?:(?:okay|ok|so|alright|please|anyways?|moving on|that (?:is|s) interesting|interesting question) )+)");
+    static const QRegularExpression courtesy(
+        R"(^(?:can|could|would) you (?:please )?(?=walk me|tell me|explain|describe|give me|outline|compare|define))");
+    static const QRegularExpression buyout(R"(\b(?:an? )?(?:leveraged buyout|lbo)\b)");
+    static const QRegularExpression mergers(R"(\b(?:m and a|mergers and acquisitions)\b)");
+    static const QRegularExpression dcf(R"(\bdiscounted cash flow\b)");
+    static const QRegularExpression wacc(R"(\bweighted average cost of capital\b)");
+    static const QRegularExpression process(R"(^how does (.+) work step by step(?= |$))");
+    static const QRegularExpression overview(R"(^walk me through (?:the mechanics of |step by step ))");
+    static const QRegularExpression span(
+        R"( from (?:the )?(?:initial )?(?:purchase price|purchase|entry) (?:to|through) (?:the )?(?:eventual )?exit$)");
+    static const QRegularExpression progressive(R"(^(imagine [a-z ]{2,72}) (?:is|are) (?=(?:[a-z]+ly )?[a-z]+ing\b))");
+    key.remove(preamble);
+    key.remove(courtesy);
+    key.replace(buyout, QStringLiteral("lbo"));
+    key.replace(mergers, QStringLiteral("m a"));
+    key.replace(dcf, QStringLiteral("dcf"));
+    key.replace(wacc, QStringLiteral("wacc"));
+    key.replace(process, QStringLiteral("walk me through \\1"));
+    key.replace(overview, QStringLiteral("walk me through "));
+    key.replace(span, QStringLiteral(" from entry to exit"));
+    key.replace(progressive, QStringLiteral("\\1 "));
+    return key;
+}
+
 QStringList contentTokens(const QStringList &tokens)
 {
     QStringList out;
@@ -103,6 +133,7 @@ QString Retriever::spokenKey(QString text)
     static const QRegularExpression opener(R"(^(?:(?:okay|ok|so|alright|please) )+)");
     static const QRegularExpression restart(R"(\b([a-z]+(?: [a-z]+){0,3})(?: \1)+\b)");
     text = text.toLower();
+    text.replace(QStringLiteral("résumé"), QStringLiteral("resume"));
     text.replace(initials, QStringLiteral("\\1"));
     text.replace(millions, QStringLiteral("\\1 million"));
     text.replace(negative, QStringLiteral(" minus "));
@@ -119,7 +150,8 @@ QString Retriever::spokenKey(QString text)
 
 RetrievalHit Retriever::savedAnswer(const QString &spokenKey) const
 {
-    const auto index = savedAnswers_.value(spokenKey, -1);
+    auto exact = savedAnswers_.constFind(spokenKey);
+    const auto index = exact != savedAnswers_.cend() ? exact.value() : spokenVariants_.value(spokenVariant(spokenKey), -1);
     if (index < 0)
         return {};
     auto hit = hitFor(questions_[index]);
@@ -176,6 +208,7 @@ void Retriever::load(const QVector<QuestionRecord> &questions)
     questions_ = questions;
     embeddings_.clear();
     savedAnswers_.clear();
+    spokenVariants_.clear();
     for (qsizetype i = 0; i < questions_.size(); ++i) {
         const auto &question = questions_[i];
         const auto index = [&](const QString &phrase) {
@@ -185,10 +218,11 @@ void Retriever::load(const QVector<QuestionRecord> &questions)
             if (key.isEmpty())
                 return;
             // An ambiguous phrasing belongs on the ordinary matching path.
-            if (savedAnswers_.contains(key) && savedAnswers_.value(key) != i)
-                savedAnswers_.insert(key, -1);
-            else
-                savedAnswers_.insert(key, i);
+            const auto insert = [i](auto &map, const QString &phraseKey) {
+                map.insert(phraseKey, map.value(phraseKey, i) == i ? i : -1);
+            };
+            insert(savedAnswers_, key);
+            insert(spokenVariants_, spokenVariant(key));
         };
         index(question.canonical);
         QString corpus = question.canonical;

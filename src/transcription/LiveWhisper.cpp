@@ -4,6 +4,9 @@
 #include "transcription/TranscriptReconciler.h"
 
 namespace ic {
+namespace {
+constexpr int examplePause = LiveWhisper::rate * 8 / 10;
+}
 
 void LiveWhisper::addSamples(const QByteArray &pcm)
 {
@@ -12,11 +15,12 @@ void LiveWhisper::addSamples(const QByteArray &pcm)
         samples_.append(data[i] / 32768.f);
 }
 
-bool LiveWhisper::append(const QByteArray &pcm, qint64 endSample)
+bool LiveWhisper::append(const QByteArray &pcm, qint64 endSample, bool example)
 {
     const int count = int(pcm.size() / 2);
     if (!count)
         return false;
+    example_ = example;
     const bool silent = AudioConvert::isSilence(pcm);
     if (!active()) {
         if (silent) {
@@ -30,6 +34,12 @@ bool LiveWhisper::append(const QByteArray &pcm, qint64 endSample)
         addSamples(preroll_);
         leading_ = int(samples_.size());
         preroll_.clear();
+    } else if (example && !silent && quiet_ >= examplePause
+               && samples_.size() - leading_ - quiet_ >= rate) {
+        // A recorded list can start another question before the live silence
+        // timeout. Decode at the pause and let the text decide completeness.
+        // Leave any additional quiet audio as the next question's lead-in.
+        freeze(qMin(rate / 4, quiet_ - examplePause), true);
     } else if (!silent && samples_.size() >= rate * 20 && quiet_ >= rate * 3 / 10) {
         // At the end of a natural pause, freeze before the new word. Keep
         // 250 ms of lead-in without re-decoding the prior clause as speech.
@@ -47,10 +57,14 @@ bool LiveWhisper::append(const QByteArray &pcm, qint64 endSample)
     return !silent;
 }
 
-void LiveWhisper::freeze(int overlap)
+void LiveWhisper::freeze(int overlap, bool pause)
 {
-    const bool endpoint = overlap == 0;
-    finals_.enqueue({samples_, end_ - samples_.size(), end_, true, endpoint});
+    const bool endpoint = !pause && overlap == 0;
+    // Use consistent trailing padding for lists. Variable amounts of silence
+    // can cause Whisper to stop at the first clause of a spoken question.
+    const int trim = pause ? quiet_ - examplePause : 0;
+    finals_.enqueue({trim ? samples_.first(samples_.size() - trim) : samples_, end_ - samples_.size(),
+                     end_ - trim, true, endpoint, example_, pause});
     samples_ = endpoint ? QVector<float>() : samples_.last(overlap);
     leading_ = int(samples_.size());
     lastPreview_ = 0;
@@ -84,7 +98,7 @@ std::optional<LiveWhisper::Window> LiveWhisper::take()
     if (!tail && (quiet_ || spoken - lastPreview_ < (lastPreview_ ? previewStep_ : rate * 9 / 10)))
         return {};
     lastPreview_ = spoken;
-    return Window{samples_, end_ - samples_.size(), end_, false, false};
+    return Window{samples_, end_ - samples_.size(), end_, false, false, example_, false};
 }
 
 void LiveWhisper::previewFinished(qint64 elapsedMs)

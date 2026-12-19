@@ -1022,6 +1022,8 @@ bool Backend::beginWavReplay(const QString &path)
     replayRate_ = rate;
     replayChannels_ = qMax(1, channels);
     replayOffset_ = 0;
+    replayQuestionList_ = !development_.playing()
+        && (path == QStringLiteral("example") || QFileInfo(local) == QFileInfo(exampleRecordingPath()));
     audioFrameCount_ = 0;
     resetSpeech();
     const bool remote = sessionOpen() && transcriptionProvider() == QStringLiteral("openai");
@@ -1110,7 +1112,7 @@ void Backend::toggleExampleWav()
         if (replayTimer_)
             replayTimer_->stop();
         audio_->setPlaybackPaused(true);
-        if (usingWavInput() && (sessionOpen() || practiceListening_))
+        if (usingWavInput())
             finishWhisperWindow();
         examplePlayback_ = QStringLiteral("paused");
         setStatus(QStringLiteral("Example recording paused."));
@@ -1295,8 +1297,9 @@ void Backend::finishWhisperWindow()
 void Backend::appendWhisperPcm(const QByteArray &mono16, bool live)
 {
     const bool wasActive = liveWhisper_.active();
-    const bool voiced = liveWhisper_.append(mono16, audioSamplesSeen_);
-    if (!wasActive && liveWhisper_.active())
+    const bool example = !live && replayQuestionList_;
+    const bool voiced = liveWhisper_.append(mono16, audioSamplesSeen_, example);
+    if (!example && !wasActive && liveWhisper_.active())
         speechResumed();
     if (!liveWhisper_.active())
         speechEndpointTimer_.stop();
@@ -1336,7 +1339,8 @@ void Backend::transcribeWindow()
     const int serial = whisperSerial_;
     auto *watcher = new QFutureWatcher<WindowResult>(this);
     connect(watcher, &QFutureWatcher<WindowResult>::finished, this,
-            [this, watcher, serial, frozen, endpoint = window.endpoint, endSample = window.endSample,
+            [this, watcher, serial, frozen, endpoint = window.endpoint, example = window.example,
+             pause = window.pause, endSample = window.endSample,
              session = sessionId_, firstSample = window.firstSample] {
         whisperBusy_ = false;
         transcribing_ = false;
@@ -1353,29 +1357,41 @@ void Backend::transcribeWindow()
                 if (!text.isEmpty())
                     whisperStatus_ = text;
             } else if ((frozen || liveWhisper_.acceptPreview(text))
-                       && (!endpoint || endSample > recoveredThrough_)) {
+                       && ((!endpoint && !pause) || endSample > recoveredThrough_)) {
                 // Match overlap against what the decoder actually said, then resolve names
                 // across the boundary, including "Project" and its name in separate windows.
                 const QString stitched = TranscriptReconciler::stitch(accumulatedTranscript_, TranscriptReconciler::normalizeHeard(text));
                 const QString joined = vocabulary_.correctNames(stitched);
                 publishHeard(turn_.preview(joined));
+                const bool commit = endpoint || (pause && (QuestionRecognizer::completeAtPause(joined)
+                                                           || savedAnswerFor(joined).questionId));
                 // A live endpoint can include the same speech plus silence after the recovery click.
-                const bool canBeEcho = endpoint && recoveredThrough_ >= 0 && endSample - recoveredThrough_ <= kRecoveryEchoSamples;
+                const bool canBeEcho = commit && recoveredThrough_ >= 0 && endSample - recoveredThrough_ <= kRecoveryEchoSamples;
                 const bool sameQuestion = canBeEcho && !QuestionRecognizer::recoveryQuestions({joined}).isEmpty()
                     && QuestionRecognizer::recoveryQuestions({joined}, recoveredQuestions_).isEmpty();
                 if (!sameQuestion) {
+                    // Playback can outrun generation. Keep the old request as
+                    // context, without merging it or its uncertainty into a
+                    // new, complete question. Previews never supersede it.
+                    if (example && checkingQuestion_ && commit && QuestionRecognizer::completeAtPause(joined)) {
+                        cancelQuestionCheck();
+                        if (!pendingFigures_.isEmpty())
+                            conversation_.appendLiveSpeech(QStringLiteral("[Uncertain audio: %1]").arg(pendingFigures_));
+                        pendingFigures_.clear();
+                        conversation_.finishLiveSpeech();
+                    }
                     if (!result.conflict.isEmpty() && !pendingFigures_.contains(result.conflict)) {
                         if (!pendingFigures_.isEmpty())
                             pendingFigures_ += QStringLiteral(", ");
                         pendingFigures_ += result.conflict;
                         pendingFigures_.truncate(160);
                     }
-                    handleUtterance(joined, endpoint, endSample);
+                    handleUtterance(joined, commit, endSample, example);
                 } else {
                     turn_.reset();
                 }
                 if (frozen)
-                    accumulatedTranscript_ = stitched;
+                    accumulatedTranscript_ = commit ? QString() : stitched;
             }
             if (endpoint)
                 accumulatedTranscript_.clear();

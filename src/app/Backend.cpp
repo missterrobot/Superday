@@ -1914,12 +1914,21 @@ void Backend::indexQuestionMeanings()
     });
 }
 
-void Backend::handleUtterance(const QString &text, bool commit, qint64 endSample)
+void Backend::handleUtterance(const QString &transcript, bool commit, qint64 endSample, bool example)
 {
-    if (paused_ || text.trimmed().isEmpty())
+    if (paused_ || transcript.trimmed().isEmpty())
         return;
-    if (!commit && checkingQuestion_)
+    if (!commit && checkingQuestion_ && !example)
         cancelQuestionCheck();
+    QString text = transcript;
+    // The built-in recording includes spoken headings and asides between
+    // prompts. Only use an isolated request when it has a complete saved
+    // answer. Keep the full transcript for display and for model decisions.
+    if (commit && example && !savedAnswerFor(text).questionId && conversation_.pendingLiveSpeech().isEmpty()) {
+        const auto question = QuestionRecognizer::exampleQuestion(text);
+        if (!question.isEmpty() && savedAnswerFor(question).questionId)
+            text = question;
+    }
     if (commit && (sessionOpen() || development_.playing())) {
         if (development_.listening())
             development_.heardSpeech(text);

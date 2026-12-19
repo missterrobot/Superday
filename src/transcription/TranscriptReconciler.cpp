@@ -90,6 +90,13 @@ QString TranscriptReconciler::normalizeHeard(const QString &text)
                 QStringLiteral("EBITDA"));
     out.replace(QRegularExpression(QStringLiteral("\\bebida\\b"), QRegularExpression::CaseInsensitiveOption),
                 QStringLiteral("EBITDA"));
+    // Only repair homophones when the adjoining phrase disambiguates them.
+    static const QRegularExpression accretive(
+        QStringLiteral(R"(\ba creative(?=\s+or\s+dilutive\b))"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression gpLed(
+        QStringLiteral(R"(\bGPU[- ]led(?=\s+(?:continuation|secondar(?:y|ies))\b))"), QRegularExpression::CaseInsensitiveOption);
+    out.replace(accretive, QStringLiteral("accretive"));
+    out.replace(gpLed, QStringLiteral("GP-led"));
     return out;
 }
 

@@ -20,11 +20,13 @@ public:
         qint64 endSample;
         bool final;
         bool endpoint;
+        bool example;
+        bool pause;
     };
 
     // PCM16 mono. endSample is the exclusive stream position, including silence.
     // Returns whether this packet was above the voice threshold.
-    bool append(const QByteArray &pcm, qint64 endSample);
+    bool append(const QByteArray &pcm, qint64 endSample, bool example = false);
     void finish();
     void reset();
     bool active() const { return !samples_.isEmpty(); }
@@ -34,12 +36,13 @@ public:
     bool acceptPreview(const QString &text);
 
 private:
-    void freeze(int overlap);
+    void freeze(int overlap, bool pause = false);
     void addSamples(const QByteArray &pcm);
     QQueue<Window> finals_;
     QVector<float> samples_;
     QByteArray preroll_;
     qint64 end_ = 0;
+    bool example_ = false;
     int quiet_ = 0;
     int leading_ = 0;
     int lastPreview_ = 0;

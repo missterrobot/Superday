@@ -14,6 +14,10 @@ namespace {
 
 constexpr qsizetype kLiveSpeechLimit = 12000;
 
+const QRegularExpression trailingFragment(
+    QStringLiteral(R"(\b(?:and what|and what factors|and how|and why|what factors)[.?!,]*$)"),
+    QRegularExpression::CaseInsensitiveOption);
+
 const QStringList kQuestionCues = {
     QStringLiteral("what"), QStringLiteral("why"), QStringLiteral("how"), QStringLiteral("when"),
     QStringLiteral("where"), QStringLiteral("who"), QStringLiteral("which"), QStringLiteral("tell me"),
@@ -301,6 +305,21 @@ bool QuestionRecognizer::likelyQuestion(const QString &utterance)
     return false;
 }
 
+bool QuestionRecognizer::completeAtPause(const QString &utterance)
+{
+    return !trailingFragment.match(utterance).hasMatch() && !QuestionTurn{}.finish(utterance, false).isEmpty();
+}
+
+QString QuestionRecognizer::exampleQuestion(const QString &utterance)
+{
+    // The narrated list has topic headings and explicit filler. Whisper
+    // sometimes punctuates a heading and the next premise as one sentence.
+    static const QRegularExpression marker(QStringLiteral(R"(\bfiller\s*[,.:]\s+)"),
+                                           QRegularExpression::CaseInsensitiveOption);
+    const auto questions = recoveryQuestions({QString(utterance).replace(marker, QStringLiteral(". "))});
+    return questions.size() == 1 ? questions.front() : QString();
+}
+
 QStringList QuestionRecognizer::recoveryQuestions(const QStringList &segments, const QStringList &answered)
 {
     static const QRegularExpression boundary(QStringLiteral(R"((?<=[.?!])\s+)"));
@@ -318,9 +337,6 @@ QStringList QuestionRecognizer::recoveryQuestions(const QStringList &segments, c
         QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression dealFollowUp(
         QStringLiteral(R"(^(?:and )?(?:what|how|why)\b.*\b(?:the (?:investment )?thesis|your (?:role|responsibility)|on that (?:deal|transaction))\b)"),
-        QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression trailingFragment(
-        QStringLiteral(R"(\b(?:and what|and what factors|and how|and why|what factors)[.?!,]*$)"),
         QRegularExpression::CaseInsensitiveOption);
 
     QStringList clauses;
@@ -346,8 +362,7 @@ QStringList QuestionRecognizer::recoveryQuestions(const QStringList &segments, c
     QStringList setup;
     bool followsQuestion = false;
     for (const auto &clause : clauses) {
-        QuestionTurn validation;
-        if (!trailingFragment.match(clause).hasMatch() && !validation.finish(clause, false).isEmpty()) {
+        if (completeAtPause(clause)) {
             if (followsQuestion && dealLead.match(candidates.last()).hasMatch() && dealFollowUp.match(clause).hasMatch())
                 candidates.last() += QLatin1Char(' ') + clause;
             else {

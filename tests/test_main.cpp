@@ -98,6 +98,7 @@ private slots:
     void independentFinancialArithmetic();
     void developmentScriptUsesActiveSources();
     void completeSavedQuestions();
+    void spokenBankVariants();
     void zoomScriptRequiresWordingAndSource();
     void followUpChecks();
     void rejectInvalidCalculations();
@@ -110,6 +111,8 @@ private slots:
     void accelerationProtocol();
     void whisperEngineRouting();
     void livePreviewScheduling();
+    void examplePauseBoundaries();
+    void exampleSavedAnswers();
     void liveFinalContinuity();
     void windowsZoomSelection();
     void sessionOnlyKeyStatus();
@@ -288,6 +291,48 @@ void CoreTests::completeSavedQuestions()
     index.load({taxes});
     QVERIFY(!answer(taxes.canonical).questionId);
     QVERIFY(!answer(credit.canonical).questionId);
+}
+
+void CoreTests::spokenBankVariants()
+{
+    ic::QuestionRecord buyout;
+    buyout.id = 42;
+    buyout.canonical = "Walk me through an LBO.";
+    buyout.variants = {"How does an LBO work, step by step, from entry to exit?"};
+    buyout.spoken = "Start with the purchase price.";
+    ic::Retriever index;
+    index.load({buyout});
+    const auto match = [&](const QString &text) {
+        return index.savedAnswer(ic::Retriever::spokenKey(text)).questionId;
+    };
+    QCOMPARE(match("That's interesting. Could you please walk me through a leveraged buyout?"), buyout.id);
+    QCOMPARE(match("Can you walk me through the mechanics of a leveraged buyout, "
+                   "from the initial purchase price through the eventual exit?"), buyout.id);
+    QVERIFY(!match("Walk me through an LBO with 6x leverage."));
+    QVERIFY(!match("Can you walk me through an LBO and explain how the returns change?"));
+    QVERIFY(!match("Don't walk me through an LBO."));
+    QVERIFY(!match("Assume no debt. Walk me through an LBO."));
+    QCOMPARE(ic::Retriever::spokenKey(QStringLiteral("Walk me through your résumé.")),
+             ic::Retriever::spokenKey("Walk me through your resume."));
+
+    auto other = buyout;
+    other.id = 43;
+    other.canonical = "Walk me through a leveraged buyout.";
+    index.load({buyout, other});
+    QCOMPARE(match(other.canonical), other.id);
+    QCOMPARE(match(buyout.canonical), buyout.id);
+    QVERIFY(!match("Would you walk me through an LBO?"));
+    ic::QuestionRecord valuation;
+    valuation.id = 44;
+    valuation.canonical = "How do you calculate WACC in a DCF?";
+    valuation.variants = {"What is M&A?"};
+    valuation.spoken = "I would start with the capital structure.";
+    index.load({valuation});
+    QCOMPARE(match("How do you calculate weighted average cost of capital in a discounted cash flow?"), valuation.id);
+    QCOMPARE(match("What is M and A?"), valuation.id);
+    QVERIFY(!match("What is M and A in the energy sector?"));
+    index.load({});
+    QVERIFY(!match("Can you walk me through a leveraged buyout?"));
 }
 
 void CoreTests::zoomScriptRequiresWordingAndSource()
@@ -741,6 +786,8 @@ void CoreTests::resumeNameHints()
     QVERIFY(!prompt.contains(QStringLiteral("Walk")));
     QVERIFY(prompt.size() <= 480);
     QVERIFY(prompt.endsWith(ic::TranscriptVocabulary().prompt()));
+    QVERIFY(prompt.contains(QStringLiteral("accretive or dilutive")));
+    QVERIFY(prompt.contains(QStringLiteral("PIK interest")));
     QVERIFY(!ic::TranscriptVocabulary(QStringLiteral("Project management")).prompt().contains(QStringLiteral("Project")));
 }
 
@@ -820,6 +867,12 @@ void CoreTests::transcriptRevisions()
     QCOMPARE(ic::TranscriptReconciler::stitch(revolver, revolver), revolver + QLatin1Char(' ') + revolver);
     QCOMPARE(ic::TranscriptReconciler::normalizeHeard(QStringLiteral("valued at 10x EBDA")),
              QStringLiteral("valued at 10x EBITDA"));
+    QCOMPARE(ic::TranscriptReconciler::normalizeHeard("Is the deal a creative or dilutive?"),
+             QStringLiteral("Is the deal accretive or dilutive?"));
+    QCOMPARE(ic::TranscriptReconciler::normalizeHeard("What are GPU-led continuation vehicles?"),
+             QStringLiteral("What are GP-led continuation vehicles?"));
+    const QString unrelated = "A creative way to deploy GPU-led infrastructure.";
+    QCOMPARE(ic::TranscriptReconciler::normalizeHeard(unrelated), unrelated);
     const QString secondaries = QStringLiteral("What's your gross multiple and IRR?");
     QCOMPARE(ic::TranscriptReconciler::trimRepeatedTail(
                  secondaries + QStringLiteral(" M&A, M&A, M&A, M&A, M&A, M&A,")), secondaries);
@@ -1139,6 +1192,70 @@ void CoreTests::livePreviewScheduling()
     QVERIFY(stream.acceptPreview("New question."));
     stream.finish();
     QVERIFY(!stream.take());
+}
+
+void CoreTests::examplePauseBoundaries()
+{
+    using ic::LiveWhisper;
+    using ic::QuestionRecognizer;
+    for (bool example : {false, true}) {
+        LiveWhisper stream;
+        qint64 end = 0;
+        const auto feed = [&](int packets, char value) {
+            for (int i = 0; i < packets; ++i)
+                stream.append(QByteArray(3200, value), end += 1600, example);
+        };
+        feed(23, 32);
+        feed(11, 0);
+        QVERIFY(!stream.hasFinal());
+        const auto resume = end;
+        feed(12, 42);
+        QCOMPARE(stream.hasFinal(), example);
+        if (example) {
+            const auto first = stream.take();
+            QVERIFY(first && first->final && !first->endpoint && first->pause && first->example);
+            QCOMPARE(first->firstSample, 0);
+            QCOMPARE(first->endSample, 31 * 1600);
+            QCOMPARE(first->samples.size(), first->endSample);
+        }
+        stream.finish();
+        const auto last = stream.take();
+        QVERIFY(last && last->endpoint && !last->pause);
+        QCOMPARE(last->example, example);
+        QCOMPARE(last->firstSample, example ? resume - LiveWhisper::rate / 4 : 0);
+        QCOMPARE(last->endSample, end);
+        QVERIFY(!stream.hasFinal());
+    }
+    QVERIFY(!QuestionRecognizer::completeAtPause("Suppose the business generates $20 million of EBITDA."));
+    QVERIFY(!QuestionRecognizer::completeAtPause("How would you size the debt and what factors?"));
+    QVERIFY(QuestionRecognizer::completeAtPause("How would you size the debt and what factors? Would influence it."));
+    QVERIFY(QuestionRecognizer::completeAtPause("Walk me through an LBO."));
+}
+
+void CoreTests::exampleSavedAnswers()
+{
+    using ic::QuestionRecognizer;
+    using ic::Retriever;
+    auto questions = ic::exampleQuestions();
+    for (qsizetype i = 0; i < questions.size(); ++i)
+        questions[i].id = i + 1;
+    Retriever index;
+    index.load(questions);
+    const auto lookup = [&](const QString &heard) {
+        const auto request = QuestionRecognizer::exampleQuestion(ic::TranscriptReconciler::normalizeHeard(heard));
+        return index.savedAnswer(Retriever::spokenKey(request)).questionId;
+    };
+    QCOMPARE(lookup("Moving on. That is interesting. " + questions[2].canonical), questions[2].id);
+    QCOMPARE(lookup("Debt capacity. How would you determine how much debt a business can support "
+                    "and what factors? Would influence your decision."), questions[6].id);
+    QCOMPARE(lookup("Interesting question. Continuation vehicles. "
+                    + QString(questions[8].canonical).replace("GP-led", "GPU-led")), questions[8].id);
+    QCOMPARE(lookup("Moving on, investment judgment, filler, imagine a portfolio company significantly "
+                    "underperforming its original investment case. How would you approach evaluating "
+                    "the situation and deciding what to do next?"), questions[9].id);
+    QVERIFY(!lookup("Assume an exit at 7x. Walk me through an LBO."));
+    QVERIFY(!lookup("Walk me through an LBO. Actually, use 7x at exit."));
+    QVERIFY(!lookup("Walk me through an LBO. Why are you interested in private equity?"));
 }
 
 void CoreTests::liveFinalContinuity()

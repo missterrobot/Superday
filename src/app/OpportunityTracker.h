@@ -44,7 +44,8 @@ class OpportunityTracker : public QObject
     Q_INVOKABLE bool saveDraft(qint64 id, const QString &subject, const QString &body, bool copy, const QString &to);
     Q_INVOKABLE QVariantList thankYouTopics(qint64 meeting);
     Q_INVOKABLE QString thankYouBody(qint64 id, const QString &topic);
-    bool prepareStart(bool development);
+    bool prepareStart(bool development, bool retain);
+    TrackerStore::TranscriptSession startTranscript(bool both, int days);
     bool begin(qint64 session, bool development);
     bool end(qint64 session);
     QString encodeNote(qint64 session, const QString &text) const;

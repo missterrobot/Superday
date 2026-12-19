@@ -21,6 +21,7 @@ class SpeechHistory final : public QObject
     Q_PROPERTY(bool finishing READ finishing NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString warning READ warning NOTIFY changed)
+    Q_PROPERTY(QVariantMap lastResult READ lastResult NOTIFY changed)
   public:
     explicit SpeechHistory(Backend *owner, InterviewVault &vault);
     ~SpeechHistory() override;
@@ -30,6 +31,8 @@ class SpeechHistory final : public QObject
     bool paused() const { return paused_ || livePaused_; }
     bool finishing() const { return !pending_.isEmpty(); }
     QString status() const;
+    QVariantMap lastResult() const;
+    void transcriptionFailed();
     QString warning() const { return warning_; }
     QStringList microphones() const;
     Q_INVOKABLE void refreshDevices();
@@ -41,7 +44,7 @@ class SpeechHistory final : public QObject
     Q_INVOKABLE void exportText(qint64 session);
     Q_INVOKABLE bool remove(qint64 session);
     bool validate(int mode, const QString &mic, bool confirmed);
-    void begin(qint64 session, int mode, const QString &mic, int days);
+    void begin(qint64 session, int mode, const QString &mic);
     void livePause(bool value);
     void stop();
     void shutdown();
@@ -65,6 +68,7 @@ class SpeechHistory final : public QObject
     QTimer cleanup_;
     QSet<qint64> pending_;
     QString warning_, device_;
+    qint64 lastSession_ = 0;
     qint64 session_ = 0, origin_ = 0, pausedSince_ = -1, muteSince_ = -1, allowedAfter_ = 0, micAfter_ = 0;
     qint64 disconnected_[2] = {-1, -1};
     bool both_ = false, muted_ = false, paused_ = false, livePaused_ = false;

@@ -3,6 +3,8 @@
 #include "platform/common/AudioCapture.h"
 #include <QDateTime>
 #include <QFile>
+#include <QFileInfo>
+#include <QSqlQuery>
 #include <QStandardPaths>
 
 namespace ic
@@ -10,6 +12,9 @@ namespace ic
 SpeechHistory::SpeechHistory(Backend *owner, InterviewVault &vault)
     : QObject(owner), b(owner), store_(owner->db_->sql(), vault), writer_(owner->db_->sql().databaseName(), vault)
 {
+    connect(b, &Backend::dataChanged, this, &SpeechHistory::changed);
+    connect(b, &Backend::callHistoryChanged, this, &SpeechHistory::changed);
+    connect(this, &SpeechHistory::expired, this, &SpeechHistory::changed);
     mic_ = b->audio_->createMicrophone(this);
     if (mic_) {
         connect(mic_, &AudioCaptureService::devicesChanged, this, &SpeechHistory::devicesChanged);
@@ -70,6 +75,29 @@ void SpeechHistory::warn(const QString &message)
     emit changed();
 }
 QStringList SpeechHistory::microphones() const { return mic_ ? mic_->devices() : QStringList{}; }
+QVariantMap SpeechHistory::lastResult() const
+{
+    if (!lastSession_ || b->sessionOpen() || pending_.contains(lastSession_))
+        return {};
+    // Confirm what actually reached disk without decrypting an entire call.
+    QSqlQuery q(b->db_->sql());
+    q.prepare("SELECT r.state, i.id, EXISTS(SELECT 1 FROM interview_speech s WHERE s.session_id=r.session_id AND s.gap=0) "
+              "FROM transcript_runs r JOIN interview_sessions l ON l.session_id=r.session_id "
+              "JOIN interviews i ON i.id=l.interview_id JOIN applications a ON a.id=i.app_id "
+              "WHERE r.session_id=? AND a.profile_id=? AND (r.expires IS NULL OR r.expires>unixepoch())");
+    q.addBindValue(lastSession_);
+    q.addBindValue(b->profileId_);
+    if (!q.exec() || !q.next())
+        return {};
+    return {{"session", lastSession_}, {"state", q.value(0)}, {"meeting", q.value(1)}, {"speech", q.value(2).toBool()}};
+}
+
+void SpeechHistory::transcriptionFailed()
+{
+    if (active())
+        warn("Transcription failed. Check transcription settings. Speech may be missing.");
+}
+
 void SpeechHistory::refreshDevices()
 {
     if (mic_ && (!active() || paused()))
@@ -81,7 +109,11 @@ QString SpeechHistory::status() const
         return finishing() ? "Finishing transcript locally. Keep Superday open." : QString();
     if (paused())
         return "Saving paused";
-    QString text = disconnected_[0] >= 0 ? "Waiting for Zoom" : "Saving Zoom";
+    if (b->sessionState_ == "error")
+        return "Check transcription";
+    const bool zoom = b->audioDevice_ == "Zoom only";
+    QString text = disconnected_[0] >= 0 ? (zoom ? "Waiting for Zoom" : "Waiting for audio")
+                                          : (zoom ? "Saving Zoom transcript" : "Saving output transcript");
     if (both_)
         text += muted_ ? " · Mic muted" : disconnected_[1] >= 0 ? " · Mic unavailable" : " · Mic on";
     return text;
@@ -95,29 +127,31 @@ bool SpeechHistory::validate(int mode, const QString &mic, bool confirmed)
         b->setStatus("Stop playback or practice before saving an interview.");
         return false;
     }
-    if (mode < 1 || mode > 2 || !confirmed || !b->tracker_.canLink() || b->audioDevice_ != "Zoom only") {
-        b->setStatus("Link an active application, choose Zoom only and confirm permission for this transcript.");
+    if (mode < 1 || mode > 2 || !confirmed) {
+        b->setStatus("Confirm permission to save this transcript.");
         return false;
     }
-    if (mode == 2 && (!microphones().contains(mic) || b->preference("whisper.modelPath").isEmpty())) {
+    if (!b->transcriptionConfigured() || !b->audioDevices().contains(b->audioDevice_)) {
+        b->setStatus("Set up transcription and select an available audio source, or turn off Save transcript.");
+        return false;
+    }
+    if (mode == 2 && (!microphones().contains(mic) || !QFileInfo(b->preference("whisper.modelPath")).isFile())) {
         b->setStatus("Choose a microphone and a local Whisper model to include your side.");
         return false;
     }
     return true;
 }
-void SpeechHistory::begin(qint64 session, int mode, const QString &mic, int days)
+void SpeechHistory::begin(qint64 session, int mode, const QString &mic)
 {
     warning_.clear();
+    lastSession_ = 0;
     if (!mode) {
         emit changed();
         return;
     }
     both_ = mode == 2;
-    if (!store_.begin(session, both_, days, QDateTime::currentSecsSinceEpoch())) {
-        warn("Transcript could not start. Live assistance continues with notes only.");
-        return;
-    }
-    writer_.begin(session, both_, b->preference("whisper.modelPath"));
+    // The tracker has committed the encrypted transcript destination already.
+    writer_.begin(session, both_, b->preference("whisper.modelPath"), b->audioDevice_ != "Zoom only");
     session_ = session;
     origin_ = AudioCaptureService::clockMs();
     allowedAfter_ = remoteFrom_ = b->audioSamplesSeen_;
@@ -224,6 +258,7 @@ void SpeechHistory::stop()
     if (muteSince_ >= 0)
         writer_.gap(1, muteSince_, now, "Microphone muted");
     pending_.insert(session_);
+    lastSession_ = session_;
     writer_.end(now);
     session_ = 0;
     commits_.clear();
@@ -326,9 +361,10 @@ void SpeechHistory::exportText(qint64 id)
 }
 bool SpeechHistory::report(bool success)
 {
-    if (success)
+    if (success) {
         b->tracker_.refresh();
-    else
+        emit changed();
+    } else
         b->setStatus("Could not update this transcript. Check storage and reopen the interview.");
     return success;
 }

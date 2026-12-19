@@ -84,7 +84,7 @@ bool TranscriptStore::begin(qint64 session, bool both, int days, qint64 now)
 }
 bool TranscriptStore::append(qint64 session, int source, qint64 start, qint64 end, const QString &text, bool gap)
 {
-    if (text.trimmed().isEmpty() || source < 0 || source > 1 || start < 0 || end < start)
+    if (text.trimmed().isEmpty() || source < Zoom || source > Computer || start < 0 || end < start)
         return false;
     auto data = vault_.seal(content(text), purpose(session, source, start, end, gap));
     QSqlQuery q(db_);
@@ -95,7 +95,7 @@ bool TranscriptStore::append(qint64 session, int source, qint64 start, qint64 en
                    "(both=1 OR ?=0) "
                    "ON CONFLICT(session_id,source,start_ms,end_ms,gap) DO UPDATE SET payload=excluded.payload WHERE "
                    "revision=0",
-                   {source, start, end, int(gap), data, session, source}) &&
+                   {source, start, end, int(gap), data, session, int(source == Microphone)}) &&
            q.numRowsAffected() == 1;
 }
 bool TranscriptStore::finish(qint64 session, bool partial, qint64 duration)
@@ -142,7 +142,9 @@ QVariantMap TranscriptStore::read(qint64 profile, qint64 session) const
             result["state"] = "Partial";
         }
         row["id"] = q.value(0);
-        row["source"] = source ? "You" : "Zoom";
+        row["source"] = source == Microphone ? "You" : source == Computer ? "PC output" : "Zoom";
+        if (source != Microphone)
+            result["audioSource"] = row["source"];
         row["start"] = start;
         row["end"] = end;
         row["gap"] = gap;

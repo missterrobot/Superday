@@ -294,7 +294,7 @@ RoundBrief TrackerStore::roundBrief(qint64 profile, qint64 app, qint64 target) c
                 if (text.contains(coachingCue))
                     prioritize(1, "From your notes", drill(category(text)), item, call);
             }
-            if (source != "Zoom")
+            if (!DebriefInput::interviewAudio(source))
                 continue;
             if (!isQuestion(text))
                 continue;

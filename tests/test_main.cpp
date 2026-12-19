@@ -89,6 +89,7 @@ private slots:
     void debriefSources();
     void debriefRetention();
     void transcriptStorage();
+    void transcriptDestinations();
     void transcriptWriter();
     void transcriptRevisions();
     void resumeNameHints();
@@ -4103,6 +4104,69 @@ void CoreTests::transcriptStorage()
     QCOMPARE(q.value(0).toInt(), 1);
 }
 
+void CoreTests::transcriptDestinations()
+{
+    QTemporaryDir folder;
+    ic::Database db(folder.filePath("calls.sqlite"));
+    ic::TrackerStore tracker(db);
+    ic::TranscriptStore store(db.sql(), tracker.vault);
+    auto start = [&](qint64 profile = 0, qint64 job = 0, qint64 app = 0, qint64 meeting = 0, int days = 90) {
+        return tracker.startTranscript(profile, job, app, meeting, 0, false, days);
+    };
+    auto stop = [&](const ic::TrackerStore::TranscriptSession &call) {
+        QVERIFY(store.append(call.session, ic::TranscriptStore::Computer, 0, 500, "Interview question?"));
+        QVERIFY(!store.append(call.session, ic::TranscriptStore::Microphone, 0, 500, "Unexpected mic"));
+        QVERIFY(store.finish(call.session, false, 500));
+        QVERIFY(db.finishSession(call.session));
+        tracker.finish(call.session);
+        QCOMPARE(store.read(call.profile, call.session)["audioSource"], "PC output");
+    };
+
+    QVERIFY_EXCEPTION_THROWN(start(), ic::TrackerError);
+    QVERIFY(tracker.vault.usePassphrase("Example recovery phrase"));
+    QVERIFY_EXCEPTION_THROWN(start(0, 0, 0, 0, 22), ic::TrackerError);
+    QVERIFY(db.profiles().isEmpty());
+    QVERIFY(db.jobs().isEmpty());
+    const auto first = start();
+    QVERIFY(first.profile && first.job && first.meeting && first.session);
+    QCOMPARE(db.job(first.job)["company"], "Unassigned calls");
+    stop(first);
+    const auto second = start(first.profile);
+    QCOMPARE(second.job, first.job);
+    QVERIFY(second.meeting != first.meeting);
+    stop(second);
+    QCOMPARE(tracker.applications(first.profile).size(), 1);
+    QCOMPARE(tracker.schedule(first.profile).size(), 2);
+
+    const auto job = db.insertJob({}, "Firm", "Role", {}, {}, {}, {}, {});
+    const auto call = start(first.profile, job);
+    stop(call);
+    const auto app = tracker.applications(first.profile).first().toMap()["id"].toLongLong();
+    QCOMPARE(tracker.application(first.profile, app)["job_id"], job);
+    const auto scheduled = tracker.saveMeeting(first.profile, app, {{"round", "Case"}, {"status", "Scheduled"},
+        {"when", QDateTime::currentSecsSinceEpoch() + 60}});
+    const auto meetings = tracker.meetings(first.profile, app);
+    const auto scheduledAt = meetings.first().toMap()["scheduled"].toLongLong();
+    QCOMPARE(tracker.scheduledNow(meetings, scheduledAt - 1), 0);
+    QCOMPARE(tracker.scheduledNow(meetings, scheduledAt), scheduled);
+    QCOMPARE(tracker.scheduledNow(meetings + meetings, scheduledAt), 0);
+    QCOMPARE(tracker.scheduledNow(meetings, scheduledAt + 24 * 3600), 0);
+    QVERIFY_EXCEPTION_THROWN(start(first.profile, job, app, scheduled, 22), ic::TrackerError);
+    QCOMPARE(tracker.meetings(first.profile, app).first().toMap()["status"], "Scheduled");
+    const auto linked = start(first.profile, job, app, scheduled);
+    QCOMPARE(linked.meeting, scheduled);
+    stop(linked);
+    const auto resumed = start(first.profile, job, app, scheduled);
+    stop(resumed);
+    QCOMPARE(tracker.meetings(first.profile, app).size(), 2);
+    QCOMPARE(tracker.meetings(first.profile, app).first().toMap()["sessions"].toList().size(), 2);
+    const auto other = db.createProfile("Other");
+    QVERIFY_EXCEPTION_THROWN(start(other, job, app, scheduled), ic::TrackerError);
+    QVERIFY(!store.read(other, linked.session).contains("lines"));
+    tracker.update(first.profile, app, "Interviewing", "Case", true);
+    QVERIFY_EXCEPTION_THROWN(start(first.profile, job, app), ic::TrackerError);
+}
+
 void CoreTests::transcriptWriter()
 {
     QTemporaryDir dir;
@@ -4138,7 +4202,7 @@ void CoreTests::transcriptWriter()
     QVERIFY(writer.finalText(0, 1600, "the team. Let's begin.", true));
     QTRY_COMPARE(store.read(profile, first)["lines"].toList().size(), 2);
     writer.end(150);
-    writer.begin(second, false, {});
+    writer.begin(second, false, {}, true);
     QVERIFY(!writer.audio(1, audio, 0, 50));
     QVERIFY(writer.audio(0, audio, 2400, 50));
     QVERIFY(writer.audio(0, audio, 3200, 100));
@@ -4148,6 +4212,7 @@ void CoreTests::transcriptWriter()
     QTRY_COMPARE(done.count(), 1);
     QCOMPARE(store.read(profile, first)["state"], "Interrupted");
     QCOMPARE(store.read(profile, second)["state"], "Saved");
+    QCOMPARE(store.read(profile, second)["audioSource"], "PC output");
     auto lines = store.read(profile, second)["lines"].toList();
     QCOMPARE(lines.size(), 2);
     QCOMPARE(lines.first().toMap()["text"], "First statement");

@@ -20,7 +20,7 @@ class TranscriptWriter final : public QThread
                               qint64 budgetBytes = 224LL * 1024 * 1024);
     ~TranscriptWriter() override;
     void live(bool active);
-    void begin(qint64 id, bool both, const QString &model);
+    void begin(qint64 id, bool both, const QString &model, bool computerOutput = false);
     bool audio(int source, const QByteArray &pcm, qint64 endSample, qint64 ms);
     bool finalText(qint64 startSample, qint64 endSample, const QString &text, bool endpoint);
     bool gap(int source, qint64 from, qint64 to, const QString &reason);

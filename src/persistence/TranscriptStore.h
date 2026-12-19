@@ -10,6 +10,8 @@ class InterviewVault;
 class TranscriptStore
 {
   public:
+    // Persisted source IDs also participate in the encrypted record's purpose.
+    enum Source { Zoom = 0, Microphone = 1, Computer = 2 };
     TranscriptStore(QSqlDatabase db, const InterviewVault &vault) : db_(db), vault_(vault) {}
     static bool migrate(QSqlDatabase db, QString &error);
     static bool expire(QSqlDatabase db, qint64 now);

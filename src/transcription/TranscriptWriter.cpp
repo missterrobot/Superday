@@ -37,6 +37,7 @@ struct CaptureQueue {
     std::atomic<qint64> dropped{-1};
     qint64 id;
     bool both;
+    bool computerOutput;
     QString model;
     bool push(Packet packet)
     {
@@ -73,7 +74,8 @@ struct Job {
     void save(TranscriptStore &db, int side, qint64 start, qint64 end, const QString &text, bool gap)
     {
         partial |= gap;
-        if (!db.append(queue->id, side, start, end, text, gap))
+        const int source = side == 0 && queue->computerOutput ? TranscriptStore::Computer : side;
+        if (!db.append(queue->id, source, start, end, text, gap))
             failed = true;
     }
     void receive(TranscriptStore &db, const Packet &p, qint64 &bytes, qint64 limit)
@@ -199,11 +201,12 @@ TranscriptWriter::TranscriptWriter(const QString &path, const InterviewVault &ke
 }
 TranscriptWriter::~TranscriptWriter() { shutdown(); }
 void TranscriptWriter::live(bool active) { interrupt_ = active; }
-void TranscriptWriter::begin(qint64 id, bool both, const QString &model)
+void TranscriptWriter::begin(qint64 id, bool both, const QString &model, bool computerOutput)
 {
     current_ = std::make_shared<CaptureQueue>();
     current_->id = id;
     current_->both = both;
+    current_->computerOutput = computerOutput;
     current_->model = model;
     {
         QMutexLocker lock(&mutex_);

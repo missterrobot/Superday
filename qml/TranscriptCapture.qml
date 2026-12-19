@@ -3,131 +3,222 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Superday
 
-ColumnLayout {
+GlassCard {
     id: root
+    required property bool saving
+    signal restoreDefault()
     readonly property var history: backend.history
-    readonly property bool linked: !!backend.tracker.view.current?.id && !backend.tracker.view.current?.archived && backend.tracker.linkSession
-    readonly property bool eligible: linked && backend.audioDevice==="Zoom only"
-    readonly property int mode: eligible ? choice.currentIndex : 0
-    readonly property bool ready: !mode || (permission.checked && (mode!==2 || mic.currentIndex>=0))
-    readonly property var durations: [90,30,7,1,0]
-    property bool previousLive: false
+    readonly property var result: history.lastResult
+    readonly property string source: backend.audioDevice
+    readonly property string provider: backend.transcriptionProvider
+    readonly property var tracker: backend.tracker
+    readonly property bool open: backend.sessionOpen
+    readonly property bool zoom: backend.audioDevice === "Zoom only"
+    readonly property bool hasRole: !!backend.jobId && !tracker.view.current?.archived
+                                    && (saving || !!tracker.view.current?.id)
+    readonly property bool linked: hasRole && tracker.linkSession
+    readonly property bool narrow: width < 680
+    readonly property int mode: !saving ? 0 : includeMic.checked ? 2 : 1
+    readonly property var durations: [90, 30, 7, 1, 0]
+    readonly property string problem: !saving ? ""
+        : !backend.transcriptionConfigured ? "Set up transcription under Audio source or turn off Save transcript."
+        : !backend.audioDevices.includes(backend.audioDevice) ? "Choose an available audio source."
+        : backend.examplePlayback !== "stopped" ? "Finish example playback before saving an interview."
+        : mode === 2 && !backend.whisperModel ? "Choose a local Whisper model to include your microphone."
+        : mode === 2 && mic.currentIndex < 0 ? "Choose a microphone or turn off Include my mic."
+        : ""
+    readonly property bool ready: !saving || (!problem && permission.checked)
+    readonly property var destinations: {
+        const items = []
+        if (hasRole) {
+            items.push({ id: 0, label: "New interview · " + backend.jobTitle })
+            for (const m of tracker.view.meetings || []) {
+                if (m.status !== "Scheduled" && m.id !== tracker.nextMeeting) continue
+                const stamp = new Date((m.scheduled || m.started || m.ended) * 1000)
+                items.push({ id: m.id, label: m.round + " · " + Qt.formatDateTime(stamp, "MMM d, h:mm AP") + " · " + backend.jobTitle })
+            }
+        }
+        if (!saving || !hasRole || backend.jobTitle !== "Unassigned calls")
+            items.push({ id: -1, label: saving ? "New interview · Unassigned calls" : "Unlinked notes" })
+        return items
+    }
+    property string startError: ""
     Layout.fillWidth: true
-    spacing: 10
 
     function start() {
-        if (!mode) backend.startSession(true)
-        else backend.startWithTranscript(mode,mic.currentText,durations[duration.currentIndex],permission.checked)
+        if (!ready || open) return
+        startError = ""
+        if (saving)
+            backend.startWithTranscript(mode, mic.currentText, durations[duration.currentIndex], permission.checked)
+        else
+            backend.startSession(true)
+        if (!backend.sessionOpen) startError = backend.status
     }
-    function reset() {
-        choice.currentIndex=0
-        permission.checked=false
+    function resetPermission() {
+        permission.checked = false
+        startError = ""
     }
-    onEligibleChanged: if (!eligible && !backend.sessionOpen) reset()
+    onSavingChanged: {
+        if (!saving) includeMic.checked = false
+        resetPermission()
+    }
+    onSourceChanged: if (!open) resetPermission()
+    onProviderChanged: if (!open) resetPermission()
+    onOpenChanged: {
+        if (!open) {
+            includeMic.checked = false
+            resetPermission()
+            restoreDefault()
+        }
+    }
     Connections {
         target: backend
-        function onSessionChanged() {
-            if (root.previousLive && !backend.sessionOpen) root.reset()
-            root.previousLive=backend.sessionOpen
-        }
-        function onDataChanged() { permission.checked=false }
-        function onSettingsChanged() { if(!backend.sessionOpen) permission.checked=false }
+        function onDataChanged() { if (!root.open) root.resetPermission() }
     }
 
     component Note: Label {
-        textFormat: Text.PlainText
-        font.pixelSize: 12
         Layout.fillWidth: true
+        textFormat: Text.PlainText
+        font.pixelSize: 13
         wrapMode: Text.Wrap
         color: Theme.muted
     }
-    ColumnLayout {
-        visible: !backend.sessionOpen
+    component Choice: CheckBox {
+        font.pixelSize: 13
+        contentItem: Text {
+            text: parent.text
+            leftPadding: parent.indicator.width + parent.spacing
+            verticalAlignment: Text.AlignVCenter
+            wrapMode: Text.Wrap
+            font: parent.font
+            color: Theme.text
+        }
+    }
+    TranscriptDialog { id: transcript }
+    RowLayout {
+        visible: !root.open && !!root.result.session
         Layout.fillWidth: true
-        spacing: 9
-        ColumnLayout {
+        Note {
+            readonly property bool complete: !!root.result.speech && root.result.state === "Saved"
+            text: !root.result.speech ? "No speech was saved for the last call. Check the audio source."
+                : (complete ? "Transcript saved" : "Partial transcript saved") + " · Interview #" + root.result.meeting
+            color: complete ? Theme.good : Theme.warn
+            font.weight: Font.DemiBold
+        }
+        ActionButton {
+            objectName: "openLastTranscript"
+            symbol: "notes"
+            text: root.result.speech ? "Open transcript" : "Review gaps"
+            onClicked: transcript.show(root.result.session)
+        }
+    }
+    ColumnLayout {
+        visible: !root.open
+        Layout.fillWidth: true
+        spacing: 8
+        GridLayout {
             Layout.fillWidth: true
-            SettingsPicker {
-                id: choice
-                objectName: "saveInterviewSpeech"
-                visible: root.eligible
-                enabled: root.eligible
-                model: ["Notes only","Zoom transcript","Zoom + my microphone"]
-                Accessible.name: "Save for this interview"
-                implicitHeight: 34
-                font.pixelSize: 13
-                onCurrentIndexChanged: {
-                    permission.checked=false
-                    if(currentIndex===2)root.history.refreshDevices()
+            columns: root.narrow ? 1 : 2
+            columnSpacing: 16
+            rowSpacing: 6
+            RowLayout {
+                Layout.fillWidth: true
+                Glyph { name: "folder"; ink: Theme.accent }
+                SettingsPicker {
+                    id: destination
+                    objectName: "interviewDestination"
+                    Accessible.name: "Interview destination"
+                    model: root.destinations.map(d => d.label)
+                    currentIndex: Math.max(0, root.destinations.findIndex(d => d.id === (root.linked ? root.tracker.nextMeeting : -1)))
+                    onActivated: index => {
+                        const id = root.destinations[index].id
+                        if (id < 0) root.tracker.linkSession = false
+                        else root.tracker.prepareSession(id)
+                        root.resetPermission()
+                    }
                 }
             }
-            SettingsPicker {
-                id: duration
-                visible: !!root.mode
-                model: ["90 days","30 days","7 days","1 day","Until deleted"]
-                Accessible.name: "Transcript retention"
-                implicitHeight: 34
-                font.pixelSize: 13
+            RowLayout {
+                visible: root.saving
+                Layout.fillWidth: root.narrow
+                Choice {
+                    id: includeMic
+                    objectName: "includeInterviewMic"
+                    text: "Include my mic"
+                    onCheckedChanged: {
+                        root.resetPermission()
+                        if (checked) root.history.refreshDevices()
+                    }
+                }
+                SettingsPicker {
+                    id: duration
+                    objectName: "transcriptRetention"
+                    Accessible.name: "Transcript retention"
+                    Layout.preferredWidth: 148
+                    Layout.fillWidth: root.narrow
+                    model: ["Keep 90 days", "Keep 30 days", "Keep 7 days", "Keep 1 day", "Until deleted"]
+                    onActivated: root.resetPermission()
+                }
             }
         }
-        Note {
-            visible: !root.eligible
-            text: !root.linked ? "Notes stay on this device unencrypted. Link an interview to save speech."
-                               : "Select Zoom only to save speech from the call."
-        }
-        Note {
-            visible: root.linked && !backend.tracker.view.unlocked
-            text: "Unlock storage or unlink the interview to start."
-        }
         RowLayout {
-            visible: root.mode===2
+            visible: root.mode === 2
             Layout.fillWidth: true
             SettingsPicker {
                 id: mic
                 objectName: "interviewMic"
-                Layout.fillWidth: true
-                implicitHeight: 34
-                font.pixelSize: 13
+                Accessible.name: "Transcript microphone"
                 model: root.history.microphones
-                displayText: currentIndex<0?"No microphone detected":currentText
-                onCurrentTextChanged: permission.checked=false
+                displayText: currentIndex < 0 ? "No microphone detected" : currentText
+                onCurrentTextChanged: root.resetPermission()
             }
             ActionButton { symbol: "refresh"; hint: "Refresh inputs"; onClicked: root.history.refreshDevices() }
         }
         Note {
-            visible: root.mode===2
-            text: "Zoom mute leaves this mic on. Use Mute mic here. Your side is transcribed locally after Stop."
+            visible: root.mode === 2
+            text: "Mute your microphone in Superday separately from Zoom. Keep Superday open after Stop while it transcribes your side locally."
             color: Theme.warn
         }
         Note {
-            visible: !!root.mode
-            text: "Speech · " + (backend.transcriptionProvider === "openai" ? "OpenAI API" : "Local Whisper")
-                + "    Answers · " + backend.preference("ai.refinement","off")
-                + "\nEncrypted text stays on this device. Audio stays in memory during processing. Sharing a debrief requires approval."
+            text: !root.saving ? "Transcript off for this session. " + (root.linked && root.tracker.view.current?.id
+                        ? "Only your written notes will be saved." : "Unlinked notes are stored without encryption.")
+                : root.problem || ((root.zoom ? "Zoom only." : "PC output includes other apps.")
+                    + (root.mode === 2 ? "" : " Mic excluded.")
+                    + " Encrypted text stays on this device. No audio file is kept."
+                    + (root.provider === "openai" ? " Call audio goes to the OpenAI API." : ""))
+            color: !root.saving || root.problem || !root.zoom ? Theme.warn : Theme.muted
         }
-        CheckBox {
+        Choice {
             id: permission
             objectName: "savePermission"
-            visible: !!root.mode
+            visible: root.saving && !root.problem
             Layout.fillWidth: true
-            contentItem: Text {
-                text: permission.text
-                leftPadding: permission.indicator.width + permission.spacing
-                verticalAlignment: Text.AlignVCenter
-                wrapMode: Text.Wrap
-                font: permission.font
-                color: Theme.text
-            }
-            text: root.mode===2 ? "I have permission to save both sides of this interview." : "I have permission to save Zoom speech from this interview."
-            font.pixelSize: 13
+            text: "I have permission to save " + (root.zoom ? "the Zoom transcript" : "a transcript of this audio output")
+                  + (root.mode === 2 ? " and my microphone" : "") + " for this call."
         }
+        Note { visible: !!text; text: root.startError; color: Theme.danger }
     }
-    ColumnLayout {
-        visible: root.history.active
+    RowLayout {
+        visible: root.open
         Layout.fillWidth: true
-        Note { text: root.history.status; color: Theme.accent; font.pixelSize: 13 }
-        AppButton { visible: root.history.both; enabled: !root.history.paused; text: root.history.muted ? "Unmute mic" : "Mute mic"; onClicked: root.history.toggleMute() }
-        AppButton { enabled: !backend.paused; text: root.history.paused ? "Resume saving" : "Pause saving"; onClicked: root.history.toggleSaving() }
+        StateBadge {
+            text: root.history.active ? root.history.status : "Transcript off"
+            tone: root.history.active && !root.history.paused && !root.history.warning
+                  && !text.startsWith("Waiting") && backend.sessionState !== "error" ? Theme.good : Theme.warn
+        }
+        Item { Layout.fillWidth: true }
+        AppButton {
+            visible: root.history.both
+            enabled: !root.history.paused
+            text: root.history.muted ? "Unmute mic" : "Mute mic"
+            onClicked: root.history.toggleMute()
+        }
+        AppButton {
+            visible: root.history.active
+            enabled: !backend.paused
+            text: root.history.paused ? "Resume saving" : "Pause saving"
+            onClicked: root.history.toggleSaving()
+        }
     }
     Note { visible: !root.history.active && root.history.finishing; text: root.history.status; color: Theme.accent }
     Note { visible: !!text; text: root.history.warning; color: Theme.warn }

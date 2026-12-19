@@ -36,6 +36,19 @@ void OpportunityTracker::initialize()
     store_.vault.open(false);
     connect(b, &Backend::dataChanged, this, &OpportunityTracker::refresh);
     connect(b, &Backend::callHistoryChanged, this, &OpportunityTracker::refresh);
+    // Suggest once on entry. Never change the destination under the user's
+    // cursor or override a call opened directly from the calendar.
+    connect(b, &Backend::pageChanged, this, [this] {
+        if (b->sessionOpen())
+            return;
+        if (b->page() != "live") {
+            nextMeeting_ = 0;
+            linkSession_ = true;
+        } else if (!nextMeeting_ && canLink()) {
+            nextMeeting_ = TrackerStore::scheduledNow(view_["meetings"].toList(), QDateTime::currentSecsSinceEpoch());
+        }
+        emit changed();
+    });
     connect(&clock_, &QTimer::timeout, this, &OpportunityTracker::checkReminders);
     clock_.start(15000);
     refresh();
@@ -545,15 +558,29 @@ bool OpportunityTracker::saveDraft(qint64 id, const QString &subject, const QStr
     });
 }
 
-bool OpportunityTracker::prepareStart(bool development)
+bool OpportunityTracker::prepareStart(bool development, bool retain)
 {
     b->calendar()->beforeLive();
     b->debrief()->close();
     linkedSession_ = 0;
     cancelSuggestions();
-    if (development || !canLink())
+    if (development || (!retain && !canLink()))
         return true;
     return run([&] { requirePrivate(); }, false);
+}
+
+TrackerStore::TranscriptSession OpportunityTracker::startTranscript(bool both, int days)
+{
+    TrackerStore::TranscriptSession result;
+    run([&] {
+        const bool useRole = linkSession_ && !view_["current"].toMap()["archived"].toBool();
+        result = store_.startTranscript(b->profileId_, useRole ? b->jobId_ : 0, canLink() ? app_ : 0,
+                                        canLink() ? nextMeeting_ : 0, useRole ? b->preparationId_ : 0, both, days);
+        linkedSession_ = result.session;
+        nextMeeting_ = 0;
+        emit changed();
+    }, false);
+    return result;
 }
 
 bool OpportunityTracker::begin(qint64 session, bool development)

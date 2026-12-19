@@ -1,4 +1,5 @@
 #include "persistence/TrackerStore.h"
+#include "persistence/TranscriptStore.h"
 #include "calendar/EventLinks.h"
 #include "calendar/ThankYou.h"
 #include "conversation/TalkTrackTemplates.h"
@@ -229,6 +230,22 @@ QVariantMap TrackerStore::privateData(qint64 id) const
     require(doc.isObject(),
             "Cannot open private details. Unlock interview storage or restore the correct recovery passphrase.");
     return doc.toVariant().toMap();
+}
+
+qint64 TrackerStore::scheduledNow(const QVariantList &meetings, qint64 now)
+{
+    qint64 match = 0;
+    for (const auto &entry : meetings) {
+        const auto meeting = entry.toMap();
+        const auto start = meeting["scheduled"].toLongLong();
+        if (meeting["status"] != "Scheduled" || meeting["calendar"].toMap()["cancelled"].toBool()
+            || !start || now < start || now >= start + meeting["minutes"].toLongLong() * 60)
+            continue;
+        if (match)
+            return 0; // Overlapping calls require an explicit choice.
+        match = meeting["id"].toLongLong();
+    }
+    return match;
 }
 
 QVariantList TrackerStore::meetings(qint64 profile, qint64 app) const
@@ -550,26 +567,67 @@ void TrackerStore::setMeetingState(qint64 profile, qint64 app, qint64 id, const 
 
 void TrackerStore::attach(qint64 profile, qint64 app, qint64 id, qint64 session)
 {
+    transaction([&] { attachSession(profile, app, id, session); });
+}
+
+TrackerStore::TranscriptSession TrackerStore::startTranscript(qint64 profile, qint64 job, qint64 app,
+                                                               qint64 meeting, qint64 preparation, bool both, int days)
+{
+    require(vault.unlocked(), "Unlock interview storage to save a transcript.");
+    require(!meeting || app, "Choose an interview in the current opportunity.");
+    TranscriptSession result;
+    // Commit the destination, session and transcript together. A failed start
+    // must not leave an empty interview or reopen a completed call.
+    transaction([&] {
+        if (!profile) {
+            require(!app && !preparation, "Choose the candidate for this interview.");
+            QString name = "My interviews";
+            for (int n = 2; query("SELECT id FROM candidate_profiles WHERE name=? COLLATE NOCASE", {name}).next(); ++n)
+                name = QString("My interviews %1").arg(n);
+            profile = db_.createProfile(name);
+            require(profile, "Could not create a local interview profile.");
+        }
+        if (!app) {
+            const QVariantMap destination = job ? QVariantMap{{"jobId", job}}
+                                                : QVariantMap{{"company", "Unassigned calls"}};
+            app = calendarApplication(profile, destination, "Interview");
+            job = application(profile, app)["job_id"].toLongLong();
+        }
+        const auto target = application(profile, app);
+        require(!target["archived"].toBool() && target["job_id"].toLongLong() == job,
+                "Choose an active opportunity for this interview.");
+        auto session = db_.startSession(preparation, true, false, profile, job);
+        require(session, "Could not start an interview session.");
+        meeting = attachSession(profile, app, meeting, session);
+        TranscriptStore history(db_.sql(), vault);
+        require(history.begin(session, both, days, QDateTime::currentSecsSinceEpoch()),
+                "Could not start transcript storage. Check storage and try again.");
+        result = {profile, job, session, meeting};
+    });
+    return result;
+}
+
+qint64 TrackerStore::attachSession(qint64 profile, qint64 app, qint64 id, qint64 session)
+{
     const auto a = application(profile, app);
     const auto now = QDateTime::currentSecsSinceEpoch();
-    transaction([&] {
-        one("SELECT id FROM conversation_sessions WHERE id=? AND kind='live' AND stopped_at IS NULL "
-            "AND (owner_profile IS NULL OR owner_profile=?) AND (owner_job IS NULL OR owner_job=?)",
-            {session, profile, a["job_id"]});
-        if (!id) {
-            id = query("INSERT INTO interviews(app_id,round,status,started,zone) VALUES(?,?,'Live',?,?)",
-                       {app, a["round"], now, QString::fromUtf8(QTimeZone::systemTimeZoneId())})
-                     .lastInsertId()
-                     .toLongLong();
-        } else {
-            auto old = one("SELECT status FROM interviews WHERE id=? AND app_id=?", {id, app});
-            require(old["status"] == "Scheduled" || old["status"] == "Completed" || old["status"] == "Live",
-                    "Cannot resume this meeting.");
-            privateData(id);
-            query("UPDATE interviews SET status='Live',started=coalesce(started,?),ended=NULL WHERE id=?", {now, id});
-        }
-        query("INSERT INTO interview_sessions(session_id,interview_id) VALUES(?,?)", {session, id});
-    });
+    one("SELECT id FROM conversation_sessions WHERE id=? AND kind='live' AND stopped_at IS NULL "
+        "AND (owner_profile IS NULL OR owner_profile=?) AND (owner_job IS NULL OR owner_job=?)",
+        {session, profile, a["job_id"]});
+    if (!id) {
+        id = query("INSERT INTO interviews(app_id,round,status,started,zone) VALUES(?,?,'Live',?,?)",
+                   {app, a["round"], now, QString::fromUtf8(QTimeZone::systemTimeZoneId())})
+                 .lastInsertId()
+                 .toLongLong();
+    } else {
+        auto old = one("SELECT status FROM interviews WHERE id=? AND app_id=?", {id, app});
+        require(old["status"] == "Scheduled" || old["status"] == "Completed" || old["status"] == "Live",
+                "Cannot resume this meeting.");
+        privateData(id);
+        query("UPDATE interviews SET status='Live',started=coalesce(started,?),ended=NULL WHERE id=?", {now, id});
+    }
+    query("INSERT INTO interview_sessions(session_id,interview_id) VALUES(?,?)", {session, id});
+    return id;
 }
 
 void TrackerStore::finish(qint64 session)

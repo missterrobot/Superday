@@ -70,7 +70,7 @@ DebriefInput TrackerStore::evidence(qint64 profile, qint64 app, qint64 meeting) 
         const auto expiry = record["expires"].toLongLong();
         if (expiry && (!input.expires || expiry < input.expires))
             input.expires = expiry;
-        bool zoom = false, mic = false;
+        bool call = false, mic = false;
         covered &= record["state"] == "Saved" && record["both"].toBool();
         const auto lines = record["lines"].toList();
         for (const auto &item : lines)
@@ -82,9 +82,9 @@ DebriefInput TrackerStore::evidence(qint64 profile, qint64 app, qint64 meeting) 
                 continue;
             }
             const auto source = l["source"].toString();
-            if (source == "Zoom" && !l["speaker"].toString().trimmed().isEmpty())
+            if (DebriefInput::interviewAudio(source) && !l["speaker"].toString().trimmed().isEmpty())
                 input.speakers.insert(l["id"].toLongLong(), l["speaker"].toString().simplified());
-            zoom |= source == "Zoom";
+            call |= DebriefInput::interviewAudio(source);
             mic |= source == "You";
             auto sec = l["start"].toLongLong() / 1000;
             const auto label =
@@ -96,7 +96,7 @@ DebriefInput TrackerStore::evidence(qint64 profile, qint64 app, qint64 meeting) 
                        {"revision", l["revision"]}},
                       l["text"].toString());
         }
-        covered &= zoom && mic;
+        covered &= call && mic;
         auto note = s["body"].toString();
         const QString marker = "superday:v1:encrypted:", html = "<!--superday-note-v1-->";
         if (note.startsWith(marker))

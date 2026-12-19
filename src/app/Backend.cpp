@@ -2535,23 +2535,39 @@ void Backend::startSessionImpl(bool acknowledge, bool development, int mode, con
     if (!history_->validate(mode, mic, confirmed))
         return;
     const bool retain = mode > 0 && !development;
-    if (!tracker_.prepareStart(development))
+    if (!tracker_.prepareStart(development, retain))
         return;
-    // The shared bank supplies answers independently of the candidate's preparation.
-    sessionId_ = db_->startSession(preparationId_, retain, development, profileId_, jobId_);
-    if (!sessionId_) {
-        setStatus(QStringLiteral("Could not create a live session."));
-        return;
-    }
-    if (!tracker_.begin(sessionId_, development)) {
-        db_->finishSession(sessionId_);
-        sessionId_ = 0;
-        return;
+    if (retain) {
+        const auto saved = tracker_.startTranscript(mode == 2, days);
+        if (!saved.session)
+            return;
+        // Fill missing workspace selections on first use. Filing an unassigned
+        // call must not replace the user's existing preparation or Talk Track.
+        if (!profileId_)
+            setProfileId(saved.profile);
+        if (!jobId_)
+            setJobId(saved.job);
+        sessionId_ = saved.session;
+        callProfile_ = saved.profile;
+        callJob_ = saved.job;
+    } else {
+        sessionId_ = db_->startSession(preparationId_, false, development, profileId_, jobId_);
+        if (!sessionId_) {
+            setStatus(QStringLiteral("Could not create a live session."));
+            return;
+        }
+        if (!tracker_.begin(sessionId_, development)) {
+            db_->finishSession(sessionId_);
+            sessionId_ = 0;
+            return;
+        }
+        callProfile_ = profileId_;
+        callJob_ = jobId_;
     }
     history_->prioritizeLive(true);
     syncMeter();
-    callProfile_ = profileId_;
-    callJob_ = jobId_;
+    speechDetected_ = false;
+    waitingForZoom_ = false;
     liveMaterials_ = interviewMaterials();
     callText_.clear();
     noteSaveStatus_.clear();
@@ -2594,7 +2610,7 @@ void Backend::startSessionImpl(bool acknowledge, bool development, int mode, con
         startRemoteTranscription();
     } else if (!prepareWhisperModel())
         whisperBlock = whisperStatus_;
-    history_->begin(sessionId_, retain ? mode : 0, mic, days);
+    history_->begin(sessionId_, retain ? mode : 0, mic);
     audio_->start(audioDevice_);
     if (sessionState_ == QStringLiteral("error")) {
         emit sessionChanged();
@@ -2646,6 +2662,8 @@ void Backend::stopSession()
     refining_ = false;
     transcribing_ = false;
     sessionState_ = QStringLiteral("stopped");
+    speechDetected_ = false;
+    waitingForZoom_ = false;
     updateAudioLevel(0);
     speechBuffer_.clear();
     if (meetingSaved)

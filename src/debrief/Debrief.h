@@ -15,6 +15,7 @@ struct DebriefInput
     qint64 expires = 0;
     QString revision;
     void add(QVariantMap source, const QString &text);
+    static bool interviewAudio(const QVariant &source) { return source == "Zoom" || source == "PC output"; }
     void finalize(bool allSessionsCovered);
     QString preview() const;
     QList<QList<int>> sections() const;

@@ -20,7 +20,6 @@ Flickable {
     }
     onMeterVisibleChanged: if (!meterVisible) backend.setMeterVisible(false)
     Component.onDestruction: if (meterVisible) backend.setMeterVisible(false)
-    readonly property bool hasJob: !!backend.tracker.view.current?.id && !backend.tracker.view.current?.archived
     readonly property bool cloud: backend.transcriptionProvider === "openai"
     readonly property bool configured: backend.transcriptionConfigured
     readonly property string answer: backend.liveAnswer || backend.refinedAnswer || backend.preparedAnswer
@@ -75,9 +74,44 @@ Flickable {
                 text: backend.paused ? "Resume" : "Pause"
                 onClicked: backend.togglePause()
             }
+            Switch {
+                id: saveSpeech
+                objectName: "saveInterviewSpeech"
+                visible: !page.open
+                checked: true
+                text: "Save transcript"
+                Accessible.name: text
+                implicitHeight: Theme.controlHeight
+                implicitWidth: label.implicitWidth + 8
+                indicator: Rectangle {
+                    width: 42
+                    height: 24
+                    radius: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: saveSpeech.checked ? Theme.good : Theme.panelAlt
+                    border.color: saveSpeech.visualFocus ? Theme.text : saveSpeech.checked ? Theme.good : Theme.warn
+                    Rectangle {
+                        width: 18
+                        height: 18
+                        radius: 9
+                        y: 3
+                        x: saveSpeech.checked ? 21 : 3
+                        color: saveSpeech.checked ? Theme.ink : Theme.warn
+                    }
+                }
+                contentItem: Label {
+                    id: label
+                    leftPadding: 52
+                    text: saveSpeech.text
+                    verticalAlignment: Text.AlignVCenter
+                    font.pixelSize: 15
+                    font.weight: Font.DemiBold
+                    color: saveSpeech.checked ? Theme.good : Theme.warn
+                }
+            }
             ActionButton {
                 objectName: "sessionAction"
-                text: page.open ? "Stop session" : "Start session"
+                text: page.open ? "Stop session" : saveSpeech.checked ? "Start & save" : "Start without saving"
                 symbol: page.open ? "stop" : "play"
                 prominent: !page.open
                 textColor: Theme.danger
@@ -85,13 +119,19 @@ Flickable {
                 onClicked: page.open ? backend.stopSession() : recording.start()
             }
         }
+        TranscriptCapture {
+            id: recording
+            saving: saveSpeech.checked
+            onRestoreDefault: saveSpeech.checked = true
+        }
         GridLayout {
             Layout.fillWidth: true
-            columns: 2
+            columns: body.width < 650 ? 1 : 2
             columnSpacing: 16
             rowSpacing: 14
             ColumnLayout {
                 Layout.minimumWidth: 330
+                Layout.fillWidth: body.width < 650
                 Layout.preferredWidth: Math.max(330, Math.round((body.width - 16) * 0.38))
                 Layout.alignment: Qt.AlignTop
                 spacing: 14
@@ -177,40 +217,6 @@ Flickable {
                         text: !backend.exampleRecording ? "Get example audio" : page.playing ? "Pause example" : "Play example"
                         onClicked: backend.exampleRecording ? backend.toggleExampleWav() : page.openSettings(4)
                     }
-                }
-                GlassCard {
-                    Layout.fillWidth: true
-                    visible: !page.open || backend.history.active || backend.history.finishing || !!backend.history.warning
-                    RowLayout {
-                        Layout.fillWidth: true
-                        PanelTitle { text: "Interview history"; symbol: "shield"; tone: Theme.live }
-                        StateBadge { visible: !page.open && !recording.eligible; text: "Notes only" }
-                        ActionButton {
-                            visible: !!backend.tracker.nextMeeting && !page.open
-                            symbol: "plus"
-                            hint: "Use a new interview"
-                            font.pixelSize: 12
-                            implicitHeight: 30
-                            onClicked: backend.tracker.prepareSession(0)
-                        }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        visible: page.hasJob && !page.open
-                        CheckBox {
-                            id: linkBox
-                            Accessible.name: linkCaption.text
-                            checked: backend.tracker.linkSession
-                            onToggled: backend.tracker.linkSession = checked
-                        }
-                        Copy {
-                            id: linkCaption
-                            text: "Link to " + backend.jobTitle + (backend.tracker.nextMeeting ? " · Interview #" + backend.tracker.nextMeeting : " · New interview")
-                            color: Theme.text
-                            TapHandler { onTapped: backend.tracker.linkSession = !backend.tracker.linkSession }
-                        }
-                    }
-                    TranscriptCapture { id: recording }
                 }
             }
             ColumnLayout {

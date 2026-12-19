@@ -66,7 +66,8 @@ Dialog {
         RowLayout {
             Layout.fillWidth: true
             TextLine {
-                text: (panel.record.both?"Zoom + you":"Zoom only")+"   ·   "+(panel.record.state || "")
+                text: (panel.record.audioSource || "Call audio") + (panel.record.both ? " + you" : " only")
+                      + "   ·   " + (panel.record.state || "")
                 color: panel.record.state==="Saved"?Theme.good:Theme.warn
                 font.weight: Font.DemiBold
             }

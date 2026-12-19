@@ -57,6 +57,7 @@ class TrackerStore
     void update(qint64 profile, qint64 id, const QString &stage, const QString &round, bool archived);
 
     QVariantList meetings(qint64 profile, qint64 app) const;
+    static qint64 scheduledNow(const QVariantList &meetings, qint64 now);
     QVariantList tasks(qint64 profile) const;
     qint64 saveMeeting(qint64 profile, qint64 app, const QVariantMap &meeting);
     void deleteMeeting(qint64 profile, qint64 app, qint64 meeting);
@@ -66,6 +67,11 @@ class TrackerStore
     void finishMail(qint64 profile, qint64 id, const QString &attempt, const QString &gmailId);
     void resolveMail(qint64 profile, qint64 app, qint64 id, bool wasSent);
     void attach(qint64 profile, qint64 app, qint64 meeting, qint64 session);
+    struct TranscriptSession {
+        qint64 profile = 0, job = 0, session = 0, meeting = 0;
+    };
+    TranscriptSession startTranscript(qint64 profile, qint64 job, qint64 app, qint64 meeting,
+                                      qint64 preparation, bool both, int days);
     void finish(qint64 session);
     void setMeetingState(qint64 profile, qint64 app, qint64 meeting, const QString &state, qint64 ended = 0);
     QVariantList unassigned(qint64 profile, qint64 job) const;
@@ -80,6 +86,7 @@ class TrackerStore
     static bool matches(const QuestionRecord &q, const QString &text);
 
   private:
+    qint64 attachSession(qint64 profile, qint64 app, qint64 meeting, qint64 session);
     qint64 insertOpportunityQuestion(qint64 prep, const QString &text, QVector<QuestionRecord> &existing,
                                      bool reuseTrack);
     qint64 trackJob(qint64 profile, qint64 job);

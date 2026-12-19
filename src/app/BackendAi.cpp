@@ -826,6 +826,11 @@ bool Backend::prepareWhisperModel()
         } else if (!result.loaded) {
             liveWhisper_.reset();
             speechEndpointTimer_.stop();
+            if (history_->active() && transcriptionProvider() == "whisper") {
+                sessionState_ = "error";
+                history_->transcriptionFailed();
+                emit sessionChanged();
+            }
             if (development_.playing()) development_.stop();
             setStatus(whisperStatus_);
         } else if (status_.startsWith("Loading ") || (sessionOpen() && !paused_ && !waitingForZoom_

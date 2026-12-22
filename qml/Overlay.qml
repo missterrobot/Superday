@@ -40,17 +40,18 @@ Window {
     property bool manualDrag: false
     property var screens: []
     property int revealedCharacters: 0
+    property string lastStreamText: ""
 
     readonly property bool tight: compact || height < 330
     readonly property int frameRadius: backend.overlayFrameRadius
     readonly property real defaultOpacity: 0.65
     readonly property real unblurredMinimumOpacity: 0.74
-    readonly property string currentAnswer: backend.liveAnswer || backend.refinedAnswer || backend.preparedAnswer
+    readonly property string currentAnswer: backend.decisionPreview || backend.liveAnswer || backend.refinedAnswer || backend.preparedAnswer
     readonly property bool showingPreviousDuringRecovery: backend.recoveredQuestionIndex >= 0
         && !currentAnswer.length && backend.previousDisplayed.length > 0
     readonly property string answer: currentAnswer || (showingPreviousDuringRecovery ? backend.previousDisplayed : "")
     readonly property string answerKey: backend.displayAnswerKey
-    readonly property string question: backend.liveQuestion || backend.predictedQuestion
+    readonly property string question: backend.decisionPreview ? backend.transcript : backend.liveQuestion || backend.predictedQuestion
     readonly property string captureStatus: backend.paused ? "Paused"
         : backend.waitingForZoom ? "Waiting for Zoom"
         : backend.sessionState === "error" ? "Audio error"
@@ -60,7 +61,7 @@ Window {
             ? (backend.audioDevice === "Zoom only" ? "Zoom only" : "Listening") : "Practice"
     readonly property bool captureActive: captureStatus === "Listening" || captureStatus === "Zoom only" || captureStatus === "Transcribing"
     // ChatGPT can decide and answer in one call. Other providers may stream a reply.
-    readonly property bool waitingForAnswer: backend.checkingQuestion
+    readonly property bool waitingForAnswer: (backend.checkingQuestion && !backend.decisionPreview)
         || (backend.refining && !currentAnswer.length)
     readonly property string shownAnswer: {
         if (!reveal.running)
@@ -73,12 +74,13 @@ Window {
     }
     readonly property string answerStatus: backend.recoveryStatus
         || (showingPreviousDuringRecovery && backend.liveAnswerError ? backend.liveAnswerError : "")
-        || (backend.checkingQuestion ? "Checking question" : "")
+        || (backend.decisionPreview ? "Writing answer" : backend.checkingQuestion ? "Checking question" : "")
         || (backend.refining
         ? (backend.preparedAnswer.length ? "Refining answer" : answer.length ? "Writing answer" : "Thinking")
         : answer.length ? (backend.collecting ? "Last answer" : "Answer ready")
         : backend.liveQuestion.length ? "Answer unavailable" : "Waiting for a question")
     readonly property string answerSourceLabel: !answer.length ? ""
+        : backend.decisionPreview ? "AI"
         : showingPreviousDuringRecovery || backend.checkingQuestion ? "Previous answer"
         : backend.answerSource === "generated" ? "AI"
         : backend.answerSource === "edited" ? "Adapted"
@@ -126,8 +128,12 @@ Window {
         if (!ready)
             return
         reveal.stop()
+        const finishingStream = lastStreamText.length && answer.startsWith(lastStreamText)
+        if (backend.decisionPreview && !lastStreamText.length)
+            answerPane.contentY = 0
+        lastStreamText = backend.decisionPreview
         // Already-streaming text and previous answers should never queue behind a reveal.
-        if (!animations || !visible || barOnly || settingsOpen || answer.length <= 10
+        if (finishingStream || !animations || !visible || barOnly || settingsOpen || answer.length <= 10
                 || showingPreviousDuringRecovery || backend.checkingQuestion
                 || (backend.refining && backend.liveAnswer.length))
             return
@@ -336,6 +342,7 @@ Window {
     }
 
     GlassEdge {
+        id: questionFrame
         anchors.fill: parent
         radius: overlay.frameRadius
         objectName: "questionFrame"
@@ -663,6 +670,7 @@ Window {
 
                 GlassEdge {
                     id: answerCard
+                    glowSource: questionFrame.glowSource
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     radius: 9
@@ -710,7 +718,7 @@ Window {
                         Label {
                             Layout.fillWidth: true
                             visible: text.length > 0
-                            text: overlay.showingPreviousDuringRecovery ? "" : backend.verificationWarning
+                            text: overlay.showingPreviousDuringRecovery || backend.decisionPreview ? "" : backend.verificationWarning
                             textFormat: Text.PlainText
                             wrapMode: Text.WordWrap
                             color: Theme.warn

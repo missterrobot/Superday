@@ -95,6 +95,7 @@ set(PLATFORM_SOURCES
 if(WIN32)
     list(APPEND PLATFORM_SOURCES
         platform/windows/FilePicker.cpp
+        platform/windows/WindowGraphics.cpp
         platform/windows/WasapiAudioCapture.cpp)
 elseif(UNIX AND NOT APPLE)
     list(APPEND PLATFORM_SOURCES platform/linux/FilePicker.cpp platform/linux/PulseAudioCapture.cpp)
@@ -115,6 +116,13 @@ qt_add_executable(superday
     audio/WhisperEngine.cpp
     ${PLATFORM_SOURCES}
 )
+
+option(SUPERDAY_INTERNAL_TESTING "Skip per-call transcript confirmation in internal test builds" OFF)
+if(SUPERDAY_INTERNAL_TESTING)
+    set_property(SOURCE app/SpeechHistory.cpp APPEND PROPERTY COMPILE_DEFINITIONS SUPERDAY_INTERNAL_TESTING=1)
+    # Keep the test binary separate from the input to the release packager.
+    set_target_properties(superday PROPERTIES OUTPUT_NAME superday-internal)
+endif()
 
 if(IC_HAVE_WHISPER)
     target_compile_definitions(superday PRIVATE IC_HAVE_WHISPER=1)
@@ -188,6 +196,7 @@ qt_add_resources(superday_core "signin" PREFIX "/" BASE "../assets" FILES
     ../assets/chatgpt-result.html)
 qt_add_resources(superday "identity" PREFIX "/" BASE "../assets" FILES
     ../assets/button-glass.png
+    ../assets/edge-glow.svg
     ../assets/brands/ollama.svg
     ../assets/brands/chatgpt.svg
     ../assets/brands/google.svg)

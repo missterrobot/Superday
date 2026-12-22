@@ -2,6 +2,12 @@
 
 The native CPU build has been compiled and tested with MinGW x64 on Windows. MSVC, Windows CUDA, physical capture and clean-machine distribution still need separate verification.
 
+## Window rendering
+
+Superday uses Qt Quick for the UI. On Windows with Direct3D 11, if the laptop panel and external monitor use different adapters, the main window selects the adapter driving the external monitor at startup. This can keep the discrete GPU in use while the app is open. Restart Superday after connecting or disconnecting a monitor to repeat selection. Single-adapter, ambiguous, remote and software setups keep Qt's default. The selection is independent of Whisper acceleration.
+
+To check this on a hybrid laptop, launch with `QSG_INFO=1` and `QT_FORCE_STDERR_LOGGING=1` set in the test process and inspect Qt's adapter log. Compare Overview on each display at its native scale. Sweep across the app header and native title bar, then drag the window within and between screens. Repeat after opening Live session and Settings. An explicit `QT_D3D_ADAPTER_INDEX` takes precedence for comparison.
+
 ## CPU transcription
 
 Use an optimized build when timing speech. The `windows-cpu` preset uses Ninja and Release with CUDA disabled. It needs an x64 C++20 toolchain, Qt, OpenSSL and zlib from the same kit. The tested MSYS2 UCRT64 kit uses GCC 16.2, Qt 6.12.1, OpenSSL 4.1.1 and zlib. Put the kit's bin directory first on PATH and point CMAKE_PREFIX_PATH at its root. Place whisper.cpp v1.9.6 at `.deps/src/whisper.cpp` before configuring.
@@ -12,13 +18,15 @@ cmake --build --preset windows-cpu --parallel 4
 ctest --preset windows-cpu
 ```
 
+For internal rehearsals, configure a separate build directory with `cmake --preset windows-cpu -B builds/windows-internal -DSUPERDAY_INTERNAL_TESTING=ON` and build it with `cmake --build builds/windows-internal --target superday`. This produces `superday-internal.exe`, which skips the per-call transcript confirmation. The **Save transcript** switch still defaults to on. Leave this option off for distribution.
+
 Confirm the configure output reports whisper.cpp and the CPU backend. With MinGW, deploy Qt and the matching compiler runtimes before launching outside the development shell.
 
 Windows PDF preview uses the system PDF renderer through a small local helper. CMake builds `superday-pdf.exe` with the Windows .NET Framework 4 compiler and WinRT metadata. Keep it beside `superday.exe` when copying a build. The installer includes it in every installation. The `windowsPdfPreview` test checks two generated pages and their colors. Preview falls back to extracted text on rendering failure or for PDFs over 32 pages.
 
-In **Settings → Transcription**, choose **base.en** for a single, faster CPU model. With **small.en** selected and **base.en** installed through Superday, the status shows `base.en live previews` after loading. Only previews use shorter context. The selected model handles full windows, final captions and question recovery. A second model uses extra memory. No model is downloaded automatically.
+In **Settings → Transcription**, choose **base.en** for a single, faster CPU model. With **small.en** selected and **base.en** installed through Superday, the status shows `base.en live previews` after loading. CPU previews and early pause checks shorten unused encoder padding. The selected model handles pause checks, full windows, final captions and question recovery. A second model uses extra memory. No model is downloaded automatically.
 
-To check the pipeline, replay **Example Questions.wav** from the question bank. Time the first visible caption separately from the final correction. Check the transition from debt capacity to the valuation multiples question, including the word EBITDA. Repeat with the selected model alone. A two-second pause closes a turn. Test a physical loopback source separately because WAV replay bypasses device capture.
+To check the pipeline, replay **Example Questions.wav** from the question bank. Time the first visible caption separately from the final correction. Check the transition from debt capacity to the valuation multiples question, including the word EBITDA. Repeat with the selected model alone. The narrated example uses its own 800 ms pause rule. Test a physical loopback source separately because WAV replay bypasses device capture. Try a complete saved question, pause halfway through a second question, then correct a number in a third. Check for a single answer to each complete request. See [pause thresholds and checks](docs/ZOOM_QA.md#what-the-checks-mean).
 
 ## One installer with optional hardware acceleration
 

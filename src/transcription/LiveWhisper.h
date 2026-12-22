@@ -14,6 +14,7 @@ class LiveWhisper {
 public:
     static constexpr int rate = 16000;
     static constexpr int endpointMs = 2000;
+    static constexpr int pauseProbeMs = 220;
     struct Window {
         QVector<float> samples;
         qint64 firstSample;
@@ -22,6 +23,7 @@ public:
         bool endpoint;
         bool example;
         bool pause;
+        qint64 probeVoiceEnd = -1;
     };
 
     // PCM16 mono. endSample is the exclusive stream position, including silence.
@@ -31,7 +33,11 @@ public:
     void reset();
     bool active() const { return !samples_.isEmpty(); }
     bool hasFinal() const { return !finals_.isEmpty(); }
-    std::optional<Window> take();
+    std::optional<Window> take(int deviceIdleMs = -1);
+    int quietMs() const { return quiet_ * 1000 / rate; }
+    bool stillPaused(qint64 voiceEnd) const;
+    bool queuedProbe(qint64 voiceEnd) const;
+    bool commitPause(qint64 voiceEnd);
     void previewFinished(qint64 elapsedMs);
     bool acceptPreview(const QString &text);
 
@@ -42,6 +48,7 @@ private:
     QVector<float> samples_;
     QByteArray preroll_;
     qint64 end_ = 0;
+    qint64 probedEnd_ = -1;
     bool example_ = false;
     int quiet_ = 0;
     int leading_ = 0;

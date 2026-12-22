@@ -21,6 +21,7 @@ QtObject {
         link: "M10 14 L14 10 M8 12 L5 15 A3 3 0 0 0 9 19 L12 16 M12 8 L15 5 A3 3 0 0 1 19 9 L16 12",
         external: "M13 4 H20 V11 M20 4 L10 14 M9 5 H4 V20 H19 V15",
         download: "M12 3 V15 M7 10 L12 15 L17 10 M4 15 V20 H20 V15",
+        save: "M5 3 H16 L21 8 V19 Q21 21 19 21 H5 Q3 21 3 19 V5 Q3 3 5 3 Z M8 3 V9 H15 V3 M7 21 V14 H17 V21",
         folder: "M3 7 Q3 5 5 5 H10 L12 8 H19 Q21 8 21 10 V18 Q21 20 19 20 H5 Q3 20 3 18 Z M3 11 H21",
         check: "M4 12 L10 18 L20 6",
         alert: "M12 3 L22 20 H2 Z M12 9 V13 M12 16.5 V17",

@@ -30,7 +30,7 @@ public:
     QString computeDescription() const;
     bool accelerated() const { return accelerated_ && !gpuLost_; }
     bool prefersGpu() const { return preferGpu_; }
-    enum class Pass { Full, Preview };
+    enum class Pass { Full, Preview, Pause };
     QString transcribe(const QVector<float> &samples16k, const QString &prompt, QString *error,
                        QStringList *decodedSegments = nullptr, const std::atomic_bool *interrupt = nullptr,
                        Pass pass = Pass::Full);

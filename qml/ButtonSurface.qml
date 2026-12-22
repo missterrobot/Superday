@@ -5,6 +5,7 @@ GlassEdge {
     required property bool hovered
     radius: Theme.buttonRadius
     glowEnabled: hovered
+    trackInsideOnly: true
 
     // The texture only supplies grain. Keep it clear of the rounded outline.
     BorderImage {

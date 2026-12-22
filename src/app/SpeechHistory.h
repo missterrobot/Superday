@@ -15,6 +15,7 @@ class SpeechHistory final : public QObject
     Q_OBJECT
     Q_PROPERTY(QStringList microphones READ microphones NOTIFY devicesChanged)
     Q_PROPERTY(bool active READ active NOTIFY changed)
+    Q_PROPERTY(bool requiresConfirmation READ requiresConfirmation CONSTANT)
     Q_PROPERTY(bool both READ both NOTIFY changed)
     Q_PROPERTY(bool muted READ muted NOTIFY changed)
     Q_PROPERTY(bool paused READ paused NOTIFY changed)
@@ -25,6 +26,7 @@ class SpeechHistory final : public QObject
   public:
     explicit SpeechHistory(Backend *owner, InterviewVault &vault);
     ~SpeechHistory() override;
+    bool requiresConfirmation() const;
     bool active() const { return session_ != 0; }
     bool both() const { return active() && both_; }
     bool muted() const { return muted_; }

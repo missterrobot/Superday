@@ -7,6 +7,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
+#include <QQuickWindow>
 
 int main(int argc, char *argv[])
 {
@@ -50,6 +51,9 @@ int main(int argc, char *argv[])
         engine.loadFromModule(QStringLiteral("Superday"), QStringLiteral("Main"));
         if (engine.rootObjects().isEmpty())
             return 1;
+#if defined(Q_OS_WIN)
+        ic::configureMainWindowGraphics(qobject_cast<QQuickWindow *>(engine.rootObjects().first()));
+#endif
         if (code == reopen) {
             if (resumePage.isEmpty() || resumePage == "settings" || resumePage == "diagnostics")
                 QMetaObject::invokeMethod(engine.rootObjects().first(), "switchSetting", Q_ARG(QVariant, resumeSetting));

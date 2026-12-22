@@ -60,6 +60,27 @@ QString spokenVariant(QString key)
     return key;
 }
 
+// A changed IRR pair can reuse the comparison guide. Keep every other
+// condition, including units, and never collapse unrelated math problems.
+QString comparisonKey(const QString &spoken)
+{
+    if (spoken.count(QStringLiteral("percent irr")) != 2 || spoken.contains(QStringLiteral("minus")))
+        return {};
+    static const QRegularExpression rate(QStringLiteral(R"(\b(\d+(?: point \d+)?) percent irr\b)"));
+    auto matches = rate.globalMatch(spoken);
+    if (!matches.hasNext())
+        return {};
+    const auto a = matches.next();
+    if (!matches.hasNext())
+        return {};
+    const auto b = matches.next();
+    if (a.captured(1) == b.captured(1))
+        return {};
+    const auto key = spokenVariant(spoken).replace(rate, QStringLiteral("percent irr"));
+    static const QRegularExpression digit(QStringLiteral(R"(\d)"));
+    return digit.match(key).hasMatch() ? QString() : key;
+}
+
 QStringList contentTokens(const QStringList &tokens)
 {
     QStringList out;
@@ -159,6 +180,16 @@ RetrievalHit Retriever::savedAnswer(const QString &spokenKey) const
     return hit;
 }
 
+RetrievalHit Retriever::comparisonGuide(const QString &spokenKey) const
+{
+    const auto index = comparisons_.value(comparisonKey(spokenKey), -1);
+    if (index < 0)
+        return {};
+    auto hit = hitFor(questions_[index]);
+    hit.score = hit.coverage = 1;
+    return hit;
+}
+
 QStringList Retriever::tokens(const QString &text)
 {
     QStringList out;
@@ -209,6 +240,7 @@ void Retriever::load(const QVector<QuestionRecord> &questions)
     embeddings_.clear();
     savedAnswers_.clear();
     spokenVariants_.clear();
+    comparisons_.clear();
     for (qsizetype i = 0; i < questions_.size(); ++i) {
         const auto &question = questions_[i];
         const auto index = [&](const QString &phrase) {
@@ -223,6 +255,9 @@ void Retriever::load(const QVector<QuestionRecord> &questions)
             };
             insert(savedAnswers_, key);
             insert(spokenVariants_, spokenVariant(key));
+            const auto comparison = comparisonKey(key);
+            if (!comparison.isEmpty() && !comparisonKey(spokenKey(question.canonical)).isEmpty())
+                insert(comparisons_, comparison);
         };
         index(question.canonical);
         QString corpus = question.canonical;
@@ -256,6 +291,15 @@ bool Retriever::confirmed(double best, double runnerUp) const
     return true;
 }
 
+bool Retriever::accepts(const QVector<RetrievalHit> &hits) const
+{
+    if (hits.isEmpty() || hits.first().question.isEmpty())
+        return false;
+    const auto &hit = hits.first();
+    return hit.usedSemantic ? confirmed(hit.score, hits.size() > 1 ? hits.at(1).score : 0)
+                            : hit.score >= 0.66;
+}
+
 QVector<RetrievalHit> Retriever::search(const QString &utterance, int limit,
                                         const QVector<qint64> &boostQuestionIds,
                                         const QVector<float> &querySemantic) const
@@ -266,7 +310,21 @@ QVector<RetrievalHit> Retriever::search(const QString &utterance, int limit,
     QVector<RetrievalHit> hits;
     if (queryTokens.isEmpty())
         return hits;
+    double bestMeaning = 0, secondMeaning = 0;
+    qint64 bestMeaningId = 0;
     for (const auto &question : questions_) {
+        // Each embedding describes the whole question, shared by its variants.
+        const auto stored = semantic_.value(question.id);
+        const bool embedded = !querySemantic.isEmpty() && stored.size() == querySemantic.size();
+        const double similarity = qMax(0.0, embedded ? cosine(querySemantic, stored)
+                                                    : cosine(queryVector, embeddings_.value(question.id)));
+        if (embedded && similarity > bestMeaning) {
+            secondMeaning = bestMeaning;
+            bestMeaning = similarity;
+            bestMeaningId = question.id;
+        } else if (embedded) {
+            secondMeaning = qMax(secondMeaning, similarity);
+        }
         QStringList candidates{question.canonical};
         candidates += question.variants;
         double score = 0;
@@ -290,19 +348,12 @@ QVector<RetrievalHit> Retriever::search(const QString &utterance, int limit,
                 candidateScore = 0;
             } else {
                 const double lexical = double(overlap) / double(queryTokens.size());
-                const QVector<float> stored = semantic_.value(question.id);
-                double semantic = 0;
-                if (!querySemantic.isEmpty() && stored.size() == querySemantic.size() && !stored.isEmpty()) {
-                    semantic = qMax(0.0, cosine(querySemantic, stored));
-                    usedSemantic = true;
-                } else {
-                    semantic = qMax(0.0, cosine(queryVector, embeddings_.value(question.id)));
-                }
+                usedSemantic = embedded;
                 if (usedSemantic) {
                     const double weight = lexicalWeight_ + semanticWeight_;
-                    candidateScore = weight > 0 ? (lexicalWeight_ * lexical + semanticWeight_ * semantic) / weight : semantic;
+                    candidateScore = weight > 0 ? (lexicalWeight_ * lexical + semanticWeight_ * similarity) / weight : similarity;
                 } else {
-                    candidateScore = lexical * 0.62 + semantic * 0.38;
+                    candidateScore = lexical * 0.62 + similarity * 0.38;
                 }
             }
             if (candidateScore > score) {
@@ -330,6 +381,21 @@ QVector<RetrievalHit> Retriever::search(const QString &utterance, int limit,
             return a.approved > b.approved;
         return a.score > b.score;
     });
+    // Low word overlap is expected for paraphrases. Only use the stronger
+    // meaning score when both rankings agree and both leads are decisive.
+    if (!hits.isEmpty() && hits.first().usedSemantic && hits.first().questionId == bestMeaningId
+        && semanticWeight_ > lexicalWeight_ && bestMeaning >= confirm_
+        && hits.first().score < confirm_ && hits.first().score >= confirm_ - 0.10) {
+        const double margin = qMax(0.12, gap_ * 2);
+        const auto &top = hits.first();
+        static const QRegularExpression sensitive(
+            QStringLiteral(R"(\d|[%$]|\b(?:no|not|never|without|except|instead|avoid|least|worst|calculate|compute|irr|moic)\b)"),
+            QRegularExpression::CaseInsensitiveOption);
+        if (bestMeaning - secondMeaning >= margin && (hits.size() == 1 || top.score - hits[1].score >= margin)
+            && !sensitive.match(utterance).hasMatch() && !sensitive.match(top.question).hasMatch()
+            && sharedTopicWords(utterance, top.question) > 0)
+            hits.first().score = bestMeaning;
+    }
     if (hits.size() > limit)
         hits.resize(limit);
     return hits;

@@ -25,6 +25,12 @@ Development::Development(Backend *backend)
     deadline_.setSingleShot(true);
     deadline_.setTimerType(Qt::PreciseTimer);
     connect(&deadline_, &QTimer::timeout, this, [this] {
+        // The request has its own startup, inactivity and overall limits.
+        // Keep the shorter deadline for clips that never commit a question.
+        if (backend_->refining_ && backend_->liveOllamaReply_ && lastRevision_ != backend_->liveTurnRevision_) {
+            deadline_.start(answerTimeoutMs);
+            return;
+        }
         auto &result = clipResults_[current_];
         result.state = "Timeout";
         result.heard = backend_->transcript_;
@@ -297,7 +303,7 @@ void Development::grade(int index, bool recording)
     } else if (!recording && !test.heard(row.heard)) {
         row.state = "Misheard";
         row.reason = "The transcript differs from the question and its saved variants.";
-    } else if (row.answer.trimmed().isEmpty()) {
+    } else if (row.answer.trimmed().isEmpty() || !backend_->liveAnswerError_.isEmpty()) {
         row.state = "No answer";
         row.reason = backend_->liveAnswerError_.isEmpty() ? QStringLiteral("The overlay had no answer.") : backend_->liveAnswerError_;
         if (row.reason.contains("timed out", Qt::CaseInsensitive) || row.reason.contains("too long", Qt::CaseInsensitive))
@@ -373,7 +379,7 @@ void Development::finishClip()
 {
     deadline_.stop();
     if (clipResults_[current_].state == "Timeout") {
-        backend_->activeQuestionToken_.clear();
+        backend_->cancelLiveAnswer();
         backend_->refining_ = false;
         backend_->resetSpeech();
     }

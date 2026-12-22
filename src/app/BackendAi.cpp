@@ -109,14 +109,15 @@ void Backend::dispatchText(const QString &purpose, const QString &modelHint, con
         QJsonObject ollamaSchema = schema.value(QStringLiteral("schema")).toObject();
         if (ollamaSchema.isEmpty())
             ollamaSchema = schema;
-        auto *reply = ollama_.chat(model, instructions + QStringLiteral("\nReturn one JSON object and no other text."), input, true,
-                     onChunk, [done, model](bool ok, const QString &text, const QString &error) {
+        const bool plain = purpose == QStringLiteral("refinement") && schema.isEmpty();
+        auto *reply = ollama_.chat(model, plain ? instructions : instructions + QStringLiteral("\nReturn one JSON object and no other text."), input, !plain,
+                     onChunk, [done, model, plain](bool ok, const QString &text, const QString &error) {
                          CompletionResult result;
-                         result.ok = ok && extractJsonObject(text).isEmpty() == false;
-                         result.text = text;
+                         const auto obj = plain ? QJsonObject{} : extractJsonObject(text);
+                         result.ok = ok && (plain ? !text.trimmed().isEmpty() : !obj.isEmpty());
                          result.model = model;
                          if (result.ok)
-                             result.text = QString::fromUtf8(QJsonDocument(extractJsonObject(text)).toJson(QJsonDocument::Compact));
+                             result.text = plain ? text.trimmed() : QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
                          else if (!error.isEmpty())
                              result.error = error;
                          else if (text.isEmpty())
@@ -1163,6 +1164,11 @@ void Backend::noteAudio(const QByteArray &pcm24k)
 void Backend::resetSpeech()
 {
     speechEndpointTimer_.stop();
+    pauseProbeTimer_.stop();
+    lastVoice_.invalidate();
+    predictionAttempted_ = false;
+    previewStart_ = -1;
+    previewFigures_.clear();
     cancelPreview_ = true;
     ++whisperSerial_;
     ++matchSerial_;
@@ -1211,6 +1217,8 @@ void Backend::recoverRecentQuestion()
         return;
     }
     const auto snapshot = recentAudio_.snapshot(audioSamplesSeen_);
+    if (!predictedSpeech_.isEmpty())
+        cancelQuestionCheck();
     recoverySnapshotEnd_ = snapshot.endSample;
     recoveryTurnRevision_ = liveTurnRevision_;
     recoveryContext_ = conversation_;
@@ -1295,6 +1303,8 @@ void Backend::chooseRecoveredQuestion(int index)
 void Backend::finishWhisperWindow()
 {
     speechEndpointTimer_.stop();
+    pauseProbeTimer_.stop();
+    lastVoice_.invalidate();
     liveWhisper_.finish();
     transcribeWindow();
 }
@@ -1306,18 +1316,74 @@ void Backend::appendWhisperPcm(const QByteArray &mono16, bool live)
     const bool voiced = liveWhisper_.append(mono16, audioSamplesSeen_, example);
     if (!example && !wasActive && liveWhisper_.active())
         speechResumed();
-    if (!liveWhisper_.active())
+    if (voiced && !predictedSpeech_.isEmpty())
+        cancelQuestionCheck();
+    if (!wasActive && voiced)
+        predictionAttempted_ = false;
+    if (!liveWhisper_.active()) {
         speechEndpointTimer_.stop();
-    else if (live && voiced)
+        pauseProbeTimer_.stop();
+        lastVoice_.invalidate();
+    } else if (live && voiced) {
+        lastVoice_.start();
+        pauseProbeTimer_.start(LiveWhisper::pauseProbeMs);
         speechEndpointTimer_.start(LiveWhisper::endpointMs + 100);
+    }
     transcribeWindow();
+}
+
+int Backend::pauseDuration() const
+{
+    return qMax(liveWhisper_.quietMs(), lastVoice_.isValid() ? int(lastVoice_.elapsed()) : 0);
+}
+
+void Backend::considerPause(qint64 voiceEnd, qint64 firstSample, qint64 endSample,
+                            const WindowResult &result, const QString &joined, bool example)
+{
+    if (!liveWhisper_.stillPaused(voiceEnd) || endSample <= recoveredThrough_ || recoveringQuestion_
+        || (recoveredThrough_ >= 0 && endSample - recoveredThrough_ <= kRecoveryEchoSamples)
+        || !result.conflict.isEmpty() || !pendingFigures_.isEmpty() || checkingQuestion_
+        || !conversation_.pendingLiveSpeech().isEmpty() || (!turn_.awaitingChoice() && !turn_.preview({}).isEmpty()))
+        return;
+    const auto request = turn_.preview(joined);
+    const bool saved = savedAnswerFor(request).questionId != 0;
+    const auto policy = QuestionRecognizer::pausePolicy(request, saved);
+    if (!policy.waitMs)
+        return;
+    const int delay = qMax(0, policy.waitMs - pauseDuration());
+    const auto commit = [this, serial = whisperSerial_, voiceEnd, firstSample, endSample, result, joined, example] {
+        if (serial != whisperSerial_ || paused_ || recoveringQuestion_ || endSample <= recoveredThrough_
+            || !liveWhisper_.commitPause(voiceEnd))
+            return;
+        pauseProbeTimer_.stop();
+        speechEndpointTimer_.stop();
+        lastVoice_.invalidate();
+        if (history_->active())
+            history_->zoomFinal(sessionId_, firstSample, endSample, result.text.trimmed(), true);
+        accumulatedTranscript_.clear();
+        handleUtterance(joined, true, endSample, example);
+        emit sessionChanged();
+    };
+    if (!delay) {
+        commit();
+        return;
+    }
+    if (policy.predict && !turn_.awaitingChoice() && delay >= 80 && !predictionAttempted_ && !example && usesChatGptQuestionCheck()) {
+        predictionAttempted_ = true;
+        checkLiveQuestion(joined, endSample, true);
+    }
+    QTimer::singleShot(delay, Qt::PreciseTimer, this, commit);
 }
 
 void Backend::transcribeWindow()
 {
     if (whisperBusy_) {
-        // Only provisional passes accept this interrupt. Never discard a final.
-        if (liveWhisper_.hasFinal() || !pendingRecoveryAudio_.isEmpty())
+        // Prefer a full pause decode to an outdated preview. A slow full
+        // decode can also satisfy the normal endpoint for identical speech.
+        const bool outdated = decodingProbe_ >= 0
+            ? !liveWhisper_.stillPaused(decodingProbe_) && !liveWhisper_.queuedProbe(decodingProbe_)
+            : liveWhisper_.hasFinal() || pauseDuration() >= LiveWhisper::pauseProbeMs;
+        if (outdated || !pendingRecoveryAudio_.isEmpty())
             cancelPreview_ = true;
         return;
     }
@@ -1332,11 +1398,13 @@ void Backend::transcribeWindow()
     }
     if (!whisper_.loaded() || paused_)
         return;
-    auto next = liveWhisper_.take();
+    auto next = liveWhisper_.take(pauseDuration());
     if (!next)
         return;
     auto &window = *next;
     const bool frozen = window.final;
+    decodingProbe_ = frozen ? -1 : window.probeVoiceEnd;
+    const bool probe = decodingProbe_ >= 0;
     cancelPreview_ = false;
     whisperBusy_ = true;
     transcribing_ = true;
@@ -1344,24 +1412,31 @@ void Backend::transcribeWindow()
     const int serial = whisperSerial_;
     auto *watcher = new QFutureWatcher<WindowResult>(this);
     connect(watcher, &QFutureWatcher<WindowResult>::finished, this,
-            [this, watcher, serial, frozen, endpoint = window.endpoint, example = window.example,
-             pause = window.pause, endSample = window.endSample,
-             session = sessionId_, firstSample = window.firstSample] {
+            [this, watcher, serial, frozen = window.final, endpoint = window.endpoint, example = window.example,
+             pause = window.pause, endSample = window.endSample, voiceEnd = decodingProbe_,
+             session = sessionId_, firstSample = window.firstSample]() mutable {
         whisperBusy_ = false;
+        decodingProbe_ = -1;
         transcribing_ = false;
-        const auto result = watcher->result();
+        auto result = watcher->result();
         const QString text = result.text.trimmed();
         watcher->deleteLater();
+        if (voiceEnd >= 0 && serial == whisperSerial_ && !paused_ && !cancelPreview_
+            && liveWhisper_.queuedProbe(voiceEnd) && !result.failed && !text.isEmpty()
+            && !TranscriptReconciler::loopingPreview(text)) {
+            endSample = liveWhisper_.take()->endSample;
+            frozen = endpoint = true;
+        }
         if (frozen && serial == whisperSerial_ && history_->active() && !result.failed)
             history_->zoomFinal(session, firstSample, endSample, text, endpoint);
         if (serial == whisperSerial_ && !paused_ && (frozen || !cancelPreview_)) {
-            if (!frozen)
+            if (!frozen && voiceEnd < 0)
                 liveWhisper_.previewFinished(result.elapsedMs);
             if (text.isEmpty() || text.startsWith(QStringLiteral("Whisper")) || text.startsWith(QStringLiteral("Not enough speech"))
                 || text.startsWith(QStringLiteral("Load a Whisper model"))) {
                 if (!text.isEmpty())
                     whisperStatus_ = text;
-            } else if ((frozen || liveWhisper_.acceptPreview(text))
+            } else if ((frozen || ((voiceEnd < 0 || liveWhisper_.stillPaused(voiceEnd)) && liveWhisper_.acceptPreview(text)))
                        && ((!endpoint && !pause) || endSample > recoveredThrough_)) {
                 // Match overlap against what the decoder actually said, then resolve names
                 // across the boundary, including "Project" and its name in separate windows.
@@ -1385,13 +1460,25 @@ void Backend::transcribeWindow()
                         pendingFigures_.clear();
                         conversation_.finishLiveSpeech();
                     }
-                    if (!result.conflict.isEmpty() && !pendingFigures_.contains(result.conflict)) {
+                    // Compare only aligned readings from the same audio. A
+                    // provisional conflict must not survive a resumed clause.
+                    if ((frozen || voiceEnd >= 0) && result.conflict.isEmpty()
+                        && previewStart_ == firstSample && !previewFigures_.isEmpty() && usesChatGptQuestionCheck())
+                        result.conflict = TranscriptReconciler::figureConflict(text, previewFigures_);
+                    if (!frozen) {
+                        previewStart_ = firstSample;
+                        static const QRegularExpression digits(QStringLiteral(R"(\d)"));
+                        previewFigures_ = digits.match(text).hasMatch() ? text : QString();
+                    }
+                    if (frozen && !result.conflict.isEmpty() && !pendingFigures_.contains(result.conflict)) {
                         if (!pendingFigures_.isEmpty())
                             pendingFigures_ += QStringLiteral(", ");
                         pendingFigures_ += result.conflict;
                         pendingFigures_.truncate(160);
                     }
                     handleUtterance(joined, commit, endSample, example);
+                    if (!frozen && voiceEnd >= 0)
+                        considerPause(voiceEnd, firstSample, endSample, result, joined, example);
                 } else {
                     turn_.reset();
                 }
@@ -1405,17 +1492,17 @@ void Backend::transcribeWindow()
         transcribeWindow();
     });
     const QString prompt = vocabulary_.prompt();
-    const bool verify = frozen && verifyNumbers_ && usesChatGptQuestionCheck();
-    auto *engine = !frozen && useBasePreview_ ? &previewWhisper_ : &whisper_;
-    whisperFuture_ = QtConcurrent::run([this, samples = std::move(window.samples), prompt, verify, frozen, engine]() mutable {
+    const bool verify = (frozen || probe) && verifyNumbers_ && usesChatGptQuestionCheck();
+    auto *engine = !frozen && !probe && useBasePreview_ ? &previewWhisper_ : &whisper_;
+    whisperFuture_ = QtConcurrent::run([this, samples = std::move(window.samples), prompt, verify, frozen, probe, engine]() mutable {
         QElapsedTimer elapsed;
         elapsed.start();
         // A suspended device or the end of a WAV may leave a very short reply.
         if (samples.size() < kWhisperSampleRate)
             samples.resize(kWhisperSampleRate);
         QString error;
-        const QString text = engine->transcribe(samples, prompt, &error, nullptr, frozen ? nullptr : &cancelPreview_,
-                                                frozen ? WhisperEngine::Pass::Full : WhisperEngine::Pass::Preview);
+        const auto pass = frozen ? WhisperEngine::Pass::Full : probe ? WhisperEngine::Pass::Pause : WhisperEngine::Pass::Preview;
+        const QString text = engine->transcribe(samples, prompt, &error, nullptr, frozen ? nullptr : &cancelPreview_, pass);
         WindowResult result{error.isEmpty() ? text : error, {}, !error.isEmpty(), elapsed.elapsed()};
         static const QRegularExpression digits(QStringLiteral(R"(\d)"));
         if (verify && error.isEmpty() && text.contains(digits)) {

@@ -47,7 +47,7 @@ ComboBox {
     }
     background: ButtonSurface {
         hovered: picker.enabled && picker.hovered
-        color: Theme.surface
+        color: hovered ? Theme.panelAlt : Theme.surface
         border.color: picker.visualFocus || picker.popup.visible ? Theme.accent : picker.hovered ? Theme.muted : Theme.line
     }
     contentItem: Text {

@@ -32,6 +32,7 @@ public:
     // Complete spoken wording, including variants. No substring or similarity matching.
     static QString spokenKey(QString text);
     RetrievalHit savedAnswer(const QString &spokenKey) const;
+    RetrievalHit comparisonGuide(const QString &spokenKey) const;
     static QStringList tokens(const QString &text);
     static QVector<float> hashEmbedding(const QString &text, int dimensions = 256);
     static double cosine(const QVector<float> &a, const QVector<float> &b);
@@ -40,6 +41,7 @@ public:
     void setSemanticVectors(const QHash<qint64, QVector<float>> &vectors);
     bool hasSemantic() const { return !semantic_.isEmpty(); }
     bool confirmed(double best, double runnerUp) const;
+    bool accepts(const QVector<RetrievalHit> &hits) const;
 
     QVector<RetrievalHit> search(const QString &utterance, int limit = 5,
                                  const QVector<qint64> &boostQuestionIds = {},
@@ -61,6 +63,7 @@ private:
     QVector<QuestionRecord> questions_;
     QHash<QString, qsizetype> savedAnswers_;
     QHash<QString, qsizetype> spokenVariants_;
+    QHash<QString, qsizetype> comparisons_;
     QHash<qint64, QVector<float>> embeddings_;
     QHash<qint64, QVector<float>> semantic_;
     double lexicalWeight_ = 0.25;

@@ -190,7 +190,7 @@ QNetworkReply *OllamaClient::chat(const QString &model, const QString &instructi
         body.insert(QStringLiteral("format"), schema);
     else if (jsonObject)
         body.insert(QStringLiteral("format"), QStringLiteral("json"));
-    if (jsonObject || !schema.isEmpty()) {
+    if (jsonObject || !schema.isEmpty() || numPredict != 4096 || temperature >= 0.0) {
         QJsonObject options{{QStringLiteral("num_predict"), qBound(128, numPredict, 4096)}};
         if (temperature >= 0.0)
             options.insert(QStringLiteral("temperature"), temperature);

@@ -227,6 +227,12 @@ ColumnLayout {
                         readonly property bool highlighted: month.selectedDay === dateKey && !!items.length
                         readonly property int capacity: items.length < 2 ? 1 : Math.max(1,Math.floor((height-30)/22))
                         readonly property int count: items.length > capacity ? Math.max(1,capacity-1) : items.length
+                        readonly property int overflow: items.length - count
+                        property int firstVisible: 0
+                        readonly property string moreLabel: !firstVisible ? "+" + overflow + " more"
+                            : (count === 1 ? firstVisible + 1 : (firstVisible + 1) + "–" + (firstVisible + count)) + " of " + items.length
+                        onDateKeyChanged: firstVisible = 0
+                        onOverflowChanged: firstVisible = Math.min(firstVisible, overflow)
                         objectName: "interviewDay-" + dateKey
                         z: activeFocus || highlighted ? 1 : 0
                         x: 1 + Math.round(index%7*grid.column)
@@ -244,6 +250,23 @@ ColumnLayout {
                         Accessible.onPressAction: activate()
                         Keys.onReturnPressed: activate()
                         Keys.onSpacePressed: activate()
+                        // Keep a wheel gesture inside a crowded date, even at either end.
+                        WheelHandler {
+                            enabled: day.overflow > 0
+                            target: null
+                            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                            property real remainder: 0
+                            onActiveChanged: if (!active) remainder = 0
+                            onWheel: event => {
+                                const step = event.pixelDelta.y ? event.pixelDelta.y / 22 : event.angleDelta.y / 120
+                                if (!step) return
+                                event.accepted = true
+                                remainder -= step
+                                const rows = Math.trunc(remainder)
+                                remainder -= rows
+                                day.firstVisible = Math.max(0, Math.min(day.overflow, day.firstVisible + rows))
+                            }
+                        }
                         Keys.onPressed: event => {
                             const delta = event.key === Qt.Key_Left ? -1 : event.key === Qt.Key_Right ? 1
                                 : event.key === Qt.Key_Up ? -7 : event.key === Qt.Key_Down ? 7 : 0
@@ -280,8 +303,8 @@ ColumnLayout {
                         Text {
                             anchors.right: parent.right; anchors.rightMargin: 7; y: day.tight ? 5 : 8
                             visible: !addSlot.visible && (day.items.length===1 ? day.height < day.inset+49
-                                                                             : day.tight && day.items.length>1)
-                            text: day.items.length > 1 ? "+"+(day.items.length-day.count)+" more"
+                                                                             : day.tight && day.overflow > 0)
+                            text: day.items.length > 1 ? day.moreLabel
                                 : day.items.length ? month.clockTime(day.items[0]) : ""
                             font.pixelSize: 10; color: Theme.muted
                         }
@@ -299,7 +322,7 @@ ColumnLayout {
                             x: 5; y: day.inset; width: day.width-10
                             spacing: 2
                             Repeater {
-                                model: day.items.slice(0,day.count)
+                                model: day.items.slice(day.firstVisible, day.firstVisible + day.count)
                                 Rectangle {
                                     id: chip
                                     required property var modelData
@@ -350,9 +373,9 @@ ColumnLayout {
                                 }
                             }
                             Text {
-                                visible: !day.tight && day.items.length > day.count
+                                visible: !day.tight && day.overflow > 0
                                 x: 4; font.pixelSize: 11; color: Theme.accent
-                                text: "+"+(day.items.length-day.count)+" more"
+                                text: day.moreLabel
                             }
                         }
                     }

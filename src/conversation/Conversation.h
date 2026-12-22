@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -14,6 +15,7 @@ struct LiveQuestionDecision {
 
     static QString activeRequest(const QString &speech);
     static LiveQuestionDecision parse(const QString &json);
+    static QString preview(const QString &json);
 };
 
 struct ConversationSnapshot {
@@ -51,13 +53,22 @@ class QuestionTurn {
 public:
     QString preview(const QString &segment) const;
     QString finish(const QString &segment, bool exactBankMatch);
-    void reset() { lead_.clear(); }
+    bool awaitingChoice() const { return choiceAge_.isValid(); }
+    void reset() { lead_.clear(); choiceAge_.invalidate(); }
 private:
     QString lead_;
+    QElapsedTimer choiceAge_;
 };
 
 class QuestionRecognizer {
 public:
+    struct Pause {
+        int waitMs = 0; // zero keeps the ordinary endpoint
+        bool predict = false;
+    };
+    static Pause pausePolicy(const QString &utterance, bool saved);
+    static bool quantitative(const QString &utterance);
+    static bool openChoice(const QString &utterance);
     static bool likelyQuestion(const QString &utterance);
     static bool completeAtPause(const QString &utterance);
     static QString exampleQuestion(const QString &utterance);

@@ -131,9 +131,12 @@ private:
             const double x = sum();
             return take(')') ? x : invalid;
         }
-        const auto name = input.left(3);
-        if (name == u"irr" || name == u"min" || name == u"max") {
-            input = input.sliced(3);
+        qsizetype letters = 0;
+        while (letters < input.size() && input[letters].isLetter())
+            ++letters;
+        if (letters) {
+            const auto name = input.left(letters);
+            input = input.sliced(letters);
             if (!take('('))
                 return invalid;
             QList<double> args;
@@ -147,9 +150,22 @@ private:
                 return invalid;
             if (name == u"irr")
                 return irrPercent(args);
+            // All rates are percentage points. These are deliberately
+            // single-period operations, not inferred waterfall assumptions.
+            if (name == u"debt" && args.size() == 3)
+                return args[0] + args[1] - args[2];
             if (args.size() != 2)
                 return invalid;
-            return name == u"min" ? qMin(args[0], args[1]) : qMax(args[0], args[1]);
+            const auto a = args[0], b = args[1];
+            if (name == u"min") return qMin(a, b);
+            if (name == u"max") return qMax(a, b);
+            if (name == u"moic" && b > 0) return a / b;
+            if (name == u"ev") return a * b;
+            if (name == u"equity") return a - b;
+            if (name == u"fee" && a >= 0 && b >= 0) return a * b / 100;
+            if (name == u"carry" && b >= 0 && b <= 100) return qMax(0., a) * b / 100;
+            if (name == u"change" && a > 0) return 100 * (b - a) / a;
+            return invalid;
         }
         qsizetype count = 0;
         while (count < input.size() && (input[count].isDigit() || input[count] == '.'))

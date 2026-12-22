@@ -11,7 +11,7 @@ namespace ic {
 // The same language, prompt, sampling policy and segment handling on both engines.
 inline bool decodeSpeech(whisper_context *context, const QVector<float> &samples, const QByteArray &prompt,
                          QStringList &segments, bool quick = false, const std::atomic_bool *interrupt = nullptr,
-                         bool background = false)
+                         bool background = false, bool pause = false)
 {
     auto params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     params.print_progress = false;
@@ -24,10 +24,11 @@ inline bool decodeSpeech(whisper_context *context, const QVector<float> &samples
     params.language = "en";
     params.initial_prompt = prompt.constData();
     params.n_threads = background ? 2 : qBound(2, QThread::idealThreadCount() / 2, 8);
-    if (quick) {
-        // Limit loops in partial CPU decodes. One encoder position per 20 ms,
-        // padded by 2.5 seconds and aligned to 32 positions.
+    if (quick)
         params.max_tokens = 12 + int(samples.size() / 2000);
+    if (quick || pause) {
+        // A pause can end a real turn, so keep all segments and tokens.
+        // Only shorten unused encoder padding (20 ms per position).
         const int positions = int((samples.size() + 319) / 320) + 125;
         const int aligned = ((positions + 31) / 32) * 32;
         if (aligned < whisper_n_audio_ctx(context))

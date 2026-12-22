@@ -64,10 +64,12 @@ void LiveWhisper::freeze(int overlap, bool pause)
     // can cause Whisper to stop at the first clause of a spoken question.
     const int trim = pause ? quiet_ - examplePause : 0;
     finals_.enqueue({trim ? samples_.first(samples_.size() - trim) : samples_, end_ - samples_.size(),
-                     end_ - trim, true, endpoint, example_, pause});
+                     end_ - trim, true, endpoint, example_, pause,
+                     endpoint && end_ - quiet_ == probedEnd_ ? probedEnd_ : -1});
     samples_ = endpoint ? QVector<float>() : samples_.last(overlap);
     leading_ = int(samples_.size());
     lastPreview_ = 0;
+    probedEnd_ = -1;
     previewWords_ = 0;
     if (endpoint)
         quiet_ = 0;
@@ -85,11 +87,51 @@ void LiveWhisper::reset()
     *this = LiveWhisper{};
 }
 
-std::optional<LiveWhisper::Window> LiveWhisper::take()
+bool LiveWhisper::stillPaused(qint64 voiceEnd) const
+{
+    return voiceEnd >= 0 && active() && !hasFinal() && probedEnd_ == voiceEnd && end_ - quiet_ == voiceEnd;
+}
+
+bool LiveWhisper::queuedProbe(qint64 voiceEnd) const
+{
+    return voiceEnd >= 0 && hasFinal() && finals_.head().probeVoiceEnd == voiceEnd;
+}
+
+bool LiveWhisper::commitPause(qint64 voiceEnd)
+{
+    if (!stillPaused(voiceEnd))
+        return false;
+    // The full model has already decoded this window. Do not queue a second
+    // final, or discard the next speaker's soft consonants below the gate.
+    const int keep = qMin(quiet_, rate / 4);
+    if (keep) {
+        preroll_.resize(keep * 2);
+        auto *pcm = reinterpret_cast<qint16 *>(preroll_.data());
+        for (int i = 0; i < keep; ++i)
+            pcm[i] = qint16(samples_[samples_.size() - keep + i] * 32768.f);
+    }
+    samples_.clear();
+    quiet_ = leading_ = lastPreview_ = previewWords_ = 0;
+    probedEnd_ = -1;
+    return true;
+}
+
+std::optional<LiveWhisper::Window> LiveWhisper::take(int deviceIdleMs)
 {
     if (hasFinal())
         return finals_.dequeue();
     const int spoken = int(samples_.size()) - quiet_ - leading_;
+    // Probe once per pause, even when a preview just covered the last word.
+    // Leave the original PCM intact until the answer path accepts the pause.
+    if (deviceIdleMs >= 0 && spoken >= rate / 3 && probedEnd_ != end_ - quiet_
+        && qMax(deviceIdleMs, quietMs()) >= (example_ ? 800 : pauseProbeMs)) {
+        probedEnd_ = end_ - quiet_;
+        lastPreview_ = spoken;
+        Window probe{samples_, end_ - samples_.size(), end_, false, false, example_, false, probedEnd_};
+        if (quietMs() < pauseProbeMs)
+            probe.samples.resize(samples_.size() - quiet_ + rate * pauseProbeMs / 1000);
+        return probe;
+    }
     if (spoken <= lastPreview_)
         return {};
     // One trailing update during the pause covers short replies and the last

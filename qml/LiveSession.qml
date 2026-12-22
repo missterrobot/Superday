@@ -22,7 +22,7 @@ Flickable {
     Component.onDestruction: if (meterVisible) backend.setMeterVisible(false)
     readonly property bool cloud: backend.transcriptionProvider === "openai"
     readonly property bool configured: backend.transcriptionConfigured
-    readonly property string answer: backend.liveAnswer || backend.refinedAnswer || backend.preparedAnswer
+    readonly property string answer: backend.decisionPreview || backend.liveAnswer || backend.refinedAnswer || backend.preparedAnswer
     readonly property string state: failed ? "Audio error" : backend.interrupted ? "Paused after sleep" : backend.paused && open ? "Paused"
         : active && !cloud && backend.whisperLoading ? "Loading Whisper"
         : playing ? "Playing example" : backend.waitingForZoom && open ? "Waiting for Zoom"
@@ -111,7 +111,7 @@ Flickable {
             }
             ActionButton {
                 objectName: "sessionAction"
-                text: page.open ? "Stop session" : saveSpeech.checked ? "Start & save" : "Start without saving"
+                text: page.open ? "Stop session" : "Start"
                 symbol: page.open ? "stop" : "play"
                 prominent: !page.open
                 textColor: Theme.danger
@@ -273,7 +273,7 @@ Flickable {
                         Layout.fillWidth: true
                         PanelTitle { text: "Current answer"; symbol: "chat" }
                         StateBadge {
-                            text: backend.refining ? "Writing" : !page.answer ? "" : backend.answerSource === "generated" ? "AI"
+                            text: backend.refining || backend.decisionPreview ? "Writing" : !page.answer ? "" : backend.answerSource === "generated" ? "AI"
                                 : backend.answerSource === "edited" ? "Adapted" : backend.answerSource === "talk_track" ? "Talk Track"
                                 : backend.answerSource === "prepared" ? "Question bank" : ""
                             tone: Theme.accent
@@ -281,17 +281,17 @@ Flickable {
                     }
                     Copy {
                         visible: !!text
-                        text: backend.liveAnswerError
+                        text: backend.decisionPreview ? "" : backend.liveAnswerError
                         color: Theme.danger
                     }
                     Copy {
                         visible: !!text
-                        text: backend.verificationWarning
+                        text: backend.decisionPreview ? "" : backend.verificationWarning
                         color: Theme.warn
                     }
                     Copy {
                         visible: !!text
-                        text: backend.interpretedQuestion || backend.liveQuestion || backend.confirmedQuestion
+                        text: backend.decisionPreview ? backend.transcript : backend.interpretedQuestion || backend.liveQuestion || backend.confirmedQuestion
                         color: Theme.live
                         font.weight: Font.DemiBold
                         font.pixelSize: 15

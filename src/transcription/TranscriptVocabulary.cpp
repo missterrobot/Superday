@@ -36,16 +36,32 @@ bool closeSpelling(QStringView a, QStringView b)
     return i == a.size() || a.sliced(i + (a.size() == b.size() ? 1 : 0)) == b.sliced(i + 1);
 }
 
+QString pronunciation(QString word)
+{
+    // Keep vowels and syllables. Only fold a few common alternate spellings
+    // in a known project or organization, never in general conversation.
+    static const QRegularExpression hardC(QStringLiteral("c(?=[aou])"));
+    word.replace("ph", "f").replace("ck", "k").replace(hardC, "k");
+    if (word.endsWith("ey") || word.endsWith("ie")) {
+        word.chop(2);
+        word.append('i');
+    } else if (word.endsWith('y')) {
+        word.back() = 'i';
+    }
+    return word;
+}
+
 QString bestName(const QStringList &names, const QString &heard)
 {
     const QString folded = heard.toCaseFolded();
+    const QString sound = pronunciation(folded);
     QString near;
     bool ambiguous = false;
     for (const auto &name : names) {
         const QString candidate = name.toCaseFolded();
         if (candidate == folded)
             return name;
-        if (closeSpelling(candidate, folded)) {
+        if (closeSpelling(candidate, folded) || pronunciation(candidate) == sound) {
             ambiguous = !near.isEmpty();
             near = name;
         }
@@ -55,12 +71,13 @@ QString bestName(const QStringList &names, const QString &heard)
 
 }  // namespace
 
-TranscriptVocabulary::TranscriptVocabulary(const QString &resume, const QString &talkTrack)
+TranscriptVocabulary::TranscriptVocabulary(const QString &resume, const QString &talkTrack,
+                                           const QString &role, const QString &terminology)
 {
     const QString finance = QStringLiteral("Private equity interview. EBITDA, LBO, enterprise value, M&A, "
                                            "accretive or dilutive, PIK interest, DCF, WACC, multiple, capex.");
     prompt_ = finance;
-    if (resume.isEmpty() && talkTrack.isEmpty())
+    if (resume.isEmpty() && talkTrack.isEmpty() && role.isEmpty() && terminology.isEmpty())
         return;
 
     static const QStringList blocked{
@@ -99,7 +116,7 @@ TranscriptVocabulary::TranscriptVocabulary(const QString &resume, const QString 
 
     // Scan the entire résumé before spending the prompt budget on incidental
     // capitals. Keep the lookup independent of the prompt's size limit.
-    for (const auto &source : {resume, talkTrack}) {
+    for (const auto &source : {resume, role, talkTrack}) {
         for (const auto &pattern : namePatterns()) {
             auto matches = pattern.globalMatch(source);
             while (matches.hasNext()) {
@@ -123,7 +140,21 @@ TranscriptVocabulary::TranscriptVocabulary(const QString &resume, const QString 
     }
     static const QRegularExpression word(QStringLiteral(R"(\b\p{Lu}[\p{L}0-9'’]{2,39}\b)"),
                                          QRegularExpression::UseUnicodePropertiesOption);
-    for (const auto &source : {resume, talkTrack}) {
+    // Job descriptions and bank questions supply only recurring acronyms.
+    // Never put a job description, answer, or question in the prompt.
+    static const QRegularExpression acronym(QStringLiteral(R"(\b[A-Z]{2,7}\b)"));
+    QHash<QString, int> frequency;
+    auto terms = acronym.globalMatch(terminology);
+    int added = 0;
+    while (terms.hasNext() && added < 6) {
+        const QString token = terms.next().captured();
+        if (++frequency[token] == 2 && !blocked.contains(token, Qt::CaseInsensitive)
+            && !finance.contains(token) && !seen.contains(token.toLower())) {
+            addHint(token);
+            ++added;
+        }
+    }
+    for (const auto &source : {role, resume, talkTrack}) {
         auto matches = word.globalMatch(source);
         while (matches.hasNext() && hints.size() < 40 && budget >= 5) {
             const QString token = matches.next().captured();

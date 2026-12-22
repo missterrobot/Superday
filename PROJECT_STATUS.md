@@ -1,6 +1,6 @@
 # Project status
 
-Updated 2026-12-18.
+Updated 2026-12-22.
 
 ## Environment
 
@@ -360,3 +360,42 @@ On the Plasma desktop, load the example interview and practice a paraphrase with
 
 - Local Whisper gets complete project and organization names from the selected résumé and finished Talk Track entries before individual capitalized words. The bounded prompt keeps its finance terms. Live transcript display, answer matching and Recover use a local spelling check that requires a matching context word and one clear candidate. Recover can join names across decoder segments. Typed practice questions and the original decoder text passed to optional transcript history are unchanged.
 - All 83 Windows tests passed. In an isolated workspace, the same synthetic question on small.en produced “Project Koji” without résumé context on both CPU and Vulkan. With the test résumé selected, both showed “Project Koki”, selected the saved Talk Track answer and recovered the corrected question. Simulated remote deltas and a final transcript also passed, as did switching résumés. No real interview recording, live cloud transcription or native Linux run was tested.
+
+### 2026-12-21 · Adaptive local transcription and live answers
+
+- Based on main at `b4c7f2f`. Local Whisper can commit a complete saved question early, hold longer for numerical questions and retain the two-second fallback. A canceled pause check retains the audio. The separate OpenAI transcription path keeps its existing endpoint. See [thresholds and checks](docs/ZOOM_QA.md#what-the-checks-mean).
+- ChatGPT can start one early request on a strong prediction during a pause. Resuming speech discards it before confirmation. Requests can consume quota even if discarded. Confirmed prose can stream into the current answer. Calculation questions wait for the final decision. Context now uses relevant role and follow-up information. Local speech hints use the selected opportunity, résumé, Talk Track and repeated acronyms. No corrections database or settings were added.
+- All 90 Windows tests passed. An isolated backend and offscreen overlay with simulated ChatGPT responses checked interruption, session reset, reuse of a buffered answer, partial text, numerical gating, conflicting audio and a saved match without a request. The portable installer passed the same checks.
+- One synthetic Project Koki question with a saved Talk Track variant, small.en loaded, 16 kHz PCM in 20 ms packets, two continuous-silence runs and one suspended loopback simulation per engine. From delivery of the last voiced packet to a nonempty correct prepared answer in the backend, Windows CPU took 5192/5227/5173 ms before and 1226/1180/1208 ms packaged. RTX 3050 Vulkan took 2268/2519/2241 ms before and 481/438/426 ms packaged. These timings exclude display refresh and provider latency. No live ChatGPT call, physical interview capture or native Linux run was tested in this pass.
+
+### 2026-12-21 · Local Ollama live answers
+
+- Generated Ollama answers stream as plain text. Live requests allow 90 seconds for startup, 30 seconds between chunks and 180 seconds overall. Playback waits for an active request. Timeouts retain partial text and mark the answer incomplete.
+- All 91 Windows tests passed. A simulated 38-second response completed and a stalled request was canceled. On a synthetic recording with Vulkan small.en and warm local Qwen 2.5 3B, the packaged runtime received text after 138 ms and finished after 634 ms from request dispatch. This excludes transcription and cold startup. The user's recording and Linux were not tested.
+
+### 2026-12-22 · Live session start
+
+- The live session button reads **Start**. A save icon appears beside retention when saving is enabled. Only builds configured with `SUPERDAY_INTERNAL_TESTING=ON` skip per-call confirmation. The default build still checks permission in the UI and backend.
+- All 91 Windows tests passed. Offscreen tests with fake audio and temporary storage exercised saved and unsaved starts in both builds, repeated internal starts and rejection of an unconfirmed save in the regular build. No physical capture or Linux run in this pass.
+
+### 2026-12-22 · Overview scrolling and model status
+
+- Calendar dates with hidden meetings now handle wheel and touchpad scrolling locally. The model download control pulses a rainbow outline around a dark center. Live session omits the routine audio subtitle. The Ollama card labels the default matcher **Built-in**. Retrieval behavior and presets are unchanged.
+- All 91 Windows tests passed. An offscreen Overview with nine synthetic meetings checked wheel and pixel deltas, stopping at the end and normal page scrolling on a neighboring date. Simulated Whisper and Ollama downloads checked the pulse and return to idle. No actual downloads or physical touchpad tests were performed.
+
+### 2026-12-22 · Saved answers across pauses and matching modes
+
+- A confirmed local answer now precedes Ollama embedding lookup. A paraphrase can use the stronger meaning score when both rankings have a clear lead and share a topic word. Numerical comparisons keep separate checks. Incomplete investment choices briefly wait for a continuation. A unique matching IRR comparison uses the current low and high rates together, including when one rate changes roles.
+- Windows checks used the 26 bundled questions in an isolated workspace with local nomic-embed-text. Injected fragments produced the same adapted answer in both modes. A synthetic recording with a 2.7-second pause through small.en on Vulkan and Ollama matching produced one adapted 30%/40% answer from the 20%/30% question. A partial transcript briefly read 50% before the final 40%. The original user audio, physical capture and Linux were not tested. See [repeatable check](docs/ZOOM_QA.md#recorded-follow-up-checks).
+
+### 2026-12-22 · Windows Overview rendering
+
+- The main Direct3D 11 window chooses the active external display adapter on split-GPU laptops at startup. See [display checks](BUILD_WINDOWS.md#window-rendering). Divider glows share a texture. Rounded outlines allocate their canvas on first use.
+- Synthetic pointer events on Overview with a disposable profile, Intel UHD 144 Hz panel and NVIDIA RTX 3050 60 Hz external display. In two fresh external runs of 180 header moves, the 95th percentile for dispatch plus event processing went from 10.98/10.71 ms to 1.26/1.29 ms. This measures app work, not screen FPS. Simulated window moves had no consistent gain. One updated calendar sweep stalled for 217 ms and two repeats peaked below 10 ms. The reported one-second native title-bar hang was not reproduced. Physical dragging and hot unplug remain unverified.
+- All 94 Windows tests passed. Software at 100% and Direct3D 11 at 125% each passed six hover checks, sidebar click and 216 calendar pixel checks. Native Linux was not tested.
+
+### 2026-12-22 · Overlay and model selection hover feedback
+
+- Neighboring panels could receive hover events intended for buttons. Each overlay and the Model selection page now share pointer positions across their decorative outlines. Button highlights track the first movement inside the button and keep their rounded outline visible during hover.
+- Windows software and Direct3D 11 checks used a disposable profile and simulated pointer events. Both passed first-hover and exit checks for the presets, provider pickers, two service buttons, and answer and notes overlays. Switching directly between buttons passed at 490×390, 340×260 and 340×44. All 48 simulated Recover clicks and 94 core tests passed. Physical pointer input and Linux were not tested.
+- The existing Question Bank kept 12–14 row items in a 494-pixel-high list at the beginning, middle and end of a 358-question fixture. The list and its searchable data model are unchanged.

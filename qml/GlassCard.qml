@@ -5,12 +5,14 @@ import QtQuick.Layouts
 Item {
     id: card
     default property alias body: inner.data
+    property alias glowSource: outline.glowSource
     property string title: ""
     property bool fill: false
     property bool highlighted: false
     implicitHeight: fill ? 220 : inner.implicitHeight + Theme.cardPad * 2
 
     GlassEdge {
+        id: outline
         anchors.fill: parent
         radius: Theme.radius
         color: card.highlighted ? Theme.accentSurface : Theme.panel

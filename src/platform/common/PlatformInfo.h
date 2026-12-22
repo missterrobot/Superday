@@ -8,9 +8,13 @@ class QRect;
 class QWindow;
 class QObject;
 class QProcess;
+class QQuickWindow;
 
 namespace ic {
 QString appDataDirectory();
+#if defined(Q_OS_WIN)
+void configureMainWindowGraphics(QQuickWindow *window);
+#endif
 QString platformSummary();
 bool hasLocalOllama();
 void startPdfPreview(QProcess *process, const QString &path);

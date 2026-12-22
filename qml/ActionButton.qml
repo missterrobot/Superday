@@ -6,7 +6,6 @@ AppButton {
     id: action
     property string symbol: ""
     property string hint: ""
-    readonly property color ink: downloading ? Theme.good : prominent ? Theme.ink : selected ? Theme.accent : textColor
     leftPadding: text ? 12 : 9
     rightPadding: leftPadding
     Accessible.name: text || hint

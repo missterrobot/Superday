@@ -13,7 +13,6 @@ GlassCard {
     readonly property string provider: backend.transcriptionProvider
     readonly property var tracker: backend.tracker
     readonly property bool open: backend.sessionOpen
-    readonly property bool zoom: backend.audioDevice === "Zoom only"
     readonly property bool hasRole: !!backend.jobId && !tracker.view.current?.archived
                                     && (saving || !!tracker.view.current?.id)
     readonly property bool linked: hasRole && tracker.linkSession
@@ -27,7 +26,7 @@ GlassCard {
         : mode === 2 && !backend.whisperModel ? "Choose a local Whisper model to include your microphone."
         : mode === 2 && mic.currentIndex < 0 ? "Choose a microphone or turn off Include my mic."
         : ""
-    readonly property bool ready: !saving || (!problem && permission.checked)
+    readonly property bool ready: !saving || (!problem && (!history.requiresConfirmation || permission.checked))
     readonly property var destinations: {
         const items = []
         if (hasRole) {
@@ -150,6 +149,16 @@ GlassCard {
                         if (checked) root.history.refreshDevices()
                     }
                 }
+                Glyph {
+                    objectName: "transcriptSaveIcon"
+                    name: "save"
+                    ink: root.problem ? Theme.warn : Theme.good
+                    Accessible.role: Accessible.Graphic
+                    Accessible.name: root.problem || "Will save transcript on this device"
+                    HoverHandler { id: saveHover }
+                    ToolTip.visible: saveHover.hovered
+                    ToolTip.text: Accessible.name
+                }
                 SettingsPicker {
                     id: duration
                     objectName: "transcriptRetention"
@@ -180,20 +189,18 @@ GlassCard {
             color: Theme.warn
         }
         Note {
+            visible: !!text
             text: !root.saving ? "Transcript off for this session. " + (root.linked && root.tracker.view.current?.id
                         ? "Only your written notes will be saved." : "Unlinked notes are stored without encryption.")
-                : root.problem || ((root.zoom ? "Zoom only." : "PC output includes other apps.")
-                    + (root.mode === 2 ? "" : " Mic excluded.")
-                    + " Encrypted text stays on this device. No audio file is kept."
-                    + (root.provider === "openai" ? " Call audio goes to the OpenAI API." : ""))
-            color: !root.saving || root.problem || !root.zoom ? Theme.warn : Theme.muted
+                : root.problem || (root.provider === "openai" ? "Call audio goes to the OpenAI API." : "")
+            color: Theme.warn
         }
         Choice {
             id: permission
             objectName: "savePermission"
-            visible: root.saving && !root.problem
+            visible: root.saving && root.history.requiresConfirmation && !root.problem
             Layout.fillWidth: true
-            text: "I have permission to save " + (root.zoom ? "the Zoom transcript" : "a transcript of this audio output")
+            text: "I have permission to save " + (root.source === "Zoom only" ? "the Zoom transcript" : "a transcript of this audio output")
                   + (root.mode === 2 ? " and my microphone" : "") + " for this call."
         }
         Note { visible: !!text; text: root.startError; color: Theme.danger }
@@ -203,6 +210,7 @@ GlassCard {
         Layout.fillWidth: true
         StateBadge {
             text: root.history.active ? root.history.status : "Transcript off"
+            symbol: root.history.active && !root.history.paused ? "save" : ""
             tone: root.history.active && !root.history.paused && !root.history.warning
                   && !text.startsWith("Waiting") && backend.sessionState !== "error" ? Theme.good : Theme.warn
         }

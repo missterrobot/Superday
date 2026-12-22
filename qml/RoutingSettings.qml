@@ -31,7 +31,16 @@ PageFrame {
         target: backend
         function onSettingsChanged() { page.sync() }
     }
+    // A card's proximity margin can cover controls on the preceding row.
+    // Track the page once and let each outline sample that same pointer.
+    HoverHandler {
+        id: cardPointer
+        parent: page
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        blocking: false
+    }
     GlassCard {
+        glowSource: cardPointer
         Layout.fillWidth: true
         PanelTitle { text: "Preset"; symbol: "sliders" }
         Flow {
@@ -63,6 +72,7 @@ PageFrame {
             model: page.tasks
             delegate: GlassCard {
                 id: task
+                glowSource: cardPointer
                 required property var modelData
                 required property int index
                 readonly property string provider: page.providers[index] || modelData.fallback
@@ -87,6 +97,7 @@ PageFrame {
         }
     }
     GlassCard {
+        glowSource: cardPointer
         Layout.fillWidth: true
         PanelTitle { text: "Selected services"; symbol: "pulse" }
         Flow {

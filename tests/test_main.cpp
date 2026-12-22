@@ -100,6 +100,9 @@ private slots:
     void developmentScriptUsesActiveSources();
     void completeSavedQuestions();
     void spokenBankVariants();
+    void pausedInvestmentChoice();
+    void changingComparisonRates();
+    void lexicalBeforeEmbeddings();
     void zoomScriptRequiresWordingAndSource();
     void followUpChecks();
     void rejectInvalidCalculations();
@@ -112,6 +115,10 @@ private slots:
     void accelerationProtocol();
     void whisperEngineRouting();
     void livePreviewScheduling();
+    void adaptivePausePolicy();
+    void adaptivePauseAudio();
+    void liveDecisionStreaming();
+    void ollamaPlainAnswerStream();
     void examplePauseBoundaries();
     void exampleSavedAnswers();
     void liveFinalContinuity();
@@ -292,6 +299,88 @@ void CoreTests::completeSavedQuestions()
     index.load({taxes});
     QVERIFY(!answer(taxes.canonical).questionId);
     QVERIFY(!answer(credit.canonical).questionId);
+}
+
+void CoreTests::pausedInvestmentChoice()
+{
+    using namespace ic;
+    QuestionTurn turn;
+    const QString lead = "Would you prefer to make an investment?";
+    const auto tail = TranscriptReconciler::normalizeHeard("Yielded a 30%% IRR or a 40 percent IRR?");
+    const QString whole = "Would you prefer to make an investment that yielded a 30% IRR or a 40% IRR?";
+    QCOMPARE(tail, "Yielded a 30% IRR or a 40% IRR?");
+    QCOMPARE(QuestionRecognizer::pausePolicy(lead, false).waitMs, 0);
+    QVERIFY(turn.finish(lead, false).isEmpty());
+    QCOMPARE(turn.preview(tail), whole);
+    QCOMPARE(turn.finish(tail, false), whole);
+    QVERIFY(!turn.awaitingChoice());
+    QVERIFY(turn.finish(lead, false).isEmpty());
+    QCOMPARE(turn.finish("What is a leveraged buyout?", false), "What is a leveraged buyout?");
+    QVERIFY(turn.finish("Would you rather buy a company?", false).isEmpty());
+    QCOMPARE(turn.finish("Which industry would you avoid?", false), "Which industry would you avoid?");
+    QVERIFY(turn.finish(lead, false).isEmpty());
+    QCOMPARE(turn.finish(whole, false), whole);
+    QVERIFY(turn.finish(lead, false).isEmpty());
+    turn.reset();
+    QCOMPARE(turn.preview(tail), tail);
+    QCOMPARE(turn.finish(lead, true), lead);
+}
+
+void CoreTests::changingComparisonRates()
+{
+    using namespace ic;
+    QuestionRecord row;
+    row.id = 42;
+    row.canonical = "Would you prefer to make an investment that yielded a 20% IRR or a 30% IRR?";
+    row.variants = {"Is a 30% IRR deal always better than a 20% IRR deal?"};
+    row.spoken = "I prefer 30%. A 20% IRR over 3 years beats a 30% IRR over 2 years.";
+    Retriever bank;
+    bank.load({row});
+    const auto guide = [&](const QString &s) { return bank.comparisonGuide(Retriever::spokenKey(s)); };
+    const QString heard = "Would you prefer to make an investment that yielded a 30% IRR or a 40% IRR?";
+    QVERIFY(!bank.savedAnswer(Retriever::spokenKey(heard)).questionId);
+    QCOMPARE(guide(heard).questionId, row.id);
+    QCOMPARE(RefinementValidator::applyHeardNumbers(row.spoken, row.canonical, heard),
+             "I prefer 40%. A 30% IRR over 3 years beats a 40% IRR over 2 years.");
+    const QString reversed = "Is a 40% IRR deal always better than a 15% IRR deal?";
+    QCOMPARE(guide(reversed).questionId, row.id);
+    QCOMPARE(RefinementValidator::applyHeardNumbers(row.spoken, row.canonical, reversed),
+             "I prefer 40%. A 15% IRR over 3 years trails a 40% IRR over 2 years.");
+    QVERIFY(!guide(heard + " What if leverage doubles?").questionId);
+    QVERIFY(!guide(QString(heard).replace("30%", "-30%")).questionId);
+    QVERIFY(!guide(QString(heard).replace("40%", "30%")).questionId);
+    QVERIFY(!guide(QString(heard).replace("40%", "40x")).questionId);
+    auto duplicate = row;
+    duplicate.id = 43;
+    bank.load({row, duplicate});
+    QVERIFY(!guide(heard).questionId);
+}
+
+void CoreTests::lexicalBeforeEmbeddings()
+{
+    using namespace ic;
+    QuestionRecord row;
+    row.id = 1;
+    row.canonical = "How would you evaluate the debt capacity of a business?";
+    row.spoken = "Start with cash flow.";
+    Retriever bank;
+    bank.load({row});
+    bank.setSemanticVectors({{1, {1.f, 0.f}}});
+    const QString heard = "How would you evaluate debt capacity for a business?";
+    QVERIFY(bank.accepts(bank.search(heard)));
+    QVERIFY(!bank.accepts(bank.search(heard, 5, {}, {0.f, 1.f})));
+    const QString paraphrase = "How much borrowing can a business support?";
+    QVERIFY(!bank.accepts(bank.search(paraphrase)));
+    QVERIFY(bank.accepts(bank.search(paraphrase, 5, {}, {1.f, 0.f})));
+    const QVector<float> strong{0.84f, 0.543f};
+    QVERIFY(bank.accepts(bank.search(paraphrase, 5, {}, strong)));
+    QVERIFY(!bank.accepts(bank.search("How much borrowing can a business support at 10%?", 5, {}, strong)));
+    auto other = row;
+    other.id = 2;
+    other.canonical = "Explain the risks of taking on leverage.";
+    bank.load({row, other});
+    bank.setSemanticVectors({{1, {1.f, 0.f}}, {2, {1.f, 0.f}}});
+    QVERIFY(!bank.accepts(bank.search(paraphrase, 5, {}, strong)));
 }
 
 void CoreTests::spokenBankVariants()
@@ -794,6 +883,19 @@ void CoreTests::resumeNameHints()
 
 void CoreTests::contextualNameCorrection()
 {
+    const ic::TranscriptVocabulary role({}, {}, "Cobalt Capital", "SaaS ARR EBITDA ARR");
+    QVERIFY(role.prompt().contains("Cobalt Capital"));
+    QVERIFY(role.prompt().contains("ARR"));
+    QCOMPARE(role.correctNames("Kobalt Capital and Kobalt alone."), QString("Cobalt Capital and Kobalt alone."));
+    const ic::TranscriptVocabulary sounds("Project Koki and Project Phoenix");
+    QCOMPARE(sounds.correctNames("Project Cokie and Project Foenix"), QString("Project Koki and Project Phoenix"));
+    const ic::TranscriptVocabulary collision("Project Koki and Project Cokey");
+    QCOMPARE(collision.correctNames("Project Cokie"), QString("Project Cokie"));
+    QCOMPARE(ic::TranscriptReconciler::normalizeHeard("Eye are are, em oh eye see and ebit duh."),
+             QString("IRR, MOIC and EBITDA."));
+    QCOMPARE(ic::TranscriptReconciler::normalizeHeard("GP carry interest on $15 million"),
+             QString("GP carried interest on $15 million"));
+    QCOMPARE(ic::TranscriptReconciler::normalizeHeard("Notes carry interest at 10%."), QString("Notes carry interest at 10%."));
     const ic::TranscriptVocabulary names(QStringLiteral("Project Koki\nProject Management\nNorthwind Capital"),
                                          QStringLiteral("Tell me about Project Aurora."));
     QCOMPARE(names.correctNames(QStringLiteral("Walk me through project koji?")),
@@ -927,6 +1029,13 @@ void CoreTests::independentFinancialArithmetic()
 void CoreTests::rejectInvalidCalculations()
 {
     using Check = ic::CalculationCheck;
+    QCOMPARE(Check::evaluate("moic(equity(ev(10,12),debt(50,10,20)),40)").value_or(-1), 2.);
+    QCOMPARE(Check::evaluate("fee(300,1.5)").value_or(-1), 4.5);
+    QCOMPARE(Check::evaluate("carry(150-100,20)").value_or(-1), 10.);
+    QCOMPARE(Check::evaluate("carry(-5,20)").value_or(-1), 0.);
+    QCOMPARE(Check::evaluate("change(5,4)").value_or(-1), -20.);
+    for (const auto &bad : {"moic(10,0)", "evil(5,1)", "debt(1,2)", "fee(-1,2)", "carry(10,120)", "change(0,1)"})
+        QVERIFY(!Check::evaluate(bad));
     for (const QString &formula : QStringList{"", "1/0", "100/(4-4)", "2+", "nan", "1 2", "(3+1",
             "2%3", "sqrt(4)", "min(2)", "irr(-5)", "irr(-1,0)", "irr(-100,210,-108)",
             "irr(100,200)", "2^99999", "1^()", "0^0", "1..5", "alert(1)", QString(35,'-')+"1",
@@ -1193,6 +1302,122 @@ void CoreTests::livePreviewScheduling()
     QVERIFY(stream.acceptPreview("New question."));
     stream.finish();
     QVERIFY(!stream.take());
+}
+
+void CoreTests::adaptivePausePolicy()
+{
+    ic::ConversationState state;
+    state.noteQuestion(22, "Walk me through Project Koki.", {});
+    QVERIFY(state.resolveFollowUp("Why did you structure it that way?").contains("Project Koki"));
+    QVERIFY(ic::QuestionRecognizer::usesCandidateProfile("What was the thesis for Project Koki?"));
+    const auto pause = ic::QuestionRecognizer::pausePolicy;
+    QCOMPARE(pause("What is EBITDA?", true).waitMs, 350);
+    QCOMPARE(pause("Walk me through your resume.", true).waitMs, 350);
+    QVERIFY(!pause("Walk me through your resume.", true).predict);
+    QVERIFY(pause("How did you structure that transaction?", false).predict);
+    QCOMPARE(pause("Explain how depreciation works.", false).waitMs, 950);
+    for (const QString &text : QStringList{"What is the IRR?", "How much is interest at 8%?",
+                                            "What happens at fifteen times EBITDA?"}) {
+        QVERIFY(!pause(text, false).predict);
+        QVERIFY(pause(text, true).waitMs >= 1000);
+    }
+    for (const QString &text : QStringList{"If you bought a business at 10x EBITDA.",
+        "What is the value if we buy it at", "What is EBITDA and?", "How would you size debt and what factors?",
+        "Walk me through Project", "Suppose the company has three loans.", "Right?",
+        "What if we increased debt?", "What is the answer, actually", "Why did you?"}) {
+        QVERIFY2(!pause(text, false).waitMs, qPrintable(text));
+        QVERIFY(!pause(text, false).predict);
+    }
+}
+
+void CoreTests::adaptivePauseAudio()
+{
+    ic::LiveWhisper stream;
+    qint64 end = 0;
+    auto feed = [&](int ms, char level) {
+        stream.append(QByteArray(ms * 32, level), end += ms * 16);
+    };
+    feed(1200, 32);
+    QVERIFY(stream.take(0));
+    feed(200, 0);
+    QVERIFY(!stream.take(0));
+    feed(20, 0);
+    auto probe = stream.take(0);
+    QVERIFY(probe && !probe->final && stream.stillPaused(probe->probeVoiceEnd));
+    QVERIFY(!stream.take(350));
+    feed(500, 40);
+    QVERIFY(!stream.commitPause(probe->probeVoiceEnd)); // interviewer continued
+    const auto suspended = stream.take(260);
+    QVERIFY(suspended && suspended->probeVoiceEnd == end);
+    QCOMPARE(suspended->firstSample, 0); // original words retained
+    QCOMPARE(suspended->endSample, end); // synthetic padding cannot move the clock
+    QVERIFY(stream.commitPause(end));
+    QVERIFY(!stream.commitPause(end));
+    feed(2500, 0);
+    QVERIFY(!stream.take(2500)); // no second final
+    feed(700, 32);
+    feed(300, 0);
+    const auto late = stream.take(0);
+    QVERIFY(late);
+    feed(1700, 0);
+    QVERIFY(stream.queuedProbe(late->probeVoiceEnd));
+    QVERIFY(!stream.commitPause(late->probeVoiceEnd));
+    const auto final = stream.take();
+    QVERIFY(final && final->endpoint && final->endSample == end);
+    stream.reset();
+    QVERIFY(!stream.stillPaused(late->probeVoiceEnd));
+}
+
+void CoreTests::ollamaPlainAnswerStream()
+{
+    QTcpServer server;
+    if (!server.listen(QHostAddress::LocalHost))
+        QSKIP("Loopback TCP listeners unavailable.");
+    QString partial, final;
+    bool finished = false;
+    ic::OllamaClient client;
+    client.setBaseUrl(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
+    client.chat("synthetic", "Plain text only", "What is leverage?", false,
+                [&](const QString &chunk) { partial += chunk; },
+                [&](bool ok, const QString &answer, const QString &) {
+                    if (ok) final = answer;
+                    finished = true;
+                }, {}, 380);
+    QTRY_VERIFY(server.hasPendingConnections());
+    auto *socket = server.nextPendingConnection();
+    QByteArray data;
+    connect(socket, &QTcpSocket::readyRead, &client, [&] { data += socket->readAll(); });
+    data += socket->readAll();
+    QTRY_VERIFY(data.contains("\r\n\r\n") && data.endsWith('}'));
+    const auto request = QJsonDocument::fromJson(data.mid(data.indexOf("\r\n\r\n") + 4)).object();
+    QVERIFY(!request.contains("format"));
+    QVERIFY(request["stream"].toBool());
+    QCOMPARE(request["options"].toObject()["num_predict"].toInt(), 380);
+    socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n"
+                  "{\"message\":{\"content\":\"Borrowing \"},\"done\":false}\n");
+    QTRY_COMPARE(partial, QString("Borrowing "));
+    QVERIFY(!finished);
+    socket->write("{\"message\":{\"content\":\"funds.\"},\"done\":true}\n");
+    socket->disconnectFromHost();
+    QTRY_VERIFY(finished);
+    QCOMPARE(final, QString("Borrowing funds."));
+    QCOMPARE(partial, final);
+}
+
+void CoreTests::liveDecisionStreaming()
+{
+    const auto preview = ic::LiveQuestionDecision::preview;
+    QVERIFY(preview(R"({"action":"wait","spokenAnswer":"no answer"})").isEmpty());
+    QVERIFY(preview(R"({"spokenAnswer":"no action yet"})").isEmpty());
+    QVERIFY(preview(R"({"action":"answer","spokenAnswer":"$32 million"})").isEmpty());
+    const QString incomplete = "{\"action\":\"answer\",\"spokenAnswer\":\"Cash flow incr";
+    QCOMPARE(preview(incomplete), QString("Cash flow"));
+    const QString quoted = R"({"action":"answer","spokenAnswer":"Say \"yes\" now","checks":[]})";
+    const QString amount = R"({"action":"answer","spokenAnswer":"Equity is $15 million"})";
+    const QString unicode = R"({"action":"answer","spokenAnswer":"Caf\u00e9 visit"})";
+    QCOMPARE(preview(quoted), QString("Say \"yes\" now"));
+    QCOMPARE(preview(amount), QString("Equity is"));
+    QCOMPARE(preview(unicode), QString::fromUtf8("Café visit"));
 }
 
 void CoreTests::examplePauseBoundaries()

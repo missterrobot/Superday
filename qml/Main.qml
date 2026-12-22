@@ -214,7 +214,6 @@ ApplicationWindow {
     component SectionTab: AppButton {
         id: sectionTab
         required property string glyph
-        readonly property color ink: selected ? Theme.accent : Theme.text
         contentItem: Item {
             implicitWidth: iconLabel.implicitWidth
             implicitHeight: iconLabel.implicitHeight
@@ -1163,7 +1162,7 @@ ApplicationWindow {
                                     }
                                     StateBadge {
                                         visible: group.matching
-                                        text: backend.ollamaMatching ? "Ollama selected" : "Optional · Off"
+                                        text: backend.ollamaMatching ? "Ollama selected" : "Built-in"
                                         tone: backend.ollamaMatching ? Theme.live : Theme.muted
                                     }
                                     ActionButton {

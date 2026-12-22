@@ -7,7 +7,7 @@ Use only where live assistance and sending speech transcripts to the selected pr
 1. Start the native Zoom desktop client. Join the meeting audio using the usual headphones. A Zoom meeting in a Firefox tab has a Firefox audio stream.
 2. Open the CUDA build of Superday. In the session page's **Audio output** menu, select **Zoom only** before starting capture. Select it again when reopening Superday. Choosing a **PC output** records the mix on that device, including music.
 3. With **Automatic** compute, a selected local model such as small.en, and the downloaded large-v3-turbo file alongside it, look for **CUDA** and **turbo number check** in the model status. Test ChatGPT inference before the rehearsal.
-4. Leave **Save transcript** on, check the interview destination and select **Include my mic** if testing both sides. Confirm permission and choose **Start & save**. For an unsaved rehearsal, turn off **Save transcript** and choose **Start without saving**.
+4. Leave **Save transcript** on, check the interview destination and select **Include my mic** if testing both sides. Confirm permission when prompted and choose **Start**. For an unsaved rehearsal, turn off **Save transcript** and check that the save icon disappears before choosing **Start**.
    **Waiting for Zoom** means Superday has no unique active matching stream. Confirm the audio meter reacts to remote speech. Pause the remote speaker while music continues and check for silence in the transcript.
 5. Rehearse a short question, a mid-sentence pause, a correction, and a fresh question. Check the transcript, numbers, and assumptions. Stop if Zoom is not detected or the transcript contains other desktop audio.
 6. Stop the session. If saving, wait for processing to finish and select **Open transcript**. Check the saved words, source labels and any gaps. A silent session should warn that no speech was saved. If you skipped saving, verify that **Save transcript** is back on for the next call.
@@ -18,9 +18,12 @@ The filter separates applications. It cannot separate voices, shared music or ec
 
 ## What the checks mean
 
-- On supported CUDA sessions, a second Whisper decoder checks finalized windows with digits. It compares aligned numeric amounts, rates and multiples. A **Check audio** warning shows alternative readings. The primary transcript remains intact. Different token counts, spelled-out numbers, bare amounts and shared mistakes can evade comparison.
+- Local Whisper checks live pauses after 220 ms. A clear saved question can finish after 350 ms, an explicit unsaved question after 700–950 ms and a complete numerical question after 1,150 ms. These are minimum silence thresholds. Decoding and provider time are additional. Unfinished and uncertain requests keep the normal two-second endpoint. Rehearse both continuous silent packets and a suspended loopback device.
+- When ChatGPT is already selected and connected, a strong unsaved question can start one speculative request during a short pause. It can consume quota even if discarded. Resume speaking before confirmation and check that the prediction never appears or becomes a separate history entry. A confirmed text answer can stream into the overlay. Quantitative questions wait for the completed response.
+- The live ChatGPT path compares aligned amounts, rates and multiples between previews and later decodes of the same window. Supported CUDA sessions can also use a second Whisper decoder. A **Check audio** warning shows alternative readings. The primary transcript remains intact. Different token counts, spelled-out numbers, bare amounts and shared mistakes can evade comparison.
 - On the live ChatGPT route the model can return numerical claims and expressions alongside the spoken answer. A bounded local parser independently calculates supported expressions. **Check math** means a displayed number and the supplied formula disagree beyond printed rounding. Verify the inputs and formula before using either. A missing warning is not proof of accuracy.
 - The grammar accepts numeric literals, parentheses, unary minus, addition, subtraction, multiplication, division, powers, two-argument min and max, and annual irr for a single initial investment followed by nonnegative receipts. IRR returns percentage points. Unsupported expressions, uncertain mappings, irregular dates and ambiguous IRRs are left unchecked. Plain-text retry, handwritten answers, and non-ChatGPT routes are outside this check.
+- Additional checks accept `ev(EBITDA, multiple)`, `equity(EV, net debt)`, `debt(opening, draws, principal repaid)`, `moic(distributions, invested)`, `fee(base, rate)`, `carry(eligible profit, rate)` and `change(old, new)`. Rates and percentage changes use percentage points. Check eligibility, waterfall terms, timing and whether the model used the correct inputs separately.
 
 ## Replaying regression prompts
 
@@ -34,6 +37,8 @@ python3 -B tests/qa/grade_finance.py --precision precision.jsonl
 The screening script tests decisions and numeric presence. Review each result's sign, units, meaning, assumptions and context separately. The nine prompts in `precision_cases.py` have a separate two-decimal key. Check them using the precision specified in each prompt.
 
 ## Recorded follow-up checks
+
+With the starter bank loaded, try this check once with built-in matching and once with Ollama matching after indexing finishes. Say “Would you prefer to make an investment”, pause for about three seconds, then continue “that yielded a 30% IRR or a 40% IRR?” Expect a single adapted answer without using Recover. The source question compares 20% and 30%. The answer should prefer 40% all else equal, then compare 30% over three years with 40% over two. Repeat with an unrelated second question such as “Which industry would you avoid?” and check that the opening fragment is discarded.
 
 The replay screen expects one JSON object per line. Use one-based `scenario` and `turn`, `outcome` such as `ready` or `timeout`, and `ready.answer` for the final overlay answer. Leave `ready` null on timeout. Run the carry check on its own with the folder filter.
 

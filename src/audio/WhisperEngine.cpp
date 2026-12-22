@@ -192,7 +192,7 @@ QString WhisperEngine::transcribe(const QVector<float> &samples16k, const QStrin
         }
         const bool quick = pass == Pass::Preview && !accelerated();
         if (!context_ || !decodeSpeech(context_, samples16k, promptBytes, segments, quick,
-                                       interrupt, interrupt && pass == Pass::Full)) {
+                                       interrupt, interrupt && pass == Pass::Full, pass == Pass::Pause)) {
             if (error)
                 *error = QStringLiteral("Whisper inference failed.");
             return {};

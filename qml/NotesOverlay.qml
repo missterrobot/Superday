@@ -158,6 +158,7 @@ Window {
             hovered: heading.enabled && heading.hovered
             color: heading.hovered || heading.visualFocus ? "#16ffffff" : "transparent"
             GlassEdge {
+                glowSource: notesFrame.glowSource
                 anchors.top: parent.top
                 width: parent.width
                 height: 1
@@ -213,6 +214,7 @@ Window {
     }
 
     GlassEdge {
+        id: notesFrame
         objectName: "notesFrame"
         anchors.fill: parent
         radius: backend.overlayFrameRadius
@@ -376,6 +378,7 @@ Window {
                                 text: modelData
                                 Accessible.name: modelData
                                 indicator: GlassEdge {
+                                    glowSource: notesFrame.glowSource
                                     x: 3
                                     y: 8
                                     implicitWidth: 16
@@ -459,7 +462,7 @@ Window {
                 visible: !notes.barOnly && notes.settings
                 Layout.fillWidth: true
                 spacing: 6
-                GlassEdge { Layout.fillWidth: true; implicitHeight: 1; color: "#27ffffff" }
+                GlassEdge { glowSource: notesFrame.glowSource; Layout.fillWidth: true; implicitHeight: 1; color: "#27ffffff" }
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8

@@ -14,6 +14,10 @@ namespace {
 
 constexpr qsizetype kLiveSpeechLimit = 12000;
 
+const QRegularExpression spokenAmount(
+    QStringLiteral(R"([\d$€£%]|\b(?:minus|negative|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|half|double|twice)\b)"),
+    QRegularExpression::CaseInsensitiveOption);
+
 const QRegularExpression trailingFragment(
     QStringLiteral(R"(\b(?:and what|and what factors|and how|and why|what factors)[.?!,]*$)"),
     QRegularExpression::CaseInsensitiveOption);
@@ -91,6 +95,32 @@ void figureDiff(const QString &canonical, const QString &heard, QStringList *rem
 
 QVector<FigureChange> figureChanges(const QString &canonical, const QString &heard)
 {
+    // The same rate can change roles (20/30 becomes 30/40). Map the
+    // alternatives together, even if the interviewer lists the higher one first.
+    const auto rates = [](const QString &question) {
+        static const QRegularExpression rate(QStringLiteral(R"((\d+(?:\.\d+)?)%\s+IRR\b)"),
+                                              QRegularExpression::CaseInsensitiveOption);
+        QStringList pair;
+        auto it = rate.globalMatch(questionBody(question));
+        while (it.hasNext())
+            pair << it.next().captured(1);
+        if (pair.size() != 2 || figureTokens(question).size() != 2 || pair[0].toDouble() == pair[1].toDouble())
+            return QStringList{};
+        if (pair[0].toDouble() > pair[1].toDouble())
+            pair.swapItemsAt(0, 1);
+        return pair;
+    };
+    const auto from = rates(canonical);
+    if (!from.isEmpty()) {
+        const auto to = rates(heard);
+        if (!to.isEmpty()) {
+            QVector<FigureChange> changes;
+            for (int i = 0; i < 2; ++i)
+                if (from[i] != to[i])
+                    changes.append(FigureChange{from[i] + '%', to[i] + '%'});
+            return changes;
+        }
+    }
     QStringList removed;
     QStringList added;
     figureDiff(canonical, heard, &removed, &added);
@@ -190,6 +220,29 @@ LiveQuestionDecision LiveQuestionDecision::parse(const QString &json)
     return {};
 }
 
+QString LiveQuestionDecision::preview(const QString &json)
+{
+    // Only show prose after an unambiguous action. Decode JSON escapes with
+    // Qt, including split Unicode escapes. Never display checks or raw JSON.
+    static const QRegularExpression prefix(QStringLiteral(
+        R"rx(^\s*\{\s*"action"\s*:\s*"answer"\s*,\s*"spokenAnswer"\s*:\s*"((?:[^"\\]|\\.)*))rx"));
+    const auto match = prefix.match(json);
+    if (!match.hasMatch())
+        return {};
+    const QString quoted = QStringLiteral("[\"") + match.captured(1) + QStringLiteral("\"]");
+    const auto array = QJsonDocument::fromJson(quoted.toUtf8()).array();
+    if (array.isEmpty())
+        return {};
+    QString answer = array.first().toString();
+    // Stop before amounts. Numeric results only belong to the audited final.
+    const auto number = spokenAmount.match(answer);
+    if (number.hasMatch())
+        answer.truncate(number.capturedStart());
+    if (match.capturedEnd() == json.size() && !number.hasMatch())
+        answer = answer.left(qMax<qsizetype>(0, answer.lastIndexOf(' ')));
+    return answer.trimmed();
+}
+
 void ConversationState::noteQuestion(qint64 questionId, const QString &question, const QStringList &concepts)
 {
     snapshot_.previousQuestion = question;
@@ -237,7 +290,7 @@ void ConversationState::finishLiveSpeech()
 QString ConversationState::resolveFollowUp(const QString &utterance) const
 {
     static const QRegularExpression reference(
-        QStringLiteral(R"(\b(that (deal|company|asset|transaction)|previous|elaborate|its|their|what happened|the downside|the investment thesis|the thesis|why was|and what|what about)\b)"),
+        QStringLiteral(R"(\b(that (deal|company|asset|transaction|project)|previous|elaborate|its|their|what happened|the downside|the investment thesis|the thesis|why was|and what|what about|how about|you (?:structure|choose|approach|handle|change) (?:it|that)|in that case|why so)\b)"),
         QRegularExpression::CaseInsensitiveOption);
     const bool refers = reference.match(utterance).hasMatch();
     if (!refers)
@@ -265,12 +318,34 @@ QString QuestionTurn::preview(const QString &segment) const
     const QString current = segment.simplified();
     if (lead_.isEmpty() || current.startsWith(lead_, Qt::CaseInsensitive))
         return current;
+    if (awaitingChoice()) {
+        // A decoder may punctuate the stem before the alternatives arrive.
+        // Never attach a fresh request or a later conversation to it.
+        static const QRegularExpression continuation(
+            QStringLiteral(R"(^(?:that|which(?=\s+(?:yield|return|generat|earn|pay|paid|has|had|is|was|offers?))|with|at|yield(?:s|ed|ing)?|return(?:s|ed|ing)?|generat(?:es?|ed|ing)|earn(?:s|ed|ing)?|pay(?:s|ing)?|paid|or|versus|between)\b)"),
+            QRegularExpression::CaseInsensitiveOption);
+        if (choiceAge_.hasExpired(12000) || (!current.isEmpty() && !continuation.match(current).hasMatch()))
+            return current;
+        if (current.isEmpty())
+            return lead_;
+        QString tail = current;
+        tail[0] = tail.at(0).toLower();
+        static const QRegularExpression verb(QStringLiteral(R"(^(?:yields?|yielded|returns?|returned|generated|generates|earns?|earned|pays|paid)\b)"));
+        return lead_ + (verb.match(tail).hasMatch() ? QStringLiteral(" that ") : QStringLiteral(" ")) + tail;
+    }
     return (lead_ + QLatin1Char(' ') + current).trimmed();
 }
 
 QString QuestionTurn::finish(const QString &segment, bool exactBankMatch)
 {
     const QString question = preview(segment);
+    reset();
+    if (!exactBankMatch && QuestionRecognizer::openChoice(question)) {
+        static const QRegularExpression punctuation(QStringLiteral(R"([.?!,…]+$)"));
+        lead_ = QString(question).remove(punctuation);
+        choiceAge_.start();
+        return {};
+    }
     static const QRegularExpression unfinished(
         QStringLiteral(R"(\b(and|or|because|if|assuming|given|about|through|with|the|a|your|was|were|would|could|is|are|of|to|can you|tell me|walk me|what was the)[,.?!…]*$)"),
         QRegularExpression::CaseInsensitiveOption);
@@ -279,11 +354,18 @@ QString QuestionTurn::finish(const QString &segment, bool exactBankMatch)
         lead_ = question.right(2000);
         return {};
     }
-    reset();
     if (exactBankMatch || (asks && question.count(QLatin1Char(' ')) >= 2)
         || (asks && question.endsWith(QLatin1Char('?'))))
         return question;
     return {};
+}
+
+bool QuestionRecognizer::openChoice(const QString &utterance)
+{
+    static const QRegularExpression stem(QStringLiteral(
+        R"(\bwould you (?:prefer|(?:prefer to|rather) (?:make|buy|choose|take|invest in|acquire)) (?:an?|the) (?:investment|deal|business|company|asset|fund|project|opportunity)[.?!,…]*$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    return stem.match(utterance.trimmed()).hasMatch();
 }
 
 bool QuestionRecognizer::likelyQuestion(const QString &utterance)
@@ -308,6 +390,43 @@ bool QuestionRecognizer::likelyQuestion(const QString &utterance)
 bool QuestionRecognizer::completeAtPause(const QString &utterance)
 {
     return !trailingFragment.match(utterance).hasMatch() && !QuestionTurn{}.finish(utterance, false).isEmpty();
+}
+
+bool QuestionRecognizer::quantitative(const QString &utterance)
+{
+    static const QRegularExpression figures(QStringLiteral(
+        R"(\b(?:calculate|compute|how much|how many|what if|percent|basis points|times|multiple|moic|irr|carry|dilution|accretion|plus)\b)"),
+        QRegularExpression::CaseInsensitiveOption);
+    return spokenAmount.match(utterance).hasMatch() || figures.match(utterance).hasMatch();
+}
+
+QuestionRecognizer::Pause QuestionRecognizer::pausePolicy(const QString &utterance, bool saved)
+{
+    const auto text = utterance.simplified();
+    // Punctuation is only a prediction from the decoder. Require a real
+    // request and reject unfinished clauses even when they end with '?'.
+    static const QRegularExpression unfinished(QStringLiteral(
+        R"((?:[,;:…\-]|\.\.\.|\b(?:if|then|than|but|so|whether|including|between|versus|at|in|on|from|for|by|as|after|before|into|and|or|can|did|do|you|we|they|an|it would|let's say|suppose|assume|such as|what about|how about|walk me through|tell me about|project|divided by|multiplied by|plus|minus|times|point|sorry|actually)[.?!]*)$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (text.isEmpty() || unfinished.match(text).hasMatch() || !completeAtPause(text))
+        return {};
+    static const QRegularExpression explicitAsk(QStringLiteral(
+        R"(^(?:(?:okay|ok|so|alright|please|um|uh)[, ]+)*(?:what|when|where|which|who|why|how|can you|could you|would you|did you|have you|describe|define|explain|walk me|tell me|give me|talk about|compare|calculate|compute)\b)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const bool direct = explicitAsk.match(text).hasMatch();
+    if (!saved && (!direct || text.count(' ') < 2))
+        return {};
+    static const QRegularExpression conditional(QStringLiteral(R"(\b(if|assuming|given|suppose|imagine|unless|except|instead|actually|correction|sorry|i mean|scratch that)\b)"),
+                                                 QRegularExpression::CaseInsensitiveOption);
+    if (conditional.match(text).hasMatch())
+        return {};
+    if (quantitative(text))
+        return {1150, false};
+    if (saved)
+        return {350, false};
+    const bool strong = text.endsWith('?') && text.count('?') == 1 && text.count(' ') >= 3
+        && !text.contains(QStringLiteral(". "));
+    return {strong ? 700 : 950, strong};
 }
 
 QString QuestionRecognizer::exampleQuestion(const QString &utterance)
@@ -411,7 +530,8 @@ bool QuestionRecognizer::usesCandidateProfile(const QString &utterance)
                        R"(|\b(have|did) you (work|worked|enjoy|enjoyed|like|liked|build|built|lead|led)\b)"
                        R"(|\byou (worked|led|enjoyed|like|liked|joined|left|built)\b)"),
         QRegularExpression::CaseInsensitiveOption);
-    return personal.match(text).hasMatch();
+    static const QRegularExpression project(QStringLiteral(R"(\b[Pp]roject\s+\p{Lu}[\p{L}]{3,}\b)"));
+    return personal.match(text).hasMatch() || project.match(text).hasMatch();
 }
 
 QString RefinementValidator::partialSpoken(const QString &json)
@@ -471,6 +591,20 @@ QString RefinementValidator::applyHeardNumbers(const QString &answer, const QStr
     }
     for (int i = 0; i < changes.size(); ++i)
         out.replace(QStringLiteral("\uE000%1\uE001").arg(i), changes.at(i).to);
+    // Recheck illustrative holding-period comparisons after substituting rates.
+    static const QRegularExpression example(QStringLiteral(
+        R"((\d+(?:\.\d+)?)% IRR over (\d+) years? (beats) (?:a |an )?(\d+(?:\.\d+)?)% IRR over (\d+) years?)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto match = example.match(out);
+    if (match.hasMatch()) {
+        const auto multiple = [&](int group) {
+            return std::pow(1.0 + match.captured(group).toDouble() / 100.0, match.captured(group + 1).toInt());
+        };
+        const auto left = multiple(1), right = multiple(4);
+        if (qFuzzyCompare(left, right) || left < right)
+            out.replace(match.capturedStart(3), match.capturedLength(3),
+                        qFuzzyCompare(left, right) ? QStringLiteral("matches") : QStringLiteral("trails"));
+    }
     return refreshCompoundGrowth(out, changes);
 }
 

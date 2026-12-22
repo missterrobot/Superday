@@ -4,6 +4,8 @@
 #include <QQuickTextDocument>
 
 #include <QFuture>
+#include <QElapsedTimer>
+#include <optional>
 
 #include "ai/ChatGptAuth.h"
 #include "ai/OllamaClient.h"
@@ -138,6 +140,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString answerSource READ answerSource NOTIFY sessionChanged)
     Q_PROPERTY(bool collecting READ collecting NOTIFY sessionChanged)
     Q_PROPERTY(bool checkingQuestion READ checkingQuestion NOTIFY sessionChanged)
+    Q_PROPERTY(QString decisionPreview READ decisionPreview NOTIFY sessionChanged)
     Q_PROPERTY(bool transcribing READ transcribing NOTIFY sessionChanged)
     Q_PROPERTY(bool refinementEnabled READ refinementEnabled NOTIFY settingsChanged)
     Q_PROPERTY(bool liveGenerationEnabled READ liveGenerationEnabled NOTIFY settingsChanged)
@@ -294,7 +297,8 @@ public:
     bool answerFromEarlier() const { return answerFromEarlier_; }
     QString answerSource() const { return answerSource_; }
     bool collecting() const { return collecting_; }
-    bool checkingQuestion() const { return checkingQuestion_; }
+    bool checkingQuestion() const { return checkingQuestion_ && predictedSpeech_.isEmpty(); }
+    QString decisionPreview() const { return decisionPreview_; }
     bool transcribing() const { return transcribing_; }
     bool refinementEnabled() const;
     bool liveGenerationEnabled() const;
@@ -452,12 +456,12 @@ private:
     void reloadQuestions();
     RetrievalHit savedAnswerFor(const QString &speech) const;
     void handleUtterance(const QString &text, bool commit, qint64 endSample = -1, bool example = false);
-    void applyUtterance(const QString &text, bool commit, const QVector<float> &queryEmbedding, bool allowModel,
+    void applyUtterance(const QString &text, bool commit, const std::optional<QVector<float>> &embedding, bool allowModel,
                         bool recovered = false, qint64 endSample = -1, const QString &decidedAnswer = {});
     bool usesChatGptQuestionCheck() const;
     void speechResumed();
     void cancelQuestionCheck();
-    void checkLiveQuestion(const QString &latestSpeech, qint64 endSample);
+    void checkLiveQuestion(const QString &latestSpeech, qint64 endSample, bool predict = false);
     void applyMatchTuning();
     void indexQuestionMeanings();
     bool wantsSemanticMatch() const;
@@ -470,6 +474,7 @@ private:
     void resourceFinished(const QString &file, const QString &error);
     void requestGenerated(const QString &utterance);
     void watchLiveAnswer(const QString &token);
+    void cancelLiveAnswer();
     void continueGeneration();
     void dispatchText(const QString &purpose, const QString &modelHint, const QString &instructions, const QString &input,
                       const QJsonObject &schema, int maxTokens, const std::function<void(CompletionResult)> &done,
@@ -575,6 +580,10 @@ private:
     bool transcribing_ = false;
     bool collecting_ = false;
     bool checkingQuestion_ = false;
+    QString predictedSpeech_;
+    QString decisionPreview_;
+    std::function<void()> confirmPrediction_;
+    bool predictionAttempted_ = false;
     int questionCheckSerial_ = 0;
     qint64 latestSpeechStart_ = -1;
     qint64 stableQuestionId_ = 0;
@@ -605,6 +614,7 @@ private:
     int refinementSerial_ = 0;
     QString audioDevice_ = QStringLiteral("default");
     QString activeQuestionToken_;
+    QPointer<QNetworkReply> liveOllamaReply_;
     QString chatgptStatus_ = QStringLiteral("Not signed in");
     QString ollamaStatus_ = QStringLiteral("Not checked");
     bool ollamaReachable_ = false;
@@ -661,6 +671,14 @@ private:
     bool whisperBusy_ = false;
     int whisperSerial_ = 0;
     QTimer speechEndpointTimer_;
+    QTimer pauseProbeTimer_;
+    QElapsedTimer lastVoice_;
+    qint64 decodingProbe_ = -1;
+    qint64 previewStart_ = -1;
+    QString previewFigures_;
+    int pauseDuration() const;
+    void considerPause(qint64 voiceEnd, qint64 firstSample, qint64 endSample,
+                       const WindowResult &result, const QString &joined, bool example);
     LiveWhisper liveWhisper_;
     std::atomic_bool cancelPreview_{false};
     RecoveryAudio recentAudio_;

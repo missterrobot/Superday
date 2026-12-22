@@ -82,6 +82,9 @@ QString TranscriptReconciler::stitch(const QString &prior, const QString &window
 QString TranscriptReconciler::normalizeHeard(const QString &text)
 {
     QString out = text;
+    static const QRegularExpression percentage(QStringLiteral(R"((?<=\d)\s*(?:%+(?:\s*%)*|percent\b)(?:\s*%)*)"),
+                                                QRegularExpression::CaseInsensitiveOption);
+    out.replace(percentage, QStringLiteral("%"));
     out.replace(QRegularExpression(QStringLiteral("\\bebit\\s*da\\b"), QRegularExpression::CaseInsensitiveOption),
                 QStringLiteral("EBITDA"));
     out.replace(QRegularExpression(QStringLiteral("\\bebda\\b"), QRegularExpression::CaseInsensitiveOption),
@@ -97,6 +100,20 @@ QString TranscriptReconciler::normalizeHeard(const QString &text)
         QStringLiteral(R"(\bGPU[- ]led(?=\s+(?:continuation|secondar(?:y|ies))\b))"), QRegularExpression::CaseInsensitiveOption);
     out.replace(accretive, QStringLiteral("accretive"));
     out.replace(gpLed, QStringLiteral("GP-led"));
+    static const QRegularExpression ebitda(QStringLiteral(R"(\b(?:e[ .-]+b[ .-]+i[ .-]+t[ .-]+d[ .-]+a|ebit[ -]+duh)\b)"),
+                                           QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression irr(QStringLiteral(R"(\b(?:eye|i)[ -]+(?:are|r)[ -]+(?:are|r)\b)"),
+                                        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression moic(QStringLiteral(R"(\b(?:em|m)[ -]+(?:oh|o)[ -]+(?:eye|i)[ -]+(?:see|c)\b)"),
+                                         QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression carry(QStringLiteral(R"(\bcarry interest\b)"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression partnership(QStringLiteral(R"(\b(?:gp|lp|lps|sponsor|general partner|limited partners?|waterfall|fund)\b)"),
+                                                QRegularExpression::CaseInsensitiveOption);
+    out.replace(ebitda, QStringLiteral("EBITDA"));
+    out.replace(irr, QStringLiteral("IRR"));
+    out.replace(moic, QStringLiteral("MOIC"));
+    if (partnership.match(out).hasMatch())
+        out.replace(carry, QStringLiteral("carried interest"));
     return out;
 }
 

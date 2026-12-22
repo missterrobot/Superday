@@ -94,50 +94,69 @@ Dialog {
             spacing: 14
             model: panel.record.lines || []
             ScrollBar.vertical: ScrollBar {}
-            delegate: ColumnLayout {
+            delegate: Item {
                 id: line
                 required property var modelData
                 readonly property var row: modelData
-                readonly property bool editing: panel.editId===row.id
-                width: list.width-18
-                spacing: 6
-                Rectangle { Layout.fillWidth: true; implicitHeight: line.row.id===panel.highlight?3:1; color: line.row.id===panel.highlight?Theme.accent:Theme.line }
-                RowLayout {
-                    Layout.fillWidth: true
-                    TextLine {
-                        text: (line.row.id===panel.highlight?"Debrief source    ·    ":"")+(line.row.speaker?line.row.speaker+"  ·  ":"")+line.row.source+"    "+panel.stamp(line.row.start)+" – "+panel.stamp(line.row.end)
-                            +(line.row.gap?"   ·   Gap":line.row.revision?"   ·   Corrected":"")
-                        color: line.row.gap?Theme.warn:line.row.source==="You"?Theme.live:Theme.accent
-                    }
-                    Action {
-                        visible: panel.editable && !line.row.gap && !line.editing
-                        text: "Correct"; quiet: true
-                        onClicked: { words.text=line.row.text; name.text=line.row.speaker||""; panel.editId=line.row.id }
-                    }
-                }
-                TextEdit {
-                    id: words
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    textFormat: TextEdit.PlainText
-                    wrapMode: TextEdit.Wrap
-                    readOnly: !line.editing
-                    selectByMouse: true
-                    text: line.row.text
-                    font.pixelSize: 14
-                    color: line.row.gap?Theme.warn:Theme.text
-                    selectionColor: Theme.accent
-                    selectedTextColor: Theme.ink
-                }
-                RowLayout {
-                    visible: line.editing
-                    Layout.fillWidth: true
-                    TextField { id: name; Layout.fillWidth: true; maximumLength: 80; placeholderText: "Speaker name (optional)" }
-                    Action { text: "Cancel"; onClicked: {words.text=line.row.text;panel.editId=0} }
-                    Action {
-                        text: "Save correction"
-                        enabled: !!words.text.trim()
-                        onClicked: if(backend.history.correct(panel.session,line.row.id,words.text,name.text)) panel.refresh()
+                readonly property bool editing: panel.editId === row.id
+                readonly property bool mine: row.source === "You"
+                width: list.width - 16
+                height: bubble.height
+                Rectangle {
+                    id: bubble
+                    objectName: "speech-" + line.row.id
+                    width: line.editing ? line.width : Math.min(line.width, Math.max(310, line.width * 0.8))
+                    x: line.mine ? line.width - width : 0
+                    height: contents.implicitHeight + 20
+                    radius: Theme.radius
+                    color: line.mine ? "#25313b" : Theme.panelAlt
+                    border.color: line.row.id === panel.highlight ? Theme.accent : line.row.gap ? Theme.warn : "transparent"
+                    ColumnLayout {
+                        id: contents
+                        x: 14
+                        y: 10
+                        width: parent.width - 28
+                        spacing: 4
+                        RowLayout {
+                            Layout.fillWidth: true
+                            TextLine {
+                                text: (line.row.id === panel.highlight ? "Debrief source · " : "")
+                                    + (line.mine ? "You" : line.row.speaker || "Interviewer")
+                                    + "   " + panel.stamp(line.row.start) + " – " + panel.stamp(line.row.end)
+                                    + (line.row.gap ? "   ·   Gap" : line.row.revision ? "   ·   Corrected" : "")
+                                color: line.row.gap?Theme.warn:line.mine ? Theme.live : Theme.accent
+                            }
+                            Action {
+                                visible: panel.editable && !line.row.gap && !line.editing
+                                text: "Correct"; quiet: true
+                                onClicked: { words.text=line.row.text; name.text=line.row.speaker||""; panel.editId=line.row.id }
+                            }
+                        }
+                        TextEdit {
+                            id: words
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            textFormat: TextEdit.PlainText
+                            wrapMode: TextEdit.Wrap
+                            readOnly: !line.editing
+                            selectByMouse: true
+                            text: line.row.text
+                            font.pixelSize: 14
+                            color: line.row.gap?Theme.warn:Theme.text
+                            selectionColor: Theme.accent
+                            selectedTextColor: Theme.ink
+                        }
+                        RowLayout {
+                            visible: line.editing
+                            Layout.fillWidth: true
+                            TextField { id: name; Layout.fillWidth: true; maximumLength: 80; placeholderText: "Speaker name (optional)" }
+                            Action { text: "Cancel"; onClicked: {words.text=line.row.text;panel.editId=0} }
+                            Action {
+                                text: "Save correction"
+                                enabled: !!words.text.trim()
+                                onClicked: if(backend.history.correct(panel.session,line.row.id,words.text,name.text)) panel.refresh()
+                            }
+                        }
                     }
                 }
             }

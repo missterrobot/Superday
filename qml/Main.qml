@@ -29,17 +29,32 @@ ApplicationWindow {
     }
     Connections {
         target: backend.tracker
-        function onReminder() { followUpReminder.open() }
+        function onReminder() {
+            followUpReminder.cutoff = Math.floor(Date.now() / 1000)
+            if (followUpReminder.task) followUpReminder.open()
+        }
     }
     Popup {
         id: followUpReminder
+        property double cutoff: 0
+        readonly property var task: !cutoff || backend.sessionOpen ? null :
+            (backend.tracker.view.tasks || []).find(t => t.state === "Pending" && t.due && t.due <= cutoff)
+        onTaskChanged: if (!task && visible) close()
         parent: Overlay.overlay
         x: parent.width - width - 20
         y: 66
         padding: 15
         background: GlassEdge { color: Theme.panel; radius: 10; border.color: Theme.accent }
         RowLayout {
-            Label { text: "Reminder due"; color: Theme.text }
+            Label {
+                readonly property var t: followUpReminder.task || ({})
+                text: t.kind ? t.title || "Reminder due" : t.key ? t.text :
+                      "Thank " + (t.name || "your interviewer") + (t.company ? " · " + t.company : "")
+                textFormat: Text.PlainText
+                Layout.maximumWidth: 280
+                elide: Text.ElideRight
+                color: Theme.text
+            }
             AppButton {
                 text: "Review"
                 prominent: true
@@ -51,6 +66,11 @@ ApplicationWindow {
                 }
             }
             AppButton { text: "Later"; onClicked: followUpReminder.close() }
+            AppButton {
+                objectName: "dismissDueReminder"
+                text: followUpReminder.task?.kind ? "Mark done" : "Dismiss"
+                onClicked: if (followUpReminder.task) backend.tracker.dismissReminder(followUpReminder.task)
+            }
         }
     }
     title: "Superday"
@@ -872,8 +892,15 @@ ApplicationWindow {
                     PageFrame {
                         id: prepPage
                         title: "Interview preparation"
+                        HoverHandler {
+                            id: prepPointer
+                            parent: prepPage
+                            blocking: false
+                            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                        }
                         PreparationNotes {
                             id: prepNotes
+                            glowSource: prepPointer
                             Layout.fillWidth: true
                             onSectionChanged: prepPage.contentY = 0
                             onRequestDelete: function(id) {
@@ -883,6 +910,7 @@ ApplicationWindow {
                         }
                         GlassCard {
                             visible: prepNotes.section === "workspace"
+                            glowSource: prepPointer
                             enabled: !backend.sessionOpen
                             title: "Workspace"
                             Layout.fillWidth: true
@@ -944,40 +972,6 @@ ApplicationWindow {
                                 font.pixelSize: Theme.fontBody
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
-                            }
-                        }
-                        GlassCard {
-                            visible: prepNotes.section === "workspace"
-                            enabled: !backend.sessionOpen
-                            title: "Questions"
-                            Layout.fillWidth: true
-                            Label {
-                                text: backend.searchableQuestionCount + " searchable questions"
-                                color: Theme.text
-                                font.pixelSize: Theme.fontBody
-                                wrapMode: Text.WordWrap
-                                Layout.fillWidth: true
-                            }
-                            Label {
-                                text: backend.workspaceQuestionCount + " in this workspace · "
-                                    + backend.questionBankCount + " in the shared bank"
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontSmall
-                                wrapMode: Text.Wrap
-                                Layout.fillWidth: true
-                            }
-                            Label {
-                                text: backend.retrievalMode
-                                color: Theme.muted
-                                font.pixelSize: Theme.fontBody
-                                wrapMode: Text.WordWrap
-                                Layout.fillWidth: true
-                            }
-                            Flow {
-                                Layout.fillWidth: true
-                                spacing: 8
-                                AppButton { text: "Open Talk Track"; prominent: true; onClicked: backend.page = "talk" }
-                                AppButton { text: "Open Question Bank"; onClicked: backend.page = "library" }
                             }
                         }
                     }
@@ -1200,8 +1194,59 @@ ApplicationWindow {
             PageHost {
                 sourceComponent: Component {
                     PageFrame {
+                        id: transcriptionPage
                         title: "Transcription"
+                        HoverHandler {
+                            id: transcriptionPointer
+                            parent: transcriptionPage
+                            blocking: false
+                            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                        }
+                        component TranscriptionSwitch: Switch {
+                            id: transcriptionToggle
+                            indicator: GlassEdge {
+                                trackInsideOnly: true
+                                x: transcriptionToggle.leftPadding
+                                y: (transcriptionToggle.height - height) / 2
+                                implicitWidth: 43
+                                implicitHeight: 24
+                                radius: 12
+                                color: transcriptionToggle.checked ? Theme.accent : Theme.line
+                                border.color: transcriptionToggle.visualFocus ? Theme.text : color
+                                Rectangle {
+                                    width: 18; height: 18; radius: 9
+                                    x: 3 + 19 * transcriptionToggle.visualPosition
+                                    y: 3
+                                    color: transcriptionToggle.checked ? Theme.ink : Theme.text
+                                }
+                            }
+                        }
                         GlassCard {
+                            glowSource: transcriptionPointer
+                            Layout.fillWidth: true
+                            RowLayout {
+                                Layout.fillWidth: true
+                                PanelTitle { text: "Save transcripts"; symbol: "save" }
+                                TranscriptionSwitch {
+                                    objectName: "saveInterviewSpeech"
+                                    Accessible.name: "Save transcripts"
+                                    enabled: !backend.sessionOpen
+                                    checked: backend.saveTranscripts
+                                    onToggled: backend.setPreference("transcript.save", checked ? "1" : "0")
+                                }
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                color: Theme.muted
+                                wrapMode: Text.Wrap
+                                font.pixelSize: 13
+                                text: backend.saveTranscripts
+                                    ? "Saves encrypted text. Your microphone is transcribed locally after the call. No audio file is kept."
+                                    : "Live answers still work. No transcript is saved and your microphone stays off."
+                            }
+                        }
+                        GlassCard {
+                            glowSource: transcriptionPointer
                             Layout.fillWidth: true
                             RowLayout {
                                 Layout.fillWidth: true
@@ -1238,7 +1283,7 @@ ApplicationWindow {
                                     onClicked: backend.loadWhisperModel()
                                 }
                             }
-                            GlassEdge { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
+                            GlassEdge { glowSource: transcriptionPointer; Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 10
@@ -1257,33 +1302,17 @@ ApplicationWindow {
                                         wrapMode: Text.Wrap
                                     }
                                 }
-                                Switch {
-                                    id: accelerationSwitch
+                                TranscriptionSwitch {
                                     objectName: "whisperAcceleration"
                                     Accessible.name: "Hardware acceleration for transcription"
                                     enabled: backend.accelerationAvailable
                                     checked: enabled && backend.accelerationEnabled
                                     onToggled: backend.accelerationEnabled = checked
-                                    palette.highlight: Theme.accent
-                                    indicator: GlassEdge {
-                                        x: accelerationSwitch.leftPadding
-                                        y: (accelerationSwitch.height - height) / 2
-                                        implicitWidth: 43
-                                        implicitHeight: 24
-                                        radius: 12
-                                        color: accelerationSwitch.checked ? Theme.accent : Theme.line
-                                        border.color: accelerationSwitch.visualFocus ? Theme.text : color
-                                        Rectangle {
-                                            width: 18; height: 18; radius: 9
-                                            x: 3 + 19 * accelerationSwitch.visualPosition
-                                            y: 3
-                                            color: accelerationSwitch.checked ? Theme.ink : Theme.text
-                                        }
-                                    }
                                 }
                             }
                         }
                         GlassCard {
+                            glowSource: transcriptionPointer
                             Layout.fillWidth: true
                             RowLayout {
                                 Layout.fillWidth: true

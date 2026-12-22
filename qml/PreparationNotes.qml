@@ -6,6 +6,7 @@ import Superday
 ColumnLayout {
     id: prep
     objectName: "preparationNotes"
+    required property HoverHandler glowSource
     spacing: 12
     signal requestDelete(var id)
     property string section: "workspace"
@@ -121,9 +122,20 @@ ColumnLayout {
                 required property var modelData
                 objectName: "prep-" + modelData[0]
                 text: modelData[1]
-                selected: prep.section === modelData[0]
+                readonly property bool current: prep.section === modelData[0]
+                Accessible.selected: current
+                textColor: current ? Theme.accent : Theme.text
                 quiet: true
                 onClicked: prep.switchSection(modelData[0])
+                Rectangle {
+                    visible: parent.current
+                    anchors.bottom: parent.bottom
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: parent.width - 24
+                    height: 2
+                    radius: 1
+                    color: Theme.accent
+                }
             }
         }
     }
@@ -139,6 +151,7 @@ ColumnLayout {
     }
 
     GlassCard {
+        glowSource: prep.glowSource
         Layout.fillWidth: true
         visible: prep.assigned && ["intro", "questions", "outro"].includes(prep.section)
         title: prep.asking ? "Questions to ask the interviewer"
@@ -158,7 +171,7 @@ ColumnLayout {
                 font.pixelSize: 16
                 placeholderText: prep.asking ? "Write a question for the interviewer…"
                     : prep.section === "intro" ? "Introduce yourself in your own words…" : "How would you like to close the conversation?"
-                background: GlassEdge { radius: 8; color: Theme.bg; border.color: editor.activeFocus ? Theme.accent : Theme.line }
+                background: GlassEdge { glowSource: prep.glowSource; radius: 8; color: Theme.bg; border.color: editor.activeFocus ? Theme.accent : Theme.line }
                 onTextChanged: if (!prep.failed) prep.notice = ""
             }
         }
@@ -262,6 +275,7 @@ ColumnLayout {
     }
 
     GlassCard {
+        glowSource: prep.glowSource
         Layout.fillWidth: true
         visible: prep.asking && prep.assigned && prep.questions.length > 0
         title: "My list  ·  " + prep.questions.length
@@ -316,6 +330,7 @@ ColumnLayout {
     }
 
     GlassCard {
+        glowSource: prep.glowSource
         visible: prep.section === "notes"
         Layout.fillWidth: true
         title: "Past calls"

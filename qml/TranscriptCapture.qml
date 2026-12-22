@@ -6,7 +6,6 @@ import Superday
 GlassCard {
     id: root
     required property bool saving
-    signal restoreDefault()
     readonly property var history: backend.history
     readonly property var result: history.lastResult
     readonly property string source: backend.audioDevice
@@ -17,14 +16,11 @@ GlassCard {
                                     && (saving || !!tracker.view.current?.id)
     readonly property bool linked: hasRole && tracker.linkSession
     readonly property bool narrow: width < 680
-    readonly property int mode: !saving ? 0 : includeMic.checked ? 2 : 1
+    readonly property int mode: !saving ? 0 : backend.whisperModel && mic.currentIndex >= 0 ? 2 : 1
     readonly property var durations: [90, 30, 7, 1, 0]
     readonly property string problem: !saving ? ""
-        : !backend.transcriptionConfigured ? "Set up transcription under Audio source or turn off Save transcript."
         : !backend.audioDevices.includes(backend.audioDevice) ? "Choose an available audio source."
-        : backend.examplePlayback !== "stopped" ? "Finish example playback before saving an interview."
-        : mode === 2 && !backend.whisperModel ? "Choose a local Whisper model to include your microphone."
-        : mode === 2 && mic.currentIndex < 0 ? "Choose a microphone or turn off Include my mic."
+        : backend.examplePlayback !== "stopped" ? "Stop the example to start a saved interview."
         : ""
     readonly property bool ready: !saving || (!problem && (!history.requiresConfirmation || permission.checked))
     readonly property var destinations: {
@@ -57,19 +53,11 @@ GlassCard {
         permission.checked = false
         startError = ""
     }
-    onSavingChanged: {
-        if (!saving) includeMic.checked = false
-        resetPermission()
-    }
+    onSavingChanged: resetPermission()
+    onModeChanged: resetPermission()
     onSourceChanged: if (!open) resetPermission()
     onProviderChanged: if (!open) resetPermission()
-    onOpenChanged: {
-        if (!open) {
-            includeMic.checked = false
-            resetPermission()
-            restoreDefault()
-        }
-    }
+    onOpenChanged: if (!open) resetPermission()
     Connections {
         target: backend
         function onDataChanged() { if (!root.open) root.resetPermission() }
@@ -140,15 +128,6 @@ GlassCard {
             RowLayout {
                 visible: root.saving
                 Layout.fillWidth: root.narrow
-                Choice {
-                    id: includeMic
-                    objectName: "includeInterviewMic"
-                    text: "Include my mic"
-                    onCheckedChanged: {
-                        root.resetPermission()
-                        if (checked) root.history.refreshDevices()
-                    }
-                }
                 Glyph {
                     objectName: "transcriptSaveIcon"
                     name: "save"
@@ -171,28 +150,30 @@ GlassCard {
             }
         }
         RowLayout {
-            visible: root.mode === 2
+            visible: root.saving
             Layout.fillWidth: true
+            Label {
+                text: root.mode === 2 ? "Your mic" : "Interviewer only"
+                font.pixelSize: Theme.fontBody
+                color: root.mode === 2 ? Theme.live : Theme.warn
+            }
             SettingsPicker {
                 id: mic
                 objectName: "interviewMic"
-                Accessible.name: "Transcript microphone"
+                Accessible.name: "Your microphone for the saved transcript"
+                enabled: !!root.history.microphones.length && !!backend.whisperModel
                 model: root.history.microphones
-                displayText: currentIndex < 0 ? "No microphone detected" : currentText
+                displayText: !backend.whisperModel ? "Choose local Whisper to transcribe your mic"
+                    : currentIndex < 0 ? "No microphone available" : currentText
                 onCurrentTextChanged: root.resetPermission()
             }
             ActionButton { symbol: "refresh"; hint: "Refresh inputs"; onClicked: root.history.refreshDevices() }
         }
         Note {
-            visible: root.mode === 2
-            text: "Mute your microphone in Superday separately from Zoom. Keep Superday open after Stop while it transcribes your side locally."
-            color: Theme.warn
-        }
-        Note {
             visible: !!text
-            text: !root.saving ? "Transcript off for this session. " + (root.linked && root.tracker.view.current?.id
+            text: !root.saving ? "Transcript saving off. " + (root.linked && root.tracker.view.current?.id
                         ? "Only your written notes will be saved." : "Unlinked notes are stored without encryption.")
-                : root.problem || (root.provider === "openai" ? "Call audio goes to the OpenAI API." : "")
+                : root.problem
             color: Theme.warn
         }
         Choice {
@@ -209,7 +190,7 @@ GlassCard {
         visible: root.open
         Layout.fillWidth: true
         StateBadge {
-            text: root.history.active ? root.history.status : "Transcript off"
+            text: root.history.active ? root.history.status : "Transcript saving off"
             symbol: root.history.active && !root.history.paused ? "save" : ""
             tone: root.history.active && !root.history.paused && !root.history.warning
                   && !text.startsWith("Waiting") && backend.sessionState !== "error" ? Theme.good : Theme.warn

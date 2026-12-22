@@ -206,7 +206,6 @@ Flickable {
             pending: root.pending
             entries: root.schedule
             onOpenRound: (entry, action) => root.openRound(entry, action)
-            onShowApplications: root.scrollTo(appHeading)
             onShowFollowUps: root.reviewDue()
             onOpenTask: task => root.openTask(task)
             onGoogle: settings => calendarPanel.show({}, settings)
@@ -486,7 +485,9 @@ Flickable {
                         text: (root.dataView.unassigned||[]).length+" earlier unlinked calls for this role. Log a past call, then choose Link earlier call."
                     }
                     Repeater {
-                        model: root.meetings
+                        // Creating a first saved interview can replace the dashboard
+                        // while its hidden session delegates are still loading.
+                        model: root.tab === 1 ? root.meetings : []
                         MeetingPanel {
                             required property var modelData
                             m: modelData
@@ -501,7 +502,7 @@ Flickable {
                     Caption { text: "Thank-yous are due three hours after the call ends. You approve each email. Reminders appear while Superday is open." }
                     Caption { visible: !root.mine.length; text: "No follow-ups yet. Accepted debrief tasks appear here." }
                     Repeater {
-                        model: root.mine
+                        model: root.tab === 2 ? root.mine : []
                         TaskCard { required property var modelData; t:modelData }
                     }
                 }
@@ -529,14 +530,14 @@ Flickable {
             Action { text: "Open debrief"; onClicked: recap.show(root.meetingFor(taskRow.t.interview_id)) }
             Action { text: "Complete"; visible: taskRow.t.state==="Pending"; onClicked: backend.debrief.updateTask(taskRow.t.interview_id,taskRow.t.key,"complete") }
             Action { text: "Remind in 1 hour"; visible: taskRow.t.state==="Pending"; onClicked: backend.debrief.updateTask(taskRow.t.interview_id,taskRow.t.key,"snooze") }
-            Action { text: "Skip"; visible: taskRow.t.state==="Pending"; onClicked: backend.debrief.updateTask(taskRow.t.interview_id,taskRow.t.key,"skip") }
+            Action { text: "Dismiss"; visible: taskRow.t.state==="Pending"; enabled: !backend.sessionOpen; onClicked: root.tracker.dismissReminder(taskRow.t) }
         }
         Strip {
             visible: !taskRow.t.key && taskRow.t.state==="Pending"
             Action { objectName: "thankYou-"+taskRow.t.id; text: "Review thank-you"; prominent: true; enabled: !backend.sessionOpen; onClicked: root.openTask(taskRow.t) }
+            Action { text: "Dismiss"; enabled: !backend.sessionOpen; onClicked: root.tracker.dismissReminder(taskRow.t) }
             Action { text: "Snooze 1 hour"; onClicked: root.tracker.updateTask(taskRow.t.id,"Pending",Math.floor(Date.now()/1000)+3600) }
             Action { text: "Sent elsewhere"; onClicked: root.tracker.updateTask(taskRow.t.id,"Sent elsewhere",0) }
-            Action { text: "Skip"; onClicked: root.tracker.updateTask(taskRow.t.id,"Skipped",0) }
         }
     }
 

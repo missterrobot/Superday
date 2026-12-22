@@ -140,7 +140,7 @@ bool SpeechHistory::validate(int mode, const QString &mic, bool confirmed)
         return false;
     }
     if (!b->transcriptionConfigured() || !b->audioDevices().contains(b->audioDevice_)) {
-        b->setStatus("Set up transcription and select an available audio source, or turn off Save transcript.");
+        b->setStatus("Choose a transcription model and an available audio source.");
         return false;
     }
     if (mode == 2 && (!microphones().contains(mic) || !QFileInfo(b->preference("whisper.modelPath")).isFile())) {

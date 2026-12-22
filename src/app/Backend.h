@@ -72,6 +72,8 @@ class Backend : public QObject {
     Q_PROPERTY(QString extractedText READ extractedText NOTIFY dataChanged)
     Q_PROPERTY(bool canGenerate READ canGenerate NOTIFY dataChanged)
     Q_PROPERTY(bool transcriptionConfigured READ transcriptionConfigured NOTIFY settingsChanged)
+    Q_PROPERTY(bool saveTranscripts READ saveTranscripts NOTIFY settingsChanged)
+    Q_PROPERTY(bool localTranscriptionFallback READ localTranscriptionFallback NOTIFY settingsChanged)
     Q_PROPERTY(QVariantMap liveMaterials READ liveMaterials NOTIFY liveMaterialsChanged)
     Q_PROPERTY(QString noteSaveStatus READ noteSaveStatus NOTIFY noteSaveStatusChanged)
     Q_PROPERTY(QString preparationProvider READ preparationProvider NOTIFY settingsChanged)
@@ -212,6 +214,8 @@ public:
     QString extractedText() const { return extractedText_; }
     bool canGenerate() const;
     bool transcriptionConfigured() const;
+    bool saveTranscripts() const { return preference("transcript.save", "1") != "0"; }
+    bool localTranscriptionFallback() const { return localTranscriptionFallback_; }
     bool canStartSession() const;
     QString sessionState() const { return sessionState_; }
     QString previousQuestion() const { return previousQuestion_; }
@@ -648,7 +652,9 @@ private:
     QVector<float> lastQueryVector_;
     QString generationStatus_;
     int audioFrameCount_ = 0;
+    void refreshTranscriptionProvider();
     QString transcriptionProvider_;
+    bool localTranscriptionFallback_ = false;
     bool speechDetected_ = false;
     bool waitingForZoom_ = false;
     bool audioTestOnly_ = false;

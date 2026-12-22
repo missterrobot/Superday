@@ -41,6 +41,7 @@ class OpportunityTracker : public QObject
     Q_INVOKABLE void prepareSession(qint64 id);
     Q_INVOKABLE bool deleteMeeting(qint64 meeting);
     Q_INVOKABLE bool updateTask(qint64 id, const QString &state, qint64 due);
+    Q_INVOKABLE bool dismissReminder(const QVariantMap &task);
     Q_INVOKABLE bool saveDraft(qint64 id, const QString &subject, const QString &body, bool copy, const QString &to);
     Q_INVOKABLE QVariantList thankYouTopics(qint64 meeting);
     Q_INVOKABLE QString thankYouBody(qint64 id, const QString &topic);

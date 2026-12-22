@@ -16,7 +16,10 @@ Flickable {
     Timer {
         interval: 32
         running: page.meterVisible
-        onTriggered: if (page.meterVisible) backend.setMeterVisible(true)
+        onTriggered: if (page.meterVisible) {
+            backend.setMeterVisible(true)
+            if (recording.saving && !page.open) backend.history.refreshDevices()
+        }
     }
     onMeterVisibleChanged: if (!meterVisible) backend.setMeterVisible(false)
     Component.onDestruction: if (meterVisible) backend.setMeterVisible(false)
@@ -40,7 +43,13 @@ Flickable {
         wrapMode: Text.Wrap
         Layout.fillWidth: true
     }
+    HoverHandler {
+        id: sessionPointer
+        blocking: false
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+    }
     component Divider: GlassEdge {
+        glowSource: sessionPointer
         implicitHeight: 1
         Layout.fillWidth: true
         Layout.topMargin: 5
@@ -74,44 +83,16 @@ Flickable {
                 text: backend.paused ? "Resume" : "Pause"
                 onClicked: backend.togglePause()
             }
-            Switch {
-                id: saveSpeech
-                objectName: "saveInterviewSpeech"
-                visible: !page.open
-                checked: true
-                text: "Save transcript"
-                Accessible.name: text
-                implicitHeight: Theme.controlHeight
-                implicitWidth: label.implicitWidth + 8
-                indicator: Rectangle {
-                    width: 42
-                    height: 24
-                    radius: 12
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: saveSpeech.checked ? Theme.good : Theme.panelAlt
-                    border.color: saveSpeech.visualFocus ? Theme.text : saveSpeech.checked ? Theme.good : Theme.warn
-                    Rectangle {
-                        width: 18
-                        height: 18
-                        radius: 9
-                        y: 3
-                        x: saveSpeech.checked ? 21 : 3
-                        color: saveSpeech.checked ? Theme.ink : Theme.warn
-                    }
-                }
-                contentItem: Label {
-                    id: label
-                    leftPadding: 52
-                    text: saveSpeech.text
-                    verticalAlignment: Text.AlignVCenter
-                    font.pixelSize: 15
-                    font.weight: Font.DemiBold
-                    color: saveSpeech.checked ? Theme.good : Theme.warn
-                }
+            ActionButton {
+                objectName: "stopExample"
+                visible: !page.open && backend.examplePlayback !== "stopped"
+                text: "Stop example"
+                symbol: "stop"
+                onClicked: backend.stopSession()
             }
             ActionButton {
                 objectName: "sessionAction"
-                text: page.open ? "Stop session" : "Start"
+                text: page.open ? "Stop session" : page.configured ? "Start" : "Start notes only"
                 symbol: page.open ? "stop" : "play"
                 prominent: !page.open
                 textColor: Theme.danger
@@ -121,8 +102,8 @@ Flickable {
         }
         TranscriptCapture {
             id: recording
-            saving: saveSpeech.checked
-            onRestoreDefault: saveSpeech.checked = true
+            glowSource: sessionPointer
+            saving: backend.saveTranscripts && page.configured
         }
         GridLayout {
             Layout.fillWidth: true
@@ -136,6 +117,7 @@ Flickable {
                 Layout.alignment: Qt.AlignTop
                 spacing: 14
                 GlassCard {
+                    glowSource: sessionPointer
                     Layout.fillWidth: true
                     RowLayout {
                         Layout.fillWidth: true
@@ -190,7 +172,7 @@ Flickable {
                     RowLayout {
                         Layout.fillWidth: true
                         StateBadge {
-                            text: page.failed ? "Check setup" : !page.configured ? "No transcription" : page.cloud ? "OpenAI API" : "Local Whisper"
+                            text: page.failed ? "Check setup" : !page.configured ? "Choose a model" : page.cloud ? "OpenAI API" : "Local Whisper"
                             tone: page.failed ? Theme.danger : !page.configured ? Theme.warn : Theme.good
                             symbol: !page.configured || page.failed ? "alert" : "check"
                         }
@@ -205,8 +187,10 @@ Flickable {
                         }
                     }
                     Copy {
-                        visible: !page.configured || page.cloud
-                        text: page.configured ? "Audio goes to the OpenAI API. Usage is billed separately." : "You can still take notes."
+                        visible: !page.configured || page.cloud || backend.localTranscriptionFallback
+                        text: !page.configured ? "Choose a Whisper model in Settings to transcribe speech."
+                            : page.cloud ? "Call audio goes to the OpenAI API. Usage is billed separately."
+                            : "Using Whisper because the OpenAI API key is missing."
                     }
                     Divider { visible: !backend.history.active }
                     ActionButton {
@@ -226,6 +210,7 @@ Flickable {
                 Layout.preferredWidth: 610
                 spacing: 14
                 GlassCard {
+                    glowSource: sessionPointer
                     Layout.fillWidth: true
                     RowLayout {
                         Layout.fillWidth: true
@@ -268,6 +253,7 @@ Flickable {
                     }
                 }
                 GlassCard {
+                    glowSource: sessionPointer
                     Layout.fillWidth: true
                     RowLayout {
                         Layout.fillWidth: true

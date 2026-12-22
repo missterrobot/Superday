@@ -216,6 +216,7 @@ void Backend::applyAiPreset(const QString &preset)
         db_->setPreference(QStringLiteral("ai.transcription"), QStringLiteral("openai"));
         db_->setPreference(QStringLiteral("ai.embeddings"), QStringLiteral("lexical"));
     }
+    refreshTranscriptionProvider();
     if (preset != QStringLiteral("custom"))
         indexQuestionMeanings();
     emit settingsChanged();

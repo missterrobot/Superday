@@ -523,6 +523,24 @@ bool OpportunityTracker::updateTask(qint64 id, const QString &state, qint64 due)
     return run([&] { store_.changeTask(b->profileId_, id, state, due); });
 }
 
+bool OpportunityTracker::dismissReminder(const QVariantMap &task)
+{
+    if (b->sessionOpen() || task["state"] != "Pending")
+        return false;
+    const auto id = task["id"].toLongLong();
+    if (task["kind"] == "Reminder")
+        return changeItem(id, "done");
+    const auto key = task["key"].toString();
+    if (!key.isEmpty()) {
+        // The calendar can show commitments from a different application.
+        return run([&] {
+            store_.reviewDebrief(b->profileId_, task["app_id"].toLongLong(), task["interview_id"].toLongLong(),
+                                 "skip", {{"key", key}});
+        });
+    }
+    return id > 0 && b->calendar()->sending() != id && updateTask(id, "Skipped", 0);
+}
+
 QVariantList OpportunityTracker::thankYouTopics(qint64 meeting)
 {
     QVariantList result;

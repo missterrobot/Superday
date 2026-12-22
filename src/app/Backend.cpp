@@ -189,13 +189,7 @@ Backend::Backend(QObject *parent)
     ai_.setApiKey(apiSlot == "openai" ? CredentialStore::load(&credError) : CredentialStore::loadNamed(apiSlot, &credError));
     apiStored_ = apiSlot == "openai" ? CredentialStore::sessionKeyStored() : !CredentialStore::namedSessionOnly(apiSlot);
     audio_ = createAudioCapture(this);
-    // Source selection runs on every level and PCM packet. Only read SQLite
-    // at startup and after settings changes, including preset changes.
-    const auto syncTranscription = [this] {
-        transcriptionProvider_ = preference(QStringLiteral("ai.transcription"), QStringLiteral("whisper"));
-    };
-    syncTranscription();
-    connect(this, &Backend::settingsChanged, this, syncTranscription);
+    refreshTranscriptionProvider();
     connect(&whisper_, &WhisperEngine::accelerationLost, this, [this] {
         whisperStatus_ = QStringLiteral("GPU unavailable. Retrying transcription on CPU.");
         emit settingsChanged();
@@ -654,6 +648,17 @@ QString Backend::jobDescription() const
 bool Backend::canGenerate() const
 {
     return profileId_ > 0 && resumeId_ > 0 && jobId_ > 0;
+}
+
+void Backend::refreshTranscriptionProvider()
+{
+    // PCM callbacks use this cache. Update it before notifying QML, whose
+    // bindings can run before slots connected to settingsChanged.
+    if (sessionOpen())
+        return; // Pin the destination of captured audio for the entire call.
+    const bool requestedApi = preference("ai.transcription") == "openai";
+    localTranscriptionFallback_ = requestedApi && !ai_.hasApiKey();
+    transcriptionProvider_ = requestedApi && !localTranscriptionFallback_ ? "openai" : "whisper";
 }
 
 bool Backend::transcriptionConfigured() const
@@ -2799,6 +2804,8 @@ void Backend::stopSession()
     if (meetingSaved)
         setStatus(pendingNoteSession_ ? QStringLiteral("Session stopped. Notes could not be saved. Retrying…")
                                   : QStringLiteral("Session stopped."));
+    refreshTranscriptionProvider();
+    emit settingsChanged();
     emit sessionChanged();
 }
 
@@ -2965,6 +2972,7 @@ void Backend::saveApiKey(const QString &key, bool sessionOnly)
             setStatus(apiKeyState());
         }
     }
+    refreshTranscriptionProvider();
     emit settingsChanged();
 }
 
@@ -3061,6 +3069,7 @@ void Backend::syncMeter()
 void Backend::refreshAudioDevices()
 {
     audio_->refreshDevices();
+    history_->refreshDevices();
     if (meterSource_ && !meterStatus_.isEmpty()) {
         meterDevice_.clear();
         syncMeter();
@@ -3087,6 +3096,8 @@ QString Backend::preference(const QString &key, const QString &fallback) const
 void Backend::setPreference(const QString &key, const QString &value)
 {
     db_->setPreference(key, value);
+    if (key == "ai.transcription")
+        refreshTranscriptionProvider();
     if (key == QStringLiteral("ai.embeddings") || key == QStringLiteral("ollama.embeddingModel"))
         indexQuestionMeanings();
     emit settingsChanged();

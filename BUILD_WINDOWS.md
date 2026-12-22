@@ -18,7 +18,7 @@ cmake --build --preset windows-cpu --parallel 4
 ctest --preset windows-cpu
 ```
 
-For internal rehearsals, configure a separate build directory with `cmake --preset windows-cpu -B builds/windows-internal -DSUPERDAY_INTERNAL_TESTING=ON` and build it with `cmake --build builds/windows-internal --target superday`. This produces `superday-internal.exe`, which skips the per-call transcript confirmation. The **Save transcript** switch still defaults to on. Leave this option off for distribution.
+For internal rehearsals, configure a separate build directory with `cmake --preset windows-cpu -B builds/windows-internal -DSUPERDAY_INTERNAL_TESTING=ON` and build it with `cmake --build builds/windows-internal --target superday`. This produces `superday-internal.exe`, which skips the per-call transcript confirmation. **Settings → Transcription → Save transcripts** defaults to on. Leave this option off for distribution.
 
 Confirm the configure output reports whisper.cpp and the CPU backend. With MinGW, deploy Qt and the matching compiler runtimes before launching outside the development shell.
 

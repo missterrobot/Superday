@@ -93,6 +93,14 @@ PageFrame {
                         backend.applyAiPreset("custom")
                     }
                 }
+                Label {
+                    visible: task.modelData.key === "ai.transcription" && backend.localTranscriptionFallback
+                    text: backend.whisperModel ? "No API key · Using local Whisper" : "Add an API key or choose a Whisper model"
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Theme.warn
+                    font.pixelSize: Theme.fontSmall
+                }
             }
         }
     }

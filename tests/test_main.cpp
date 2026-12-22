@@ -4448,6 +4448,41 @@ void CoreTests::transcriptWriter()
     QCOMPARE(words.size(), 3);
     QCOMPARE(words.last().toMap()["text"], "Let's begin.");
     QVERIFY(words[1].toMap()["gap"].toBool());
+    QCOMPARE(words[1].toMap()["source"], "You");
+    // The interviewer's live text arrives first. The mic is decoded only
+    // after Stop, and must still appear in timestamp order between turns.
+    const auto model = qEnvironmentVariable("SUPERDAY_TEST_MODEL");
+    if (!model.isEmpty()) {
+        QFile recording(qEnvironmentVariable("SUPERDAY_TEST_WAV"));
+        QVERIFY(recording.open(QIODevice::ReadOnly));
+        const auto wav = recording.readAll();
+        const auto offset = wav.indexOf("data");
+        QVERIFY(offset > 0);
+        const auto pcm = wav.mid(offset + 8);
+        const auto call = makeSession(true, true);
+        QVERIFY(call);
+        writer.live(true);
+        writer.begin(call, true, model, true);
+        QVERIFY(writer.audio(0, audio, 800, 50));
+        QVERIFY(writer.finalText(0, 800, "First question?", true));
+        QVERIFY(writer.audio(1, pcm, 0, 100 + pcm.size() / 32));
+        const QByteArray silence(pcm.size() + 150 * 32, '\0');
+        const auto next = 800 + silence.size() / 2;
+        QVERIFY(writer.audio(0, silence, next, 200 + pcm.size() / 32));
+        QVERIFY(writer.audio(0, audio, next + 800, 250 + pcm.size() / 32));
+        QVERIFY(writer.finalText(next, next + 800, "Next question?", true));
+        writer.end(300 + pcm.size() / 32);
+        writer.live(false);
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 3, 60000);
+        const auto saved = store.read(profile, call);
+        QCOMPARE(saved["state"], "Saved");
+        const auto turns = saved["lines"].toList();
+        QCOMPARE(turns.size(), 3);
+        QCOMPARE(turns.first().toMap()["source"], "PC output");
+        QCOMPARE(turns[1].toMap()["source"], "You");
+        QVERIFY(turns[1].toMap()["text"].toString().contains("fellow Americans", Qt::CaseInsensitive));
+        QCOMPARE(turns.last().toMap()["text"], "Next question?");
+    }
     QVERIFY(store.remove(profile, second));
     QVERIFY(store.read(profile, second).isEmpty());
     auto last = makeSession(true, true);

@@ -11,7 +11,6 @@ ColumnLayout {
     required property var entries
     signal openRound(var entry, string action)
     signal scheduleAt(double at, bool past)
-    signal showApplications()
     signal showFollowUps()
     signal openTask(var task)
     signal google(bool settings)
@@ -147,7 +146,6 @@ ColumnLayout {
         Pager { objectName: "nextCalendarMonth"; text: "›"; Accessible.name: "Next month"; onClicked: month.browse(1) }
         ButtonSmall { text: "Today"; onClicked: month.reset() }
         Item { Layout.fillWidth: true }
-        ButtonSmall { text: "Applications  ↓"; quiet: true; onClicked: month.showApplications() }
         ButtonSmall {
             objectName: "calendarImport"
             text: month.connected ? "Import from Google"
@@ -503,10 +501,20 @@ ColumnLayout {
                                 text: taskCard.t.due ? Qt.formatDateTime(new Date(taskCard.t.due*1000),"ddd, MMM d  ·  h:mm ap") : "No reminder"
                                 color: taskCard.t.due && taskCard.t.due <= month.now ? Theme.accent : Theme.muted
                             }
-                            ButtonSmall {
-                                text: taskCard.t.kind ? "Review reminder" : taskCard.t.key ? "Open debrief" : taskCard.t.state==="Check Gmail" ? "Check send status" : "Review thank-you"
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 6
                                 enabled: !backend.sessionOpen
-                                onClicked: month.openTask(taskCard.t)
+                                ButtonSmall {
+                                    text: taskCard.t.kind ? "Review reminder" : taskCard.t.key ? "Open debrief" : taskCard.t.state==="Check Gmail" ? "Check send status" : "Review thank-you"
+                                    onClicked: month.openTask(taskCard.t)
+                                }
+                                ButtonSmall {
+                                    objectName: "dismissAgenda-" + (taskCard.t.key || taskCard.t.id)
+                                    visible: taskCard.t.state === "Pending"
+                                    text: taskCard.t.kind ? "Mark done" : "Dismiss"
+                                    onClicked: backend.tracker.dismissReminder(taskCard.t)
+                                }
                             }
                             GlassEdge { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
                         }
